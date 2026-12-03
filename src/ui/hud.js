@@ -229,7 +229,7 @@ export class HUD {
     const touch = this.game.touchEnabled;
     if (!f.active) return '';
     const d = f.distTo(car);
-    if (d < 4.5) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Get in</div>`;
+    if (d < car.dims.L / 2 + 3) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Get in</div>`;
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
   }
 

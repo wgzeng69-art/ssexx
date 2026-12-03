@@ -498,7 +498,7 @@ export class Game {
       this.audio.ui('click');
       this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
     } else {
-      if (f.distTo(p) > 4.5 || Math.abs(f.y - p.y) > 2.5) { this.hud.hint(`Walk to your car to get in (${Math.round(f.distTo(p))} m) · ${this.touchEnabled ? 'CALL' : 'R'} calls it to you`, 1.6); return; }
+      if (f.distTo(p) > p.dims.L / 2 + 3 || Math.abs(f.y - p.y) > 2.5) { this.hud.hint(`Walk to your car to get in (${Math.round(f.distTo(p))} m) · ${this.touchEnabled ? 'CALL' : 'R'} calls it to you`, 1.6); return; }
       f.hide();
       p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
       this.cam.snap = true;
@@ -513,7 +513,8 @@ export class Game {
     const near = tr.nearestIndex(f.x, f.z, 8);
     if (near.index < 0) { this.hud.hint('Too far from any road to call your car', 1.6); return; }
     const pr = tr.project(f.x, f.z, near.index, {});
-    const lat = Math.max(-pr.halfW + 2, Math.min(pr.halfW - 2, pr.lat));
+    if (Math.abs(pr.lat) > pr.halfW + 60) { this.hud.hint('Too far from the road to call your car', 1.6); return; }
+    const lat = Math.max(-pr.halfW + 1.6, Math.min(pr.halfW - 1.6, pr.lat));
     p.placeAt(tr, pr.s, lat);
     if (f.distTo(p) < 2.6) p.placeAt(tr, pr.s + 6, lat);
     p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
