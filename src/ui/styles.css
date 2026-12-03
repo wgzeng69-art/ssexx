@@ -387,3 +387,22 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .shop-filter button { flex: 1; padding: 8px 4px; font-family: var(--display); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); background: var(--panel); border: 1px solid var(--line); }
 .shop-filter button.on { color: #fff; border-color: var(--accent); }
 .garage-actions { flex-wrap: wrap; justify-content: flex-end; }
+
+/* ---- on foot (free roam) ---- */
+.t-foot, .t-exit { display: none; }
+#touch.roam .t-exit { display: inline-block; background: rgba(41,211,255,.25); border-color: #29d3ff; }
+#touch.foot .t-foot { display: block; }
+#touch.foot .t-steer, #touch.foot .t-right, #touch.foot .t-mid, #touch.foot .t-carbtn { display: none; }
+.t-look { position: absolute; inset: 0; background: transparent; }
+.t-joy { position: absolute; left: 4vw; bottom: 5vh; width: 170px; height: 170px; border-radius: 50%; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; transform: scale(var(--ts, 1)); transform-origin: left bottom; }
+.t-jknob { width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.45), rgba(255,255,255,.12)); border: 2px solid rgba(255,255,255,.35); pointer-events: none !important; }
+.t-fbtns { position: absolute; right: 3vw; bottom: 5vh; display: grid; grid-template-columns: auto auto; gap: 12px; align-items: end; transform: scale(var(--ts, 1)); transform-origin: right bottom; }
+.t-fb { font-family: var(--display); font-weight: 700; font-size: 12px; color: #fff; width: 74px; height: 74px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(8,10,14,.55); padding: 0; line-height: 1.1; }
+.t-fb.on { background: rgba(255,61,46,.55); border-color: var(--accent); }
+.t-jump { width: 92px; height: 92px; }
+.t-enter { border-color: #29d3ff; color: #bfefff; }
+#touch.flip .t-joy { left: auto; right: 4vw; transform-origin: right bottom; }
+#touch.flip .t-fbtns { right: auto; left: 3vw; transform-origin: left bottom; }
+.onfoot .hud-br { display: none !important; }
+.foot-prompt { margin-top: 6px; font-family: var(--display); font-size: 13px; color: #29d3ff; letter-spacing: 1px; }
+.mode-sub.tok { color: #ffd23f; }

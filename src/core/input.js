@@ -67,7 +67,7 @@ export class Input {
     const lt = gp.buttons[6] ? gp.buttons[6].value : 0;
     if (Math.abs(steer) > 0 || rt > 0.05 || lt > 0.05) this.lastDevice = 'gamepad';
     const sens = this.cfg.steerSens ?? 1;
-    return { steer: Math.sign(steer) * Math.pow(Math.abs(steer), 1.4 / sens), throttle: rt, brake: lt, handbrake: b(0) || b(2) };
+    return { steer: Math.sign(steer) * Math.pow(Math.abs(steer), 1.4 / sens), throttle: rt, brake: lt, handbrake: b(0) };
   }
 
   // ---- tilt steering (iPad / phone): rotate the device like a steering wheel

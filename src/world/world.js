@@ -3,7 +3,7 @@ import { Track } from './track.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
-import { ZONES } from './trackData.js';
+import { ZONES, isWaterAt } from './trackData.js';
 
 // Owns all static world content and its per-frame upkeep (LOD/visibility,
 // animated landmarks, water).
@@ -25,8 +25,51 @@ export class World {
     scene.add(props.group);
     this.chunks = props.chunks;
     this.turbines = props.turbines;
+    // spatial grid of walking obstacles (buildings, lamp posts, landmarks)
+    this.obstacles = props.obstacles;
+    this.obGrid = new Map();
+    const CELL = 50;
+    this._cell = CELL;
+    for (const o of this.obstacles) {
+      const rad = o.r || Math.hypot(o.w, o.d) / 2;
+      for (let gx = Math.floor((o.x - rad) / CELL); gx <= Math.floor((o.x + rad) / CELL); gx++) {
+        for (let gz = Math.floor((o.z - rad) / CELL); gz <= Math.floor((o.z + rad) / CELL); gz++) {
+          const k = gx + ',' + gz;
+          if (!this.obGrid.has(k)) this.obGrid.set(k, []);
+          this.obGrid.get(k).push(o);
+        }
+      }
+    }
+    this._near = { index: -1, dist: 0 };
+    this._proj = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1 };
     this.drawDistance = 3200;
     progress(0.9, 'Final touches');
+  }
+
+  obstaclesNear(x, z) {
+    return this.obGrid.get(Math.floor(x / this._cell) + ',' + Math.floor(z / this._cell)) || [];
+  }
+
+  // Walking surface at (x, z): road deck where on the road (bridge, tunnel),
+  // terrain elsewhere. `info.wall` is set where you can't walk (water, bridge
+  // edge, tunnel wall).
+  groundAt(x, z, info = {}, refY = -1e9) {
+    const tr = this.track;
+    info.wall = false; info.road = false; info.water = false; info.index = -1;
+    let y = this.terrain.heightAt(x, z);
+    const near = tr.nearestIndex(x, z, 3);
+    if (near.index >= 0) {
+      const p = tr.project(x, z, near.index, this._proj);
+      info.index = p.index; info.s = p.s; info.lat = p.lat;
+      const zone = tr.zone[p.index];
+      const al = Math.abs(p.lat);
+      const deck = zone === ZONES.bridge.id || zone === ZONES.tunnel.id;
+      const above = zone === ZONES.tunnel.id && refY > p.y + 4; // walking on the hill over the tunnel
+      if (!above && al < p.halfW + (deck ? 0.9 : 1.2)) { y = p.y; info.road = true; }
+      else if (!above && deck && al < p.halfW + 14 && (zone === ZONES.tunnel.id || y < p.y - 1.5)) info.wall = true;
+    }
+    if (!info.road && isWaterAt(x, z) && y < 0.4) { info.water = true; info.wall = true; }
+    return y;
   }
 
   inTunnel(index) {

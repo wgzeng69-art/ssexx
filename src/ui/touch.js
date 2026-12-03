@@ -20,11 +20,22 @@ export class TouchControls {
         <button class="t-tap" data-a="shiftUp">SH ▲</button>
         <button class="t-tap" data-a="shiftDown">SH ▼</button>
       </div>
+      <div class="t-foot">
+        <div class="t-look"></div>
+        <div class="t-joy"><div class="t-jknob"></div></div>
+        <div class="t-fbtns">
+          <button class="t-fb t-call" data-f="call">CALL<br>CAR</button>
+          <button class="t-fb t-enter" data-f="enter">ENTER</button>
+          <button class="t-fb t-run" data-f="run">RUN</button>
+          <button class="t-fb t-jump" data-f="jump">JUMP</button>
+        </div>
+      </div>
       <div class="t-top">
-        <button class="t-small" data-a="camera">CAM</button>
-        <button class="t-small" data-a="reset">RESET</button>
+        <button class="t-small t-exit" data-a="enterExit">EXIT CAR</button>
+        <button class="t-small t-carbtn" data-a="camera">CAM</button>
+        <button class="t-small t-carbtn" data-a="reset">RESET</button>
         <button class="t-small" data-a="lights">LIGHTS</button>
-        <button class="t-small t-holdsm" data-h="rewind">REWIND</button>
+        <button class="t-small t-holdsm t-carbtn" data-h="rewind">REWIND</button>
         <button class="t-small" data-a="photo">PHOTO</button>
         <button class="t-small" data-a="fullscreen">FULL</button>
         <button class="t-small" data-k="pause">II</button>
@@ -82,7 +93,65 @@ export class TouchControls {
       b.addEventListener('touchend', up, { passive: false });
       b.addEventListener('touchcancel', up, { passive: false });
     });
+    this._setupFoot(el);
     this.show(false);
+  }
+
+  // on-foot controls: floating joystick, drag-to-look anywhere else, buttons
+  _setupFoot(el) {
+    const joy = el.querySelector('.t-joy'), jk = el.querySelector('.t-jknob'), look = el.querySelector('.t-look');
+    const foot = () => this.game.onFoot;
+    let jid = null, jc = [0, 0];
+    joy.addEventListener('touchstart', (e) => {
+      const tt = e.changedTouches[0]; jid = tt.identifier;
+      const r = joy.getBoundingClientRect(); jc = [r.left + r.width / 2, r.top + r.height / 2];
+      this._joy(tt.clientX, tt.clientY, jc, r.width, jk); e.preventDefault();
+    }, { passive: false });
+    joy.addEventListener('touchmove', (e) => {
+      for (const tt of e.changedTouches) if (tt.identifier === jid) this._joy(tt.clientX, tt.clientY, jc, joy.getBoundingClientRect().width, jk);
+      e.preventDefault();
+    }, { passive: false });
+    const jend = (e) => { for (const tt of e.changedTouches) if (tt.identifier === jid) { jid = null; foot().touchMove.x = 0; foot().touchMove.y = 0; jk.style.transform = ''; } };
+    joy.addEventListener('touchend', jend); joy.addEventListener('touchcancel', jend);
+    const lk = new Map();
+    look.addEventListener('touchstart', (e) => { for (const tt of e.changedTouches) lk.set(tt.identifier, [tt.clientX, tt.clientY]); e.preventDefault(); }, { passive: false });
+    look.addEventListener('touchmove', (e) => {
+      for (const tt of e.changedTouches) {
+        const pr = lk.get(tt.identifier); if (!pr) continue;
+        foot().touchLook.dx += tt.clientX - pr[0]; foot().touchLook.dy += tt.clientY - pr[1];
+        lk.set(tt.identifier, [tt.clientX, tt.clientY]);
+      }
+      e.preventDefault();
+    }, { passive: false });
+    const lend = (e) => { for (const tt of e.changedTouches) lk.delete(tt.identifier); };
+    look.addEventListener('touchend', lend); look.addEventListener('touchcancel', lend);
+    el.querySelectorAll('.t-fb').forEach((b) => {
+      const k = b.dataset.f;
+      b.addEventListener('touchstart', (e) => {
+        b.classList.add('on');
+        if (k === 'jump') foot().touchJump = true;
+        if (k === 'run') foot().touchRun = true;
+        if (k === 'enter') this.input.pressed.add('__act_enterExit');
+        if (k === 'call') this.input.pressed.add('__act_reset');
+        e.preventDefault();
+      }, { passive: false });
+      const up = (e) => { b.classList.remove('on'); if (k === 'run') foot().touchRun = false; e.preventDefault(); };
+      b.addEventListener('touchend', up, { passive: false }); b.addEventListener('touchcancel', up, { passive: false });
+    });
+  }
+  _joy(x, y, c, w, knob) {
+    let dx = (x - c[0]) / (w * 0.4), dy = (y - c[1]) / (w * 0.4);
+    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    const f = this.game.onFoot; f.touchMove.x = dx; f.touchMove.y = -dy;
+    f.touchRunAuto = m > 0.95;
+    knob.style.transform = `translate(${dx * w * 0.32}px, ${dy * w * 0.32}px)`;
+  }
+  // 'race' | 'freeroam' (shows EXIT CAR) | 'foot' (walking controls)
+  setMode(m) {
+    this.mode = m;
+    this.el.classList.toggle('foot', m === 'foot');
+    this.el.classList.toggle('roam', m === 'freeroam');
+    if (m !== 'foot') { const f = this.game.onFoot; if (f) { f.touchMove.x = f.touchMove.y = 0; f.touchRun = false; } }
   }
   _steer(x, cx, w, knob) {
     const v = Math.max(-1, Math.min(1, (x - cx) / (w * 0.4)));

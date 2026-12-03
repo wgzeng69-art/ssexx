@@ -252,6 +252,7 @@ export class AudioSystem {
     }
     this._horn.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.01 : 0.04);
   }
+  footstep(heavy) { if (!this.ctx) return; this._burst({ freq: heavy ? 380 : 520, q: 0.9, dur: 0.07, gain: heavy ? 0.12 : 0.06, type: 'bandpass', thump: heavy ? 0.12 : 0.05 }); }
   nitro() { this._burst({ freq: 1500, q: 0.7, dur: 0.6, gain: 0.3, type: 'bandpass' }); }
   countdown(go) { this.tone(go ? 1320 : 660, go ? 0.6 : 0.25, 0.3, 'square'); }
   reward() { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.14, 'triangle'), i * 80)); }

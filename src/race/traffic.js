@@ -75,13 +75,13 @@ export class TrafficSystem {
     d.car.nearMissArmed = true;
   }
 
-  update(dt, ctx, player) {
+  update(dt, ctx, player, focus = player) {
     if (!this.active) return;
     const tr = this.track;
     for (const d of this.drivers) {
       d.cruise = d.cruise || 15;
-      const ds = tr.deltaS(player.track.s, d.car.track.s);
-      if (Math.abs(ds) > 520) this._respawn(d, player.track.s);
+      const ds = tr.deltaS(focus.track.s, d.car.track.s);
+      if (Math.abs(ds) > 520) this._respawn(d, focus.track.s);
       // update lane width as road changes
       const w = tr.width[d.car.track.index];
       d.lane = Math.sign(d.lane) * w * (Math.abs(d.lane) / w > 0.25 ? 0.375 : 0.125);

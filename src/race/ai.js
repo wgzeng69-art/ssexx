@@ -215,10 +215,11 @@ export class TrafficDriver {
     car.input.steer = Math.max(-1, Math.min(1, -ang * 2.2 + car.dyn.r * 0.05));
     // gap keeping to anything ahead in our lane
     let gap = 1e9, gapSpeed = 0;
-    for (const o of ctx.cars) {
+    for (const o of ctx.peds ? [...ctx.cars, ...ctx.peds] : ctx.cars) {
       if (o === car) continue;
       const ds = tr.deltaS(t.s, o.track.s) * this.dir;
       if (ds <= 0 || ds > 45) continue;
+      if (o.isPed) { if (Math.abs(o.track.lat - this.lane) < 2.6) { gap = Math.min(gap, ds - 2); gapSpeed = 0; } continue; }
       if (Math.abs(o.track.lat - this.lane) > 2.2) continue;
       if (ds < gap) { gap = ds; gapSpeed = o.dyn.u * (o.oncoming === car.oncoming ? 1 : -1); }
     }

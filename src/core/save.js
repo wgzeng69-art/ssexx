@@ -50,6 +50,7 @@ function defaults() {
     cars,
     records: {}, // mode -> best (lap ms / score)
     stats: { races: 0, wins: 0, distance: 0, driftBest: 0, nearMissBest: 0, earned: 0 },
+    collected: [], // free-roam token ids picked up on foot
     unlocks: {}, // purchased cosmetic items: 'cat:id' -> true
     championship: null, // { round, points: {name: pts}, results: [] }
     champWins: 0,
@@ -73,6 +74,7 @@ export class SaveSystem {
       for (const c of CARS) if (!this.data.cars[c.id]) this.data.cars[c.id] = base.cars[c.id];
       for (const c of CARS) this.data.cars[c.id].style = { ...STYLE_DEFAULT, ...(this.data.cars[c.id].style || {}) };
       if (!this.data.unlocks) this.data.unlocks = {};
+      if (!Array.isArray(this.data.collected)) this.data.collected = [];
       if (!this.data.cars[this.data.selected]?.owned) this.data.selected = 'kestrel';
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);

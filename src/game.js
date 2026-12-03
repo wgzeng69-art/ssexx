@@ -19,6 +19,8 @@ import { TouchControls } from './ui/touch.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
+import { OnFoot } from './onfoot/onFoot.js';
+import { Collectibles, TOKEN_REWARD, TOKEN_BONUS } from './world/collectibles.js';
 
 const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 12, aether: 8, spectre: 8 };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
@@ -60,6 +62,8 @@ export class Game {
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.cam = new CameraRig(this.renderer.camera);
+    this.onFoot = new OnFoot(this);
+    this.tokens = new Collectibles(this.scene, this.world);
     this.hud = new HUD(this.uiRoot, this);
     this.hud.show(false);
     this.touch = new TouchControls(this.uiRoot, this.input, this);
@@ -171,6 +175,8 @@ export class Game {
   // ------------------------------------------------------------------ flow
   _endSession() {
     if (!this.session) return;
+    this.onFoot.hide();
+    this.tokens.group.visible = false;
     this.session.dispose();
     this.disposeVehicle(this.session.player);
     this.session = null;
@@ -234,7 +240,10 @@ export class Game {
     this.touch.show(this.touchEnabled);
     this.resultsShown = false;
     this.autopilot = null;
-    if (cfg.mode === 'freeroam') this.hud.hint('Explore freely · Esc for weather, time and camera options', 5);
+    this.tokens.group.visible = cfg.mode === 'freeroam';
+    this.tokens.sync(this.save.data.collected);
+    this._footUI(false);
+    if (cfg.mode === 'freeroam') this.hud.hint(`Explore freely · ${this.touchEnabled ? 'tap EXIT CAR' : 'press E'} to get out and walk · ${this.tokens.remaining(this.save.data.collected)} gold tokens hidden off-road`, 6);
     else this.hud.hint(`${mode.title} · R resets your car · C changes camera`, 4);
   }
 
@@ -368,6 +377,13 @@ export class Game {
     if (this.state === 'race') {
       const p = this.session.player;
       if (inp.act('pause')) { this.pause(); return; }
+      if (inp.act('enterExit') && !this.session.attract) this.toggleOnFoot();
+      if (this.onFoot.active) {
+        if (inp.act('reset')) this.callCar();
+        if (inp.act('photo')) this.enterPhoto();
+        if (inp.act('lights')) { this.lightsMode = this.lightsMode === 'auto' ? 'on' : this.lightsMode === 'on' ? 'off' : 'auto'; this.hud.hint(`Headlights: ${this.lightsMode}`, 1.2); }
+        return;
+      }
       if (inp.act('camera')) { const l = this.cam.next(); this.hud.hint(l, 1.2); this.save.settings.camera = this.cam.mode; }
       if (inp.act('reset')) { this.session.resetPlayer(); this.rewindBuf.length = 0; this.cam.snap = true; this.hud.hint('Car reset', 1); }
       if (inp.act('shiftUp')) { if (this.save.settings.transmission !== 'manual') p.dyn.manual = false; p.dyn.shiftUp(); }
@@ -414,7 +430,9 @@ export class Game {
     this.state = 'photo';
     this.hud.show(false);
     this.touch.show(false);
-    this.photo = { az: p.heading + Math.PI + 0.5, el: 0.2, dist: 6.5 + p.dims.L * 0.4, fov: 45, tx: p.x, ty: p.y + 0.7, tz: p.z, drag: null };
+    const f = this.onFoot.active ? this.onFoot : null;
+    this.photo = f ? { az: f.heading + 0.6, el: 0.15, dist: 3.2, fov: 45, tx: f.x, ty: f.y + 1.0, tz: f.z, drag: null }
+      : { az: p.heading + Math.PI + 0.5, el: 0.2, dist: 6.5 + p.dims.L * 0.4, fov: 45, tx: p.x, ty: p.y + 0.7, tz: p.z, drag: null };
     const root = document.createElement('div');
     root.id = 'photo';
     root.innerHTML = `<div class="ph-bar"><span>PHOTO MODE</span><label>FOV <input type="range" id="ph-fov" min="20" max="90" value="45"></label>
@@ -460,6 +478,64 @@ export class Game {
     this.last = performance.now();
   }
 
+  // ------------------------------------------------------------------ on foot (free roam)
+  _footUI(on) {
+    this.uiRoot.classList.toggle('onfoot', on);
+    this.touch.setMode(on ? 'foot' : this.session && this.session.cfg.mode === 'freeroam' ? 'freeroam' : 'race');
+  }
+
+  toggleOnFoot() {
+    const s = this.session, p = s && s.player;
+    if (!s || s.cfg.mode !== 'freeroam' || this.state !== 'race') return;
+    const f = this.onFoot;
+    if (!f.active) {
+      if (p.dyn.speed > 4.5) { this.hud.hint('Slow down to get out', 1.2); return; }
+      f.exitCar(p);
+      if (this._hornOn) { this._hornOn = false; this.audio.horn(false); }
+      this.cam.lookBack = false;
+      this.cam.snap = true;
+      this._footUI(true);
+      this.audio.ui('click');
+      this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
+    } else {
+      if (f.distTo(p) > 4.5 || Math.abs(f.y - p.y) > 2.5) { this.hud.hint(`Walk to your car to get in (${Math.round(f.distTo(p))} m) · ${this.touchEnabled ? 'CALL' : 'R'} calls it to you`, 1.6); return; }
+      f.hide();
+      p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
+      this.cam.snap = true;
+      this._footUI(false);
+      this.audio.ui('click');
+    }
+  }
+
+  // bring the parked car to the road next to the walker
+  callCar() {
+    const f = this.onFoot, s = this.session, p = s.player, tr = this.world.track;
+    const near = tr.nearestIndex(f.x, f.z, 8);
+    if (near.index < 0) { this.hud.hint('Too far from any road to call your car', 1.6); return; }
+    const pr = tr.project(f.x, f.z, near.index, {});
+    const lat = Math.max(-pr.halfW + 2, Math.min(pr.halfW - 2, pr.lat));
+    p.placeAt(tr, pr.s, lat);
+    if (f.distTo(p) < 2.6) p.placeAt(tr, pr.s + 6, lat);
+    p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
+    this.rewindBuf.length = 0;
+    this.hud.hint('Your car is waiting on the road', 1.6);
+  }
+
+  _updateTokens(dt) {
+    const s = this.session;
+    if (!s || s.attract || s.cfg.mode !== 'freeroam') return;
+    const col = this.save.data.collected;
+    const got = this.tokens.update(dt, performance.now() / 1000, this.onFoot.active ? this.onFoot : null, col);
+    if (got) {
+      this.audio.reward();
+      this.save.addCredits(TOKEN_REWARD);
+      const left = this.tokens.remaining(col);
+      s.msg(`TOKEN ${this.tokens.items.length - left}/${this.tokens.items.length}  +${TOKEN_REWARD.toLocaleString()} CR`, 'go', 2);
+      if (left === 0) { this.save.addCredits(TOKEN_BONUS); s.msg(`ALL TOKENS FOUND  +${TOKEN_BONUS.toLocaleString()} CR`, 'go', 4); }
+      this.save.save();
+    }
+  }
+
   _photoCamera(dt) {
     const ph = this.photo, k = this.input;
     const nudge = dt * 1.6;
@@ -480,6 +556,11 @@ export class Game {
   _heldActions(dt) {
     const s = this.session, p = s.player, inp = this.input;
     if (this.state !== 'race' || s.attract) return;
+    if (this.onFoot.active) {
+      this.onFoot.update(dt, inp, [...s.cars, ...this.traffic.cars]);
+      this.cam.nitro = 0; this.flashing = false;
+      return;
+    }
     this.cam.lookBack = inp.held('lookBack');
     const horn = inp.held('horn');
     if (horn !== this._hornOn) { this._hornOn = horn; this.audio.horn(horn); }
@@ -547,8 +628,9 @@ export class Game {
     const s = this.session;
     const running = s && (this.state === 'race' || this.state === 'menu' || this.state === 'results');
     this.music.setMood(this.state === 'race' && s && !s.attract ? 'race' : 'menu');
-    this.music.setEnergy(s && !s.attract && this.state === 'race' ? s.player.dyn.speed / 70 : 0);
+    this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
+    if (s && this.state === 'race') this._updateTokens(dt);
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo');
     this.input.endFrame();
   }
@@ -569,7 +651,7 @@ export class Game {
       else if (p.dyn.nitroOn) this.input.rumble(0.25, 0.5, 100);
       else if ((this._playerSkid || 0) > 0.35) this.input.rumble(0.1, 0.35, 100);
     }
-    if (s.cfg.mode === 'traffic' || s.cfg.mode === 'freeroam') {
+    if ((s.cfg.mode === 'traffic' || s.cfg.mode === 'freeroam') && !this.onFoot.active) {
       this.traffic.checkNearMiss(p, () => {
         if (s.cfg.mode === 'traffic') s.onNearMiss();
         else if (!s.attract) s.msg('NEAR MISS', 'near', 1);
@@ -593,16 +675,18 @@ export class Game {
     // camera
     if (s.attract || this.state === 'results') this._attractCamera(dt, p);
     else if (this.state === 'photo') this._photoCamera(dt);
+    else if (!paused && this.onFoot.active) { this.onFoot.updateCamera(dt, this.renderer.camera, this.cam.snap); this.cam.snap = false; }
     else if (!paused) this.cam.update(dt, p);
     const camPos = this.renderer.camera.position;
+    const foot = this.onFoot.active ? this.onFoot : null;
     if (!paused) {
-      env.update(dt, camPos, _v.set(p.x, p.y, p.z));
+      env.update(dt, camPos, foot ? _v.set(foot.x, foot.y, foot.z) : _v.set(p.x, p.y, p.z));
       this.world.update(dt, camPos);
       this._carEffects(dt);
       this.effects.update(dt, this.scene.fog, window.innerHeight * this.renderer.r.getPixelRatio());
     }
     // visuals
-    const inTunnel = this.world.inTunnel(p.track.index);
+    const inTunnel = this.world.inTunnel((foot || p).track.index) && (!foot || Math.abs(foot.track.lat) < foot.track.halfW + 3);
     const dark = Math.max(env.darkness, inTunnel ? 0.7 : 0);
     const all = [...s.cars, ...this.traffic.cars];
     for (const c of all) {
@@ -611,13 +695,13 @@ export class Game {
       c.syncVisual(paused ? 0 : dt, dark);
     }
     // interior cameras: don't let our own headlight lenses bloom into view
-    if ((this.cam.mode === 'hood' || this.cam.mode === 'cockpit') && !s.attract && this.state === 'race') p.model.mats.headMat.emissiveIntensity = 0.3;
+    if ((this.cam.mode === 'hood' || this.cam.mode === 'cockpit') && !s.attract && this.state === 'race' && !foot) p.model.mats.headMat.emissiveIntensity = 0.3;
     this._updateHeadlights(p);
     this.lineHint.update(!!this.save.settings.lineHint && this.state === 'race' && !s.attract && s.state !== 'countdown', this.world.track, p);
-    this._updateTunnelLights(p, inTunnel);
+    this._updateTunnelLights(foot || p, inTunnel);
     // post fx
     const fin = this.renderer.final.uniforms;
-    const sp = p.dyn.speed;
+    const sp = foot ? 0 : p.dyn.speed;
     fin.uBlur.value = this.renderer.blurEnabled && this.save.settings.blur && !s.attract && this.state === 'race' ? Math.max(0, (sp - 28) / 60 + (this.cam.nitro || 0) * 0.35) * (this.cam.mode === 'cockpit' ? 0.6 : 1) : 0;
     fin.uVignette.value = this.state === 'race' ? 0.35 + Math.min(0.3, sp / 300) : 0.5;
     fin.uFlash.value = env.lightning * 0.08;
@@ -628,7 +712,7 @@ export class Game {
     const other = this._nearestOpponent(p);
     this.audio.updateDriving({
       paused: paused || this.state === 'results',
-      player: s.attract ? null : {
+      player: s.attract || foot ? null : {
         rpm: p.dyn.rpm, throttle: p.dyn.throttle ?? 0, cyl: p.cyl, limiter: p.dyn.limiter, turbo: p.dyn.turbo, boost: p.dyn.boost,
         skid: this._playerSkid || 0, speed: sp, scrape: p.wallHit > 0 ? 1 : 0,
       },

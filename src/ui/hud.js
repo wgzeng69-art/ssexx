@@ -104,7 +104,8 @@ export class HUD {
       const env = this.game.env;
       const hh = Math.floor(env.time), mm = Math.floor((env.time - hh) * 60);
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
-        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>`;
+        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>
+        <div class="mode-sub tok">◆ Tokens ${this.game.tokens.items.length - this.game.tokens.remaining(this.game.save.data.collected)}/${this.game.tokens.items.length}</div>${this._footPrompt(p)}`;
     }
     mp.style.display = mhtml ? '' : 'none';
     if (mp._h !== mhtml) { mp.innerHTML = mhtml; mp._h = mhtml; }
@@ -137,7 +138,8 @@ export class HUD {
     this.q('.wrongway').style.display = r.wrongWay > 1.2 && mode !== 'freeroam' ? '' : 'none';
 
     // zone toast
-    const z = session.game.world.track.zone[p.track.index];
+    const foot = this.game.onFoot.active ? this.game.onFoot : null;
+    const z = session.game.world.track.zone[(foot || p).track.index];
     if (z !== this.lastZone) {
       this.lastZone = z;
       const zn = this.q('.zone-name');
@@ -145,9 +147,9 @@ export class HUD {
       zn.classList.remove('show'); void zn.offsetWidth; zn.classList.add('show');
     }
 
-    this._drawTacho(p, units);
-    this._drawMinimap(session);
-    this.q('.hud-br').style.display = session.attract ? 'none' : '';
+    if (!foot) this._drawTacho(p, units);
+    this._drawMinimap(session, foot);
+    this.q('.hud-br').style.display = session.attract || foot ? 'none' : '';
   }
 
   _drawTacho(p, units) {
@@ -222,10 +224,20 @@ export class HUD {
     }
   }
 
-  _drawMinimap(session) {
+  _footPrompt(car) {
+    const f = this.game.onFoot;
+    const touch = this.game.touchEnabled;
+    if (!f.active) return '';
+    const d = f.distTo(car);
+    if (d < 4.5) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Get in</div>`;
+    return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
+  }
+
+  _drawMinimap(session, foot = null) {
     const c = this.mctx, W = 220, H = 220;
     const tr = session.game.world.track;
-    const p = session.player;
+    const car = session.player;
+    const p = foot || car;
     c.clearRect(0, 0, W, H);
     c.save();
     c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, Math.PI * 2); c.clip();
@@ -233,7 +245,7 @@ export class HUD {
     c.fillRect(0, 0, W, H);
     const scale = 0.16;
     c.translate(W / 2, H / 2 + 30);
-    c.rotate(p.heading + Math.PI);
+    c.rotate((foot ? foot.camYaw : p.heading) + Math.PI);
     c.scale(scale, scale);
     c.translate(-p.x, -p.z);
     // water hint
@@ -264,8 +276,16 @@ export class HUD {
       c.fillStyle = 'rgba(255,200,80,0.8)';
       c.beginPath(); c.arc(t.x, t.z, 16, 0, Math.PI * 2); c.fill();
     }
+    if (session.cfg.mode === 'freeroam' && !session.attract) {
+      c.fillStyle = '#ffd23f';
+      for (const it of session.game.tokens.items) {
+        if (!it.g.visible) continue;
+        c.save(); c.translate(it.x, it.z); c.rotate(Math.PI / 4); c.fillRect(-20, -20, 40, 40); c.restore();
+      }
+    }
+    if (foot) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }
     for (const o of session.cars) {
-      if (o === p) continue;
+      if (o === p || o === car) continue;
       c.fillStyle = '#ff3d2e';
       c.beginPath(); c.arc(o.x, o.z, 24, 0, Math.PI * 2); c.fill();
     }

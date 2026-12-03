@@ -18,15 +18,16 @@ export function buildProps(track, terrain, mats) {
   const r = rng(4242);
   const chunks = [];
 
-  const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r);
+  const obstacles = []; // collision shapes for walking: {x,z,w,d,yaw} boxes or {x,z,r} circles
+  const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles);
   buildGrandstand(track, group, mats, r);
   buildSigns(track, group);
-  const turbines = buildLandmarks(track, terrain, group, mats);
+  const turbines = buildLandmarks(track, terrain, group, mats, obstacles);
   buildVegetation(track, terrain, group, chunks, r);
-  return { group, chunks, lamps, turbines };
+  return { group, chunks, lamps, turbines, obstacles };
 }
 
-function buildBuildingsAndLamps(track, terrain, group, mats, r) {
+function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles) {
   const N = track.N;
   const builders = FACADES.map(() => new GeoBuilder());
   const roofB = new GeoBuilder();
@@ -65,6 +66,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r) {
         roofB.box(x + (r() - 0.5) * w * 0.4, base + h + 1.2, z + (r() - 0.5) * d * 0.4, w * 0.3, 2.4, d * 0.3, yaw);
         if (h > 70) roofB.box(x, base + h + 5, z, 1, 10, 1, yaw);
         placed.push([x, z, Math.max(w, d)]);
+        obstacles.push({ x, z, w, d, yaw, h: base + h });
       }
     }
   }
@@ -109,6 +111,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r) {
     const y = track.py[i];
     const yaw = Math.atan2(track.tx[i], track.tz[i]);
     poleB.box(x, y + 4.5, z, 0.22, 9, 0.22, yaw);
+    obstacles.push({ x, z, r: 0.25 });
     // arm reaching over the road
     const arm = 2.6;
     const ax = x - track.rx[i] * side * arm / 2, az = z - track.rz[i] * side * arm / 2;
@@ -223,7 +226,7 @@ function buildSigns(track, group) {
   }
 }
 
-function buildLandmarks(track, terrain, group, mats) {
+function buildLandmarks(track, terrain, group, mats, obstacles) {
   // Lighthouse on the coast headland
   const lh = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.6 });
@@ -243,6 +246,7 @@ function buildLandmarks(track, terrain, group, mats) {
   lh.add(lamp, cap);
   const lx = 1318, lz = 400;
   lh.position.set(lx, Math.max(terrain.heightAt(lx, lz), 1), lz);
+  obstacles.push({ x: lx, z: lz, r: 3.6 });
   group.add(lh);
 
   // Wind turbines on the northern ridge
@@ -269,6 +273,7 @@ function buildLandmarks(track, terrain, group, mats) {
     }
     t.add(tower, nac, hub);
     t.position.set(x, y - 1, z);
+    obstacles.push({ x, z, r: 1.7 });
     t.rotation.y = 0.3;
     group.add(t);
     turbines.push(hub);

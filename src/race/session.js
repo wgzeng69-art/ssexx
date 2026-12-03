@@ -160,7 +160,7 @@ export class RaceSession {
       this.time += dt;
     }
 
-    const ctx = { track: this.track, cars: [...this.cars, ...this.game.traffic.cars], time: this.clock, racing: this.state === 'running', countdown: this.state === 'countdown' };
+    const ctx = { track: this.track, cars: [...this.cars, ...this.game.traffic.cars], time: this.clock, racing: this.state === 'running', countdown: this.state === 'countdown', peds: this.game.onFoot?.active ? [this.game.onFoot] : null };
     if (this.state !== 'countdown') {
       for (const ai of this.ai) ai.update(dt, ctx);
       // rubber banding (gentle)
@@ -171,7 +171,10 @@ export class RaceSession {
       }
     }
     // player
-    if (this.state !== 'countdown') {
+    if (this.state !== 'countdown' && this.game.onFoot?.active) {
+      // parked while you walk around
+      player.input.throttle = 0; player.input.brake = 0.4; player.input.steer = 0; player.input.handbrake = true; player.input.nitro = false;
+    } else if (this.state !== 'countdown') {
       player.input.throttle = controls.throttle;
       player.input.brake = controls.brake;
       player.input.steer = controls.steer;
@@ -179,7 +182,7 @@ export class RaceSession {
       player.input.nitro = !!controls.nitro;
       if (player.race.finished && this.state === 'finished') { player.input.throttle = 0; player.input.brake = 0.3; }
     }
-    this.game.traffic.update(dt, ctx, player);
+    this.game.traffic.update(dt, ctx, player, this.game.onFoot?.active ? this.game.onFoot : player);
 
     // slipstream: less drag when tucked in close behind another car
     for (const c of this.cars) {
