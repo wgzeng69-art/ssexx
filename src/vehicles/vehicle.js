@@ -7,12 +7,12 @@ const _v = new THREE.Vector3();
 // A car in the world: visual model + dynamics + track tracking + wall
 // collision + suspension/light/wheel animation.
 export class Vehicle {
-  constructor({ shape, spec, paint, finish, wheel, rim, handling = 'arcade', detail = 1, name = 'Car', isPlayer = false, def = null }) {
+  constructor({ shape, spec, paint, finish, wheel, rim, style, handling = 'arcade', detail = 1, name = 'Car', isPlayer = false, def = null }) {
     this.name = name;
     this.def = def;
     this.isPlayer = isPlayer;
     this.shape = shape;
-    this.model = buildCar(shape, { paint, finish, wheel, rim, detail, frontW: spec.frontW });
+    this.model = buildCar(shape, { paint, finish, wheel, rim, style, detail, frontW: spec.frontW });
     this.root = this.model.root;
     this.dims = this.model.dims;
     this.dyn = new VehicleDynamics(spec, this.dims, handling);

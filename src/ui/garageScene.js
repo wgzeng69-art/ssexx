@@ -77,7 +77,7 @@ export class GarageScene {
     this.camera.updateProjectionMatrix();
     if (this.car) {
       for (const w of this.car.model.wheels) w.userData.spin.rotation.x += dt * 0.0;
-      this.car.model.mats.headMat.emissiveIntensity = 1.2;
+      this.car.model.mats.headMat.emissiveIntensity = 0.45;
       this.car.model.mats.tailMat.emissiveIntensity = 1.0;
     }
   }

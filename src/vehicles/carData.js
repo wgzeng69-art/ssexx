@@ -80,9 +80,23 @@ export const TRAFFIC_SHAPES = [
 export const PAINTS = [
   '#d7263d', '#b3121e', '#ff6b1a', '#f5c518', '#5bd12a', '#0fa36b', '#13a8c4', '#1f4e9c', '#3a2ec2',
   '#7b2cbf', '#e83f8a', '#f2f2f2', '#c9ccd1', '#6b7280', '#2b2d31', '#101317', '#d4af37', '#7f5539',
+  '#8b0000', '#ff9e9e', '#ffd9a0', '#c6ff00', '#00695c', '#4dd0e1', '#0d47a1', '#9fa8da', '#4a148c', '#bf360c',
+  '#78909c', '#37474f', '#a1887f', '#e0d6c4',
 ];
-export const FINISHES = ['gloss', 'metallic', 'pearl', 'matte', 'chrome'];
-export const WHEEL_STYLES = ['5spoke', 'split', 'mesh', 'turbine', 'deep'];
+export const FINISHES = ['gloss', 'metallic', 'pearl', 'matte', 'satin', 'candy', 'chrome'];
+export const WHEEL_STYLES = ['5spoke', 'split', 'mesh', 'turbine', 'deep', 'blade', 'multi'];
+
+// Cosmetic shop. Items cost credits once, then can be swapped freely between cars.
+export const STYLE_DEFAULT = { stripe: 'none', stripeColor: '#f5f5f5', wing: 'stock', tint: 'stock', glow: 'none', head: '#fff3e0' };
+export const STRIPE_COLORS = ['#f5f5f5', '#101317', '#d7263d', '#f5c518', '#13a8c4', '#1f4e9c', '#5bd12a', '#ff6b1a', '#d4af37', '#e83f8a'];
+export const STYLE = {
+  stripe: { label: 'Racing stripes', desc: 'Bonnet-to-boot stripes in any colour', items: [['none', 'None', 0], ['single', 'Centre', 1500], ['double', 'Double', 2200], ['twin', 'Twin wide', 2800], ['gt', 'GT', 3200]] },
+  wing: { label: 'Rear wing', desc: 'Bolt-on aero for the tail', items: [['stock', 'Stock', 0], ['ducktail', 'Ducktail', 1800], ['carbon', 'Carbon wing', 3000], ['gt', 'GT wing', 4500]] },
+  tint: { label: 'Window tint', desc: 'Darker glass all round', items: [['stock', 'Stock', 0], ['light', 'Light', 600], ['dark', 'Dark', 900], ['limo', 'Blackout', 1200]] },
+  glow: { label: 'Underglow', desc: 'Neon light under the car', items: [['none', 'Off', 0], ['#00e5ff', 'Cyan', 2500], ['#ff2bd6', 'Magenta', 2500], ['#7cff3a', 'Lime', 2500], ['#ff6a00', 'Orange', 2500], ['#ffffff', 'White', 2500], ['#ff1e1e', 'Red', 2500]] },
+  head: { label: 'Headlights', desc: 'Bulb colour', items: [['#fff3e0', 'Halogen', 0], ['#ffffff', 'Xenon', 400], ['#bfe0ff', 'Ice blue', 700], ['#ffb347', 'Amber', 700], ['#9dffb0', 'Green', 700]] },
+};
+export const styleKey = (cat, id) => `${cat}:${id}`;
 export const RIM_COLORS = ['#c9ccd1', '#2b2d31', '#0f1012', '#d4af37', '#e5e7eb', '#b91c1c', '#1d4ed8', '#7c3aed'];
 
 export const UPGRADES = {

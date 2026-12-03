@@ -45,6 +45,8 @@ export function makePaintMaterial(color, finish) {
   if (finish === 'metallic') Object.assign(p, { metalness: 0.65, roughness: 0.3 });
   if (finish === 'pearl') Object.assign(p, { metalness: 0.4, roughness: 0.22, iridescence: 0.6, iridescenceIOR: 1.6, sheen: 0.4, sheenColor: '#ffffff' });
   if (finish === 'matte') Object.assign(p, { metalness: 0.2, roughness: 0.62, clearcoat: 0, envMapIntensity: 0.6 });
+  if (finish === 'satin') Object.assign(p, { metalness: 0.35, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35, envMapIntensity: 0.9 });
+  if (finish === 'candy') Object.assign(p, { metalness: 0.75, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.02, sheen: 0.8, sheenColor: color, envMapIntensity: 1.5 });
   if (finish === 'chrome') Object.assign(p, { metalness: 1, roughness: 0.06, clearcoat: 1 });
   return new THREE.MeshPhysicalMaterial(p);
 }
@@ -240,7 +242,9 @@ export function buildWheel(s, style, rimColor, detail = 1) {
       }
     }
   };
-  if (style === '5spoke') spoke(5, 0.065, 0.05);
+  if (style === 'blade') spoke(7, 0.05, 0.05, 0.5);
+  else if (style === 'multi') { spoke(20, 0.014, 0.04); spoke(10, 0.03, 0.05); }
+  else if (style === '5spoke') spoke(5, 0.065, 0.05);
   else if (style === 'split') spoke(5, 0.035, 0.05, 0, 0.11);
   else if (style === 'mesh') { spoke(10, 0.022, 0.04); spoke(10, 0.018, 0.03, 0.25); }
   else if (style === 'turbine') spoke(14, 0.03, 0.045, 0.35);
@@ -379,7 +383,7 @@ export function buildCar(shape, opts = {}) {
     return m;
   };
   const paintMesh = add(paintG, paint);
-  add(glassG, M.glass, false);
+  const glassMesh = add(glassG, M.glass.clone(), false);
   add(trimG, M.trim);
   add(chromeG, M.chrome);
   add(plates, M.plate, false);
@@ -458,11 +462,82 @@ export function buildCar(shape, opts = {}) {
     hoodY: F.top(c0) + 0.12, hoodZ: F.zAt(c0) + 0.05 - cgZ,
     headZ: F.zAt(0.03) - cgZ, headY: topF - 0.1, halfF,
   };
-  return {
+  const model = {
     root, body, wheels, dims, steeringWheel,
     mats: { paint, headMat, tailMat, indMat, revMat },
-    paintMesh,
+    paintMesh, glassMesh, style: null, headColor: new THREE.Color('#fff3e0'),
   };
+
+  // ---- cosmetic shop items (stripes, wing, tint, underglow, headlight colour)
+  const stripeU = { uSt: { value: 0 }, uStC: { value: new THREE.Color('#ffffff') }, uHalf: { value: s.W / 2 } };
+  const patch = (m) => {
+    if (m.userData.striped) return;
+    m.userData.striped = true;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, stripeU);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP; uniform int uSt; uniform vec3 uStC; uniform float uHalf;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float ax = abs(vObjP.x) / uHalf; float sm = 0.0;
+        if (uSt == 1) sm = step(ax, 0.15);
+        else if (uSt == 2) sm = step(0.07, ax) * step(ax, 0.2);
+        else if (uSt == 3) sm = step(0.14, ax) * step(ax, 0.5);
+        else if (uSt == 4) sm = max(step(ax, 0.1), step(0.2, ax) * step(ax, 0.27));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStC, sm);`);
+    };
+    m.customProgramCacheKey = () => 'stripes1';
+    m.needsUpdate = true;
+  };
+  const TINT = { stock: ['#0b1016', 0.7], light: ['#17222c', 0.82], dark: ['#06090c', 0.92], limo: ['#000000', 0.985] };
+  let wingG = null, glowMesh = null;
+  const wDeckT = F.top(0.95), wDeckZ = F.zAt(0.95); // body-local (body group already shifted by -cgZ)
+  model.applyStyle = (st) => {
+    st = { stripe: 'none', stripeColor: '#ffffff', wing: 'stock', tint: 'stock', glow: 'none', head: '#fff3e0', ...(st || {}) };
+    model.style = st;
+    // stripes
+    patch(model.mats.paint);
+    stripeU.uSt.value = { none: 0, single: 1, double: 2, twin: 3, gt: 4 }[st.stripe] || 0;
+    stripeU.uStC.value.set(st.stripeColor);
+    // tint
+    const [tc, to] = TINT[st.tint] || TINT.stock;
+    glassMesh.material.color.set(tc); glassMesh.material.opacity = to;
+    // headlights
+    model.headColor.set(st.head);
+    headMat.color.set(st.head); headMat.emissive.set(st.head);
+    // wing
+    if (wingG) { body.remove(wingG); wingG.traverse((o) => o.geometry && o.geometry.dispose()); wingG = null; }
+    if (st.wing !== 'stock') {
+      const g = [], tg = [];
+      const W = s.W;
+      if (st.wing === 'ducktail') g.push(box(W * 0.8, 0.035, 0.24, 0, wDeckT + 0.04, wDeckZ - 0.05, -0.3));
+      else {
+        const gt = st.wing === 'gt';
+        const h = gt ? 0.4 : 0.14, w = W * (gt ? 0.96 : 0.82), ch = gt ? 0.34 : 0.24;
+        tg.push(box(w, 0.035, ch, 0, wDeckT + h, wDeckZ - 0.05, -0.1));
+        if (gt) tg.push(box(w, 0.025, ch * 0.55, 0, wDeckT + h + 0.1, wDeckZ - 0.12, -0.2));
+        for (const sx of [-1, 1]) {
+          tg.push(box(0.025, h + 0.04, 0.14, sx * w * 0.3, wDeckT + h / 2, wDeckZ));
+          tg.push(box(0.02, gt ? 0.24 : 0.16, ch + 0.06, sx * w / 2, wDeckT + h + 0.03, wDeckZ - 0.05));
+        }
+      }
+      wingG = new THREE.Group();
+      const mk = (parts, mat) => { if (!parts.length) return; const m = new THREE.Mesh(merge(parts), mat); m.castShadow = true; wingG.add(m); };
+      mk(g, model.mats.paint); mk(tg, M.trim);
+      wingG.position.z = 0; body.add(wingG);
+    }
+    // underglow
+    if (glowMesh) { root.remove(glowMesh); glowMesh.material.dispose(); glowMesh.geometry.dispose(); glowMesh = null; }
+    if (st.glow !== 'none') {
+      const m = new THREE.MeshBasicMaterial({ map: getBlobTexture(), color: new THREE.Color(st.glow).multiplyScalar(1.7), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95, fog: false });
+      glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(s.L * 1.25, s.W * 1.7).rotateX(-Math.PI / 2), m);
+      glowMesh.position.set(0, 0.05, F.zAt(0.5) - cgZ);
+      glowMesh.renderOrder = 2;
+      root.add(glowMesh);
+    }
+  };
+  if (opts.style) model.applyStyle(opts.style);
+  return model;
 }
 
 let _blob = null;
@@ -488,6 +563,7 @@ export function setPaint(car, color, finish) {
   car.paintMesh.material = m;
   car.mats.paint = m;
   old.dispose();
+  if (car.applyStyle) car.applyStyle(car.style);
 }
 
 export function setWheels(car, shape, style, rimColor) {

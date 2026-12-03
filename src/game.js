@@ -8,7 +8,7 @@ import { AudioSystem } from './audio/audio.js';
 import { Input } from './core/input.js';
 import { SaveSystem } from './core/save.js';
 import { Vehicle } from './vehicles/vehicle.js';
-import { carById, effectiveSpec } from './vehicles/carData.js';
+import { carById, effectiveSpec, CARS } from './vehicles/carData.js';
 import { TrafficSystem } from './race/traffic.js';
 import { RaceSession } from './race/session.js';
 import { AIDriver, DRIVER_NAMES } from './race/ai.js';
@@ -75,9 +75,21 @@ export class Game {
     await tick();
     this.toMenu();
     // audio needs a user gesture
-    const unlock = () => { this.audio.init(); this.audio.setVolumes({ master: this.save.settings.master, engine: this.save.settings.engine, sfx: this.save.settings.sfx }); this.music.init(); this.music.setVolume(this.save.settings.music ?? 0.45); };
-    window.addEventListener('pointerdown', unlock, { once: false });
-    window.addEventListener('keydown', unlock, { once: false });
+    // iOS only allows audio to start from touchend / click / keydown, so listen to all of them
+    // and keep trying until the audio context is really running.
+    const unlock = () => {
+      this.audio.init();
+      const st = this.save.settings;
+      this.audio.setVolumes({ master: st.master, engine: st.engine, sfx: st.sfx });
+      this.music.init();
+      this.music.setVolume(st.music ?? 0.45);
+      if (this.audio.ctx && this.audio.ctx.state === 'running') {
+        for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.removeEventListener(e, unlock, true);
+        this._audioUnlocked = true;
+      }
+    };
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(e, unlock, true);
+    setTimeout(() => { if (!this._audioUnlocked) this.ui.toast('Tap the screen to turn on sound (and check your iPad is not on silent)'); }, 9000);
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -138,7 +150,7 @@ export class Game {
 
   // ------------------------------------------------------------------ vehicles
   makeVehicle(def, cos, spec, handling, name, detail = 1) {
-    const v = new Vehicle({ shape: def.shape, spec, paint: cos.paint, finish: cos.finish, wheel: cos.wheel, rim: cos.rim, handling, detail, name, def });
+    const v = new Vehicle({ shape: def.shape, spec, paint: cos.paint, finish: cos.finish, wheel: cos.wheel, rim: cos.rim, style: cos.style, handling, detail, name, def });
     v.cyl = CYL[def.id] || 6;
     this.scene.add(v.root);
     return v;
@@ -302,11 +314,15 @@ export class Game {
     else { this.toMenu(); this.ui.events(); }
   }
 
-  openGarage(back) {
+  openGarage(back, opts = {}) {
     this.state = 'garage';
     this.hud.show(false);
     this.touch.show(false);
-    this.ui.garageCar = this.save.data.selected;
+    const d = this.save.data;
+    this.ui.shopMode = !!opts.shop;
+    this.ui.shopFilter = 'sale';
+    this.ui.garageCar = opts.shop ? (CARS.find((c) => !d.cars[c.id].owned)?.id || d.selected) : d.selected;
+    if (opts.shop) this.ui.garageTab = 'perf';
     this.ui.garage(back || (() => this.ui.mainMenu()));
   }
   closeGarage() {
@@ -321,7 +337,7 @@ export class Game {
     if (this.garageCar) { this.garage.setCar(null); this.disposeVehicle(this.garageCar); }
     const def = carById(id);
     const st = this.save.data.cars[id];
-    const v = new Vehicle({ shape: def.shape, spec: effectiveSpec(def, st.upgrades), paint: st.paint, finish: st.finish, wheel: st.wheel, rim: st.rim, detail: 1, def });
+    const v = new Vehicle({ shape: def.shape, spec: effectiveSpec(def, st.upgrades), paint: st.paint, finish: st.finish, wheel: st.wheel, rim: st.rim, style: st.style, detail: 1, def });
     this.garageCar = v;
     this.garageCarId = id;
     this.garage.setCar(v);
@@ -680,6 +696,7 @@ export class Game {
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const rx = -fz, rz = fx;
     this.headlights.forEach((h, i) => {
+      if (p.model.headColor) h.color.copy(p.model.headColor);
       const side = i ? 1 : -1;
       h.intensity = on ? (this.flashing ? 140 : 70) : 0;
       h.visible = on;

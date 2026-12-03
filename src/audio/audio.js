@@ -9,11 +9,12 @@ export class AudioSystem {
   }
 
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') { this.ctx.resume(); this._silent(); } return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) { this.enabled = false; return; }
     const ctx = new AC();
     this.ctx = ctx;
+    this._silent();
     this.master = ctx.createGain();
     this.master.gain.value = this.volume.master;
     const comp = ctx.createDynamicsCompressor();
@@ -48,6 +49,14 @@ export class AudioSystem {
     this.turbo.connect(this.turboGain).connect(this.engBus);
     this.turbo.start();
     this._prevBoost = 0;
+  }
+
+  // iOS/Safari only unlocks audio after a sound is started inside a user gesture.
+  _silent() {
+    try {
+      const c = this.ctx, b = c.createBuffer(1, 1, 22050), src = c.createBufferSource();
+      src.buffer = b; src.connect(c.destination); src.start(0);
+    } catch (e) { /* ignore */ }
   }
 
   _noiseVoice(type, freq, q) {

@@ -51,7 +51,7 @@ export class Music {
   setVolume(v) {
     this.volume = v;
     if (!this.ready) return;
-    this.bus.gain.setTargetAtTime(this.enabled ? v * 0.55 : 0, this.ctx.currentTime, 0.4);
+    this.bus.gain.setTargetAtTime(this.enabled ? v * 1.5 : 0, this.ctx.currentTime, 0.4);
   }
   setEnabled(on) { this.enabled = on; this.setVolume(this.volume); }
   setMood(m) { this.mood = m; }
@@ -123,17 +123,17 @@ export class Music {
       this._osc('square', hz(n), t + dur * 0.5, 0.004, 0.035, dur * 0.4, 0.1, 1400 + this.energy * 2000, this.fx);
     } else if (s16 % 2 === 0) {
       const n = ch.chord[ARP[s16] % 4] + 12;
-      this._osc('triangle', hz(n), t, 0.01, 0.07, dur * 0.8, 0.5, 2200, this.bus);
-      this._osc('triangle', hz(n), t, 0.01, 0.05, dur * 0.8, 0.5, 2200, this.fx);
+      this._osc('triangle', hz(n), t, 0.01, 0.14, dur * 0.8, 0.5, 2600, this.bus);
+      this._osc('triangle', hz(n), t, 0.01, 0.1, dur * 0.8, 0.5, 2600, this.fx);
     }
     if (s16 === 0) {
       // pad: one long, slowly swelling chord per bar
       const bars = dur * 16;
       for (const n of ch.chord) {
-        this._osc('sawtooth', hz(n), t, bars * 0.35, race ? 0.035 : 0.05, bars * 0.5, bars * 0.3, race ? 900 : 700, this.bus, -7);
-        this._osc('sawtooth', hz(n), t, bars * 0.35, race ? 0.035 : 0.05, bars * 0.5, bars * 0.3, race ? 900 : 700, this.bus, 7);
+        this._osc('sawtooth', hz(n), t, bars * 0.35, race ? 0.045 : 0.08, bars * 0.5, bars * 0.3, race ? 900 : 700, this.bus, -7);
+        this._osc('sawtooth', hz(n), t, bars * 0.35, race ? 0.045 : 0.08, bars * 0.5, bars * 0.3, race ? 900 : 700, this.bus, 7);
       }
-      if (!race) this._osc('sine', hz(ch.root), t, 0.05, 0.22, bars * 0.7, bars * 0.3, 300, this.bus);
+      if (!race) this._osc('sine', hz(ch.root), t, 0.05, 0.3, bars * 0.7, bars * 0.3, 300, this.bus);
     }
   }
 }

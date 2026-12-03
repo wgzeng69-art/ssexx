@@ -1,4 +1,4 @@
-import { CARS } from '../vehicles/carData.js';
+import { CARS, STYLE_DEFAULT } from '../vehicles/carData.js';
 
 const KEY = 'apex-horizon-save-v1';
 
@@ -40,6 +40,7 @@ function defaults() {
       finish: c.finish,
       wheel: c.wheel,
       rim: c.rim,
+      style: { ...STYLE_DEFAULT },
     };
   }
   return {
@@ -49,6 +50,7 @@ function defaults() {
     cars,
     records: {}, // mode -> best (lap ms / score)
     stats: { races: 0, wins: 0, distance: 0, driftBest: 0, nearMissBest: 0, earned: 0 },
+    unlocks: {}, // purchased cosmetic items: 'cat:id' -> true
     championship: null, // { round, points: {name: pts}, results: [] }
     champWins: 0,
     settings: { ...DEFAULT_SETTINGS },
@@ -69,6 +71,8 @@ export class SaveSystem {
       this.data = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) }, stats: { ...base.stats, ...(d.stats || {}) } };
       // make sure new cars appear for old saves
       for (const c of CARS) if (!this.data.cars[c.id]) this.data.cars[c.id] = base.cars[c.id];
+      for (const c of CARS) this.data.cars[c.id].style = { ...STYLE_DEFAULT, ...(this.data.cars[c.id].style || {}) };
+      if (!this.data.unlocks) this.data.unlocks = {};
       if (!this.data.cars[this.data.selected]?.owned) this.data.selected = 'kestrel';
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);

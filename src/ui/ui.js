@@ -1,4 +1,4 @@
-import { CARS, CLASSES, PAINTS, FINISHES, WHEEL_STYLES, RIM_COLORS, UPGRADES, carById, effectiveSpec, perfIndex, perfClass } from '../vehicles/carData.js';
+import { CARS, CLASSES, PAINTS, FINISHES, WHEEL_STYLES, RIM_COLORS, UPGRADES, STYLE, STRIPE_COLORS, styleKey, carById, effectiveSpec, perfIndex, perfClass } from '../vehicles/carData.js';
 import { VehicleDynamics } from '../vehicles/vehiclePhysics.js';
 import { MODES, CHAMPIONSHIP, DIFFICULTY, TIMES, CHAMP_POINTS } from '../race/modes.js';
 import { fmtTime, ordinal } from '../race/session.js';
@@ -99,7 +99,8 @@ export class UI {
       ['career', 'Championship', champ ? `Round ${champ.round + 1} of ${CHAMPIONSHIP.length}` : 'Four rounds · biggest payout'],
       ['quick', 'Quick Race', 'Circuit · Sprint · Time Attack · Drift · Rush Hour'],
       ['freeroam', 'Free Roam', 'Explore the island with live traffic'],
-      ['garage', 'Garage', 'Buy, upgrade and customise'],
+      ['shop', 'Shop', 'Dealership, paint, wheels and style parts'],
+      ['garage', 'Garage', 'Your cars: upgrade and tune'],
       ['settings', 'Settings', 'Graphics, handling, audio'],
       ['controls', 'Controls', 'Keyboard · gamepad · touch'],
     ];
@@ -125,6 +126,7 @@ export class UI {
       if (k === 'career') this.championship();
       else if (k === 'quick') this.events();
       else if (k === 'freeroam') g.startEvent({ mode: 'freeroam', time: 'day', weather: 'clear' });
+      else if (k === 'shop') g.openGarage(null, { shop: true });
       else if (k === 'garage') g.openGarage();
       else if (k === 'settings') this.settings(() => this.mainMenu());
       else if (k === 'controls') this.controls(() => this.mainMenu());
@@ -307,10 +309,27 @@ export class UI {
         <div class="sub-h">Rim Colour</div><div class="swatches">${RIM_COLORS.map((c) => `<button class="swatch ${st.rim === c ? 'on' : ''}" data-rim="${c}" style="--c:${c}"></button>`).join('')}</div>
         <p class="muted small">Wheel changes cost ${fmtCr(1000)}.</p>`;
     }
+    if (tab === 'style') {
+      const dot = (id) => (id[0] === '#' ? `<span class="dot" style="--c:${id}"></span>` : '');
+      tabHtml = Object.entries(STYLE).map(([cat, c]) => {
+        const cur = st.style[cat];
+        const btns = c.items.map(([iid, name, price]) => {
+          const unlocked = price === 0 || d.unlocks[styleKey(cat, iid)];
+          return `<button class="chip ${cur === iid ? 'on' : ''} ${unlocked ? '' : 'lock'}" data-style="${cat}:${iid}" data-price="${price}">${dot(iid)}${name}${unlocked ? '' : `<i>${fmtCr(price)}</i>`}</button>`;
+        }).join('');
+        const extra = cat === 'stripe' && cur !== 'none' ? `<div class="swatches small">${STRIPE_COLORS.map((col) => `<button class="swatch ${st.style.stripeColor === col ? 'on' : ''}" data-stripec="${col}" style="--c:${col}"></button>`).join('')}</div>` : '';
+        return `<div class="sub-h">${c.label}</div><div class="chips">${btns}</div>${extra}`;
+      }).join('') + `<p class="muted small">Parts are bought once and can be fitted to any car you own.${owned ? '' : ' Buy this car first.'}</p>`;
+    }
+    const shop = this.shopMode;
+    const sellPrice = Math.round(def.price * 0.6 / 100) * 100;
+    const canSell = owned && def.price > 0 && !selected && CARS.filter((c) => d.cars[c.id].owned).length > 1;
+    const list = CARS.filter((c) => !shop || this.shopFilter === 'all' || (this.shopFilter === 'owned' ? d.cars[c.id].owned : !d.cars[c.id].owned) || c.id === id);
     const el = this.mount('garage', `
-      ${this.topbar('Garage')}
+      ${this.topbar(shop ? 'Shop' : 'Garage')}
       <aside class="car-list">
-        ${CARS.map((c) => {
+        ${shop ? `<div class="shop-filter">${[['sale', 'For sale'], ['owned', 'Owned'], ['all', 'All']].map(([k, t]) => `<button data-filter="${k}" class="${this.shopFilter === k ? 'on' : ''}">${t}</button>`).join('')}</div>` : ''}
+        ${list.map((c) => {
           const s2 = d.cars[c.id];
           const p2 = perfIndex(effectiveSpec(c, s2.upgrades));
           return `<button class="carcard ${c.id === id ? 'sel' : ''} ${s2.owned ? '' : 'locked'}" data-car="${c.id}">
@@ -326,11 +345,12 @@ export class UI {
         <div class="gt-pi"><span class="pi big" data-c="${perfClass(pi)}">${perfClass(pi)} ${pi}</span></div>
       </div>
       <aside class="garage-panel">
-        <div class="tabs">${[['perf', 'Performance'], ['up', 'Upgrades'], ['paint', 'Paint'], ['wheels', 'Wheels']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="tabs">${[['perf', 'Specs'], ['up', 'Upgrades'], ['paint', 'Paint'], ['wheels', 'Wheels'], ['style', 'Style']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="tab-body">${tabHtml}</div>
       </aside>
       <div class="garage-actions">
         <button class="btn ghost" data-back>Back</button>
+        ${canSell ? `<button class="btn ghost danger" data-sell>Sell · +${fmtCr(sellPrice)}</button>` : ''}
         ${owned ? `<button class="btn primary ${selected ? 'disabled' : ''}" data-select>${selected ? 'Selected' : 'Drive This Car'}</button>`
           : `<button class="btn primary ${d.credits >= def.price ? '' : 'disabled'}" data-buy>Buy · ${fmtCr(def.price)}</button>`}
       </div>
@@ -340,6 +360,24 @@ export class UI {
     el.querySelectorAll('[data-car]').forEach((b) => b.addEventListener('click', () => { this.garageCar = b.dataset.car; this.sfx('click'); this.garage(); }));
     el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { this.garageTab = b.dataset.tab; this.sfx('click'); this.garage(); }));
     $('[data-back]', el).addEventListener('click', () => { this.sfx('back'); g.closeGarage(); this._garageBack(); });
+    el.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { this.shopFilter = b.dataset.filter; this.sfx('click'); this.garage(); }));
+    const sell = $('[data-sell]', el);
+    if (sell) sell.addEventListener('click', () => {
+      if (!sell.dataset.confirm) { sell.dataset.confirm = '1'; sell.textContent = 'Tap again to sell'; return; }
+      st.owned = false; st.upgrades = {}; st.paint = def.paint; st.finish = def.finish; st.wheel = def.wheel; st.rim = def.rim; st.style = { ...st.style, stripe: 'none', wing: 'stock', tint: 'stock', glow: 'none' };
+      g.save.addCredits(sellPrice); this.sfx('buy'); this.toast(`Sold the ${def.make} ${def.model} for ${fmtCr(sellPrice)}`, 'good'); this.garage();
+    });
+    el.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => {
+      if (!owned) { this.sfx('error'); this.toast('Buy the car first', 'bad'); return; }
+      const raw = b.dataset.style, k = raw.indexOf(':'), cat = raw.slice(0, k), iid = raw.slice(k + 1), price = +b.dataset.price;
+      const key = styleKey(cat, iid);
+      if (price > 0 && !d.unlocks[key]) {
+        if (!g.save.spend(price)) { this.sfx('error'); this.toast('Not enough credits', 'bad'); return; }
+        d.unlocks[key] = true; this.sfx('buy'); this.toast('Part installed', 'good');
+      } else this.sfx('click');
+      st.style[cat] = iid; g.save.save(); g.refreshGarageCar(id); this.garage();
+    }));
+    el.querySelectorAll('[data-stripec]').forEach((b) => b.addEventListener('click', () => { st.style.stripeColor = b.dataset.stripec; g.save.save(); this.sfx('click'); g.refreshGarageCar(id); this.garage(); }));
     const sel = $('[data-select]', el);
     if (sel) sel.addEventListener('click', () => { if (selected) return; d.selected = id; g.save.save(); this.sfx('buy'); this.toast(`Now driving the ${def.make} ${def.model}`); this.garage(); });
     const buy = $('[data-buy]', el);
