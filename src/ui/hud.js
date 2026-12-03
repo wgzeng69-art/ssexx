@@ -1,0 +1,297 @@
+import { fmtTime, ordinal } from '../race/session.js';
+import { ZONE_LIST, ZONES } from '../world/trackData.js';
+
+// In-race heads-up display: tachometer/speed cluster, minimap, timing tower,
+// event-specific panels (drift, rush hour), messages, countdown.
+export class HUD {
+  constructor(root, game) {
+    this.game = game;
+    this.el = document.createElement('div');
+    this.el.id = 'hud';
+    this.el.innerHTML = `
+      <div class="hud-tl">
+        <div class="hud-pos"><span class="pos-n">1</span><span class="pos-of">/8</span></div>
+        <div class="hud-rows">
+          <div class="hud-row lap-row"><label>LAP</label><b class="lap">1/2</b></div>
+          <div class="hud-row"><label>TIME</label><b class="time">0:00.000</b></div>
+          <div class="hud-row best-row"><label>BEST</label><b class="best">--:--.---</b></div>
+          <div class="hud-row rec-row"><label>RECORD</label><b class="rec">--:--.---</b></div>
+        </div>
+      </div>
+      <div class="hud-board"></div>
+      <div class="hud-mode"></div>
+      <div class="hud-tr"><canvas class="minimap" width="220" height="220"></canvas><div class="zone-name"></div></div>
+      <div class="hud-center"><div class="countdown"></div><div class="msgs"></div><div class="wrongway">WRONG WAY</div></div>
+      <div class="hud-br"><canvas class="tacho" width="300" height="300"></canvas></div>
+      <div class="hud-hint"></div>
+    `;
+    root.appendChild(this.el);
+    this.q = (s) => this.el.querySelector(s);
+    this.tacho = this.q('.tacho');
+    this.tctx = this.tacho.getContext('2d');
+    this.mini = this.q('.minimap');
+    this.mctx = this.mini.getContext('2d');
+    this.msgs = this.q('.msgs');
+    this.lastZone = -1;
+    this.zoneT = 0;
+    this._msgKeys = new Map();
+    this.hintT = 0;
+  }
+
+  show(v) { this.el.style.display = v ? 'block' : 'none'; }
+
+  hint(text, dur = 3) {
+    const h = this.q('.hud-hint');
+    h.textContent = text;
+    h.classList.add('on');
+    clearTimeout(this._hintTO);
+    this._hintTO = setTimeout(() => h.classList.remove('on'), dur * 1000);
+  }
+
+  update(dt, session) {
+    const p = session.player;
+    const r = p.race;
+    const mode = session.cfg.mode;
+    const solo = session.mode.solo;
+    const units = this.game.save.settings.units;
+
+    // timing tower
+    const tl = this.q('.hud-tl');
+    tl.style.display = mode === 'freeroam' || session.attract ? 'none' : '';
+    this.q('.hud-pos').style.display = solo ? 'none' : '';
+    this.q('.pos-n').textContent = r.position;
+    this.q('.pos-of').textContent = `/${session.cars.length}`;
+    const laps = session.cfg.laps ?? session.mode.laps;
+    this.q('.lap-row').style.display = laps > 0 && !session.mode.sprint ? '' : 'none';
+    this.q('.lap').textContent = `${Math.min(laps, r.lap + 1)}/${laps}`;
+    this.q('.time').textContent = fmtTime(session.state === 'countdown' ? 0 : r.finished ? r.finishTime : session.time);
+    this.q('.best-row').style.display = laps > 0 && !session.mode.sprint ? '' : 'none';
+    this.q('.best').textContent = fmtTime(r.bestLap);
+    const rec = session.game.save.data.records.timeattack;
+    this.q('.rec-row').style.display = mode === 'timeattack' ? '' : 'none';
+    this.q('.rec').textContent = fmtTime(rec);
+
+    // mini leaderboard
+    const board = this.q('.hud-board');
+    if (!solo && session.order && !session.attract) {
+      board.style.display = '';
+      const me = session.order.indexOf(p);
+      let html = '';
+      session.order.forEach((c, i) => {
+        if (Math.abs(i - me) > 2 && i !== 0) return;
+        const gap = i === 0 ? 'Leader' : `${((session.order[0].race.dist - c.race.dist) / Math.max(10, session.order[0].dyn.speed || 30)).toFixed(1)}s`;
+        html += `<div class="brow ${c === p ? 'me' : ''}"><span class="bp">${i + 1}</span><span class="bn">${c.race.name}</span><span class="bg">${c.race.finished ? 'FIN' : gap}</span></div>`;
+      });
+      if (board._h !== html) { board.innerHTML = html; board._h = html; }
+    } else board.style.display = 'none';
+
+    // mode panel
+    const mp = this.q('.hud-mode');
+    let mhtml = '';
+    if (mode === 'drift') {
+      const d = session.drift;
+      mhtml = `<div class="mode-k">DRIFT SCORE</div><div class="mode-v">${Math.round(d.total).toLocaleString()}</div>
+        <div class="chain ${d.active ? 'on' : ''}"><span>${Math.round(d.chain).toLocaleString()}</span><em>x${d.mult}</em></div>
+        <div class="mode-sub">Targets ${session.mode.targets.map((t) => (t / 1000) + 'k').join(' · ')}</div>`;
+    } else if (mode === 'traffic') {
+      const t = session.trafficScore;
+      mhtml = `<div class="mode-k">TIME</div><div class="mode-v ${t.timer < 10 ? 'warn' : ''}">${t.timer.toFixed(1)}</div>
+        <div class="mode-k">SCORE</div><div class="mode-v small">${Math.round(t.speedPts + t.nearMissPts).toLocaleString()}</div>
+        <div class="chain ${t.combo > 0 ? 'on' : ''}"><span>NEAR MISS</span><em>x${t.combo}</em></div>`;
+    } else if (mode === 'freeroam' && !session.attract) {
+      const env = this.game.env;
+      const hh = Math.floor(env.time), mm = Math.floor((env.time - hh) * 60);
+      mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
+        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>`;
+    }
+    mp.style.display = mhtml ? '' : 'none';
+    if (mp._h !== mhtml) { mp.innerHTML = mhtml; mp._h = mhtml; }
+
+    // countdown
+    const cd = this.q('.countdown');
+    if (session.state === 'countdown') {
+      const n = Math.ceil(session.countdown);
+      const txt = n > 3 ? '' : String(n);
+      if (cd.textContent !== txt) { cd.textContent = txt; cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); }
+      cd.style.display = '';
+    } else cd.style.display = 'none';
+
+    // messages
+    for (const m of session.messages) {
+      if (!this._msgKeys.has(m)) {
+        const d = document.createElement('div');
+        d.className = `msg ${m.kind}`;
+        d.textContent = m.text;
+        this.msgs.appendChild(d);
+        this._msgKeys.set(m, d);
+      }
+    }
+    for (const [m, d] of this._msgKeys) {
+      if (!session.messages.includes(m)) { d.remove(); this._msgKeys.delete(m); }
+      else d.style.opacity = Math.min(1, (m.dur - m.t) * 3);
+    }
+    while (this.msgs.children.length > 4) this.msgs.firstChild.remove();
+
+    this.q('.wrongway').style.display = r.wrongWay > 1.2 && mode !== 'freeroam' ? '' : 'none';
+
+    // zone toast
+    const z = session.game.world.track.zone[p.track.index];
+    if (z !== this.lastZone) {
+      this.lastZone = z;
+      const zn = this.q('.zone-name');
+      zn.textContent = ZONES[ZONE_LIST[z]].label;
+      zn.classList.remove('show'); void zn.offsetWidth; zn.classList.add('show');
+    }
+
+    this._drawTacho(p, units);
+    this._drawMinimap(session);
+    this.q('.hud-br').style.display = session.attract ? 'none' : '';
+  }
+
+  _drawTacho(p, units) {
+    const c = this.tctx, W = 300, cx = 150, cy = 158, R = 118;
+    c.clearRect(0, 0, W, W);
+    const d = p.dyn;
+    const red = d.redline;
+    const maxR = Math.ceil(red / 1000 + 1) * 1000;
+    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+    const ang = (rpm) => a0 + (a1 - a0) * (rpm / maxR);
+    // backdrop
+    const g = c.createRadialGradient(cx, cy, 20, cx, cy, R + 24);
+    g.addColorStop(0, 'rgba(8,10,14,0.78)');
+    g.addColorStop(1, 'rgba(8,10,14,0.0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(cx, cy, R + 24, 0, Math.PI * 2); c.fill();
+    // track
+    c.lineWidth = 10;
+    c.strokeStyle = 'rgba(255,255,255,0.12)';
+    c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
+    c.strokeStyle = 'rgba(255,59,48,0.55)';
+    c.beginPath(); c.arc(cx, cy, R, ang(red), a1); c.stroke();
+    // fill
+    const rpm = Math.min(maxR, d.rpm);
+    const grad = c.createLinearGradient(cx - R, cy, cx + R, cy);
+    grad.addColorStop(0, '#29d3ff');
+    grad.addColorStop(0.7, '#ffffff');
+    grad.addColorStop(1, '#ff3b30');
+    c.strokeStyle = d.limiter ? '#ff3b30' : grad;
+    c.shadowColor = d.limiter ? '#ff3b30' : '#29d3ff';
+    c.shadowBlur = 12;
+    c.beginPath(); c.arc(cx, cy, R, a0, ang(rpm)); c.stroke();
+    c.shadowBlur = 0;
+    // ticks & numbers
+    c.fillStyle = 'rgba(255,255,255,0.75)';
+    c.font = '600 13px "Chakra Petch", sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let k = 0; k <= maxR / 1000; k++) {
+      const a = ang(k * 1000);
+      c.strokeStyle = k * 1000 >= red ? '#ff5a4f' : 'rgba(255,255,255,0.7)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * (R - 14), cy + Math.sin(a) * (R - 14));
+      c.lineTo(cx + Math.cos(a) * (R - 24), cy + Math.sin(a) * (R - 24));
+      c.stroke();
+      c.fillText(String(k), cx + Math.cos(a) * (R - 36), cy + Math.sin(a) * (R - 36));
+    }
+    // speed
+    const sp = Math.abs(d.u) * (units === 'mph' ? 2.23694 : 3.6);
+    c.fillStyle = '#fff';
+    c.font = 'italic 700 64px "Chakra Petch", sans-serif';
+    c.fillText(String(Math.round(sp)), cx, cy - 4);
+    c.font = '600 13px "Chakra Petch", sans-serif';
+    c.fillStyle = 'rgba(255,255,255,0.6)';
+    c.fillText(units === 'mph' ? 'MPH' : 'KM/H', cx, cy + 30);
+    // gear
+    const gear = d.gear === -1 ? 'R' : d.gear === 0 ? 'N' : String(d.gear);
+    c.font = 'italic 700 34px "Chakra Petch", sans-serif';
+    const shiftNow = d.rpm > red * 0.9 && d.gear > 0;
+    c.fillStyle = shiftNow ? '#ff3b30' : '#29d3ff';
+    c.fillText(gear, cx, cy + 66);
+    c.font = '600 10px "Chakra Petch", sans-serif';
+    c.fillStyle = 'rgba(255,255,255,0.5)';
+    c.fillText(d.manual ? 'MANUAL' : 'AUTO', cx, cy + 90);
+    // boost gauge
+    if (d.turbo) {
+      c.strokeStyle = 'rgba(255,255,255,0.12)';
+      c.lineWidth = 5;
+      c.beginPath(); c.arc(cx, cy, R - 52, Math.PI * 0.2, Math.PI * 0.8); c.stroke();
+      c.strokeStyle = '#ffcc00';
+      c.beginPath(); c.arc(cx, cy, R - 52, Math.PI * 0.8 - Math.PI * 0.6 * d.boost, Math.PI * 0.8); c.stroke();
+    }
+  }
+
+  _drawMinimap(session) {
+    const c = this.mctx, W = 220, H = 220;
+    const tr = session.game.world.track;
+    const p = session.player;
+    c.clearRect(0, 0, W, H);
+    c.save();
+    c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, Math.PI * 2); c.clip();
+    c.fillStyle = 'rgba(8,12,18,0.72)';
+    c.fillRect(0, 0, W, H);
+    const scale = 0.16;
+    c.translate(W / 2, H / 2 + 30);
+    c.rotate(p.heading + Math.PI);
+    c.scale(scale, scale);
+    c.translate(-p.x, -p.z);
+    // water hint
+    c.fillStyle = 'rgba(30,90,130,0.35)';
+    c.fillRect(1340, -3000, 3000, 6000);
+    c.fillRect(560, 860, 660, 3000);
+    // track
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    const path = this._path(tr);
+    c.strokeStyle = 'rgba(255,255,255,0.18)';
+    c.lineWidth = 40;
+    c.stroke(path);
+    c.strokeStyle = 'rgba(230,235,245,0.9)';
+    c.lineWidth = 16;
+    c.stroke(path);
+    // sprint segment / finish
+    const mode = session.mode;
+    if (!mode.solo || mode.id === 'timeattack' || mode.id === 'drift' || mode.id === 'traffic') {
+      const fs = mode.sprint ? mode.sprint[1] * tr.length : 0;
+      const fp = tr.pointAt(fs, 0, {});
+      c.fillStyle = '#fff';
+      c.beginPath(); c.arc(fp.x, fp.z, 40, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#111';
+      c.beginPath(); c.arc(fp.x, fp.z, 22, 0, Math.PI * 2); c.fill();
+    }
+    // cars
+    for (const t of session.game.traffic.cars) {
+      c.fillStyle = 'rgba(255,200,80,0.8)';
+      c.beginPath(); c.arc(t.x, t.z, 16, 0, Math.PI * 2); c.fill();
+    }
+    for (const o of session.cars) {
+      if (o === p) continue;
+      c.fillStyle = '#ff3d2e';
+      c.beginPath(); c.arc(o.x, o.z, 24, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+    // player arrow (fixed)
+    c.save();
+    c.translate(W / 2, H / 2 + 30);
+    c.fillStyle = '#29d3ff';
+    c.shadowColor = '#29d3ff'; c.shadowBlur = 10;
+    c.beginPath(); c.moveTo(0, -11); c.lineTo(8, 9); c.lineTo(0, 5); c.lineTo(-8, 9); c.closePath(); c.fill();
+    c.restore();
+    c.strokeStyle = 'rgba(255,255,255,0.25)';
+    c.lineWidth = 2;
+    c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, Math.PI * 2); c.stroke();
+  }
+
+  _path(tr) {
+    if (!this._p2d) {
+      const path = new Path2D();
+      for (let i = 0; i <= tr.N; i += 3) {
+        const k = i % tr.N;
+        if (i === 0) path.moveTo(tr.px[k], tr.pz[k]); else path.lineTo(tr.px[k], tr.pz[k]);
+      }
+      path.closePath();
+      this._p2d = path;
+    }
+    return this._p2d;
+  }
+}
+
+export { ordinal };

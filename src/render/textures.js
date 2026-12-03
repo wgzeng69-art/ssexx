@@ -1,0 +1,316 @@
+import * as THREE from 'three';
+
+// All textures are generated on canvases at startup so the game ships with no
+// binary assets and never references missing files.
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return [c, c.getContext('2d')];
+}
+
+function toTex(c, { repeat = true, srgb = true, aniso = 8 } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = aniso;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+function speckle(ctx, w, h, n, colors, rmin, rmax, r) {
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = colors[Math.floor(r() * colors.length)];
+    const s = rmin + r() * (rmax - rmin);
+    ctx.fillRect(r() * w, r() * h, s, s);
+  }
+}
+
+// Road surface with lane markings. u spans road width, v runs along road.
+export function makeRoadTexture() {
+  const W = 512, H = 1024;
+  const [c, ctx] = canvas(W, H);
+  const r = rng(7);
+  ctx.fillStyle = '#3a3b3e';
+  ctx.fillRect(0, 0, W, H);
+  speckle(ctx, W, H, 60000, ['#2c2d30', '#46474a', '#505154', '#333438', '#3e3c3a'], 1, 2.4, r);
+  // tyre wear bands (darker, smoother) in each lane
+  const lanes = [0.125, 0.375, 0.625, 0.875];
+  for (const l of lanes) {
+    for (const o of [-0.045, 0.045]) {
+      const g = ctx.createLinearGradient((l + o - 0.03) * W, 0, (l + o + 0.03) * W, 0);
+      g.addColorStop(0, 'rgba(20,20,22,0)');
+      g.addColorStop(0.5, 'rgba(20,20,22,0.28)');
+      g.addColorStop(1, 'rgba(20,20,22,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect((l + o - 0.03) * W, 0, 0.06 * W, H);
+    }
+  }
+  // cracks / patches
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = `rgba(30,30,33,${0.25 + r() * 0.3})`;
+    const pw = 30 + r() * 90, ph = 40 + r() * 200;
+    ctx.fillRect(r() * W, r() * H, pw, ph);
+  }
+  ctx.strokeStyle = 'rgba(20,20,20,0.5)';
+  for (let i = 0; i < 18; i++) {
+    ctx.lineWidth = 0.6 + r();
+    ctx.beginPath();
+    let x = r() * W, y = r() * H;
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 40; y += r() * 30; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  // markings
+  const paint = (x, y, w, h, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let i = 0; i < w * h / 30; i++) ctx.fillRect(x + r() * w, y + r() * h, 1.5, 1.5);
+  };
+  paint(0.03 * W, 0, 7, H, '#e9e7e0');
+  paint(0.97 * W - 7, 0, 7, H, '#e9e7e0');
+  paint(0.5 * W - 10, 0, 6, H, '#e2b53a');
+  paint(0.5 * W + 4, 0, 6, H, '#e2b53a');
+  for (const l of [0.25, 0.75]) {
+    for (let y = 0; y < H; y += 256) paint(l * W - 3, y + 20, 6, 120, '#e4e2dc');
+  }
+  const map = toTex(c);
+  // roughness: markings slightly smoother, asphalt rough
+  const [rc, rctx] = canvas(256, 512);
+  rctx.fillStyle = '#d8d8d8';
+  rctx.fillRect(0, 0, 256, 512);
+  speckle(rctx, 256, 512, 12000, ['#bbbbbb', '#eeeeee', '#c8c8c8'], 1, 2, r);
+  for (const l of lanes) {
+    rctx.fillStyle = 'rgba(120,120,120,0.35)';
+    rctx.fillRect((l - 0.07) * 256, 0, 0.14 * 256, 512);
+  }
+  const rough = toTex(rc, { srgb: false });
+  return { map, rough };
+}
+
+export function makeNoiseTexture(seed, base, colors, n = 30000, size = 512) {
+  const [c, ctx] = canvas(size, size);
+  const r = rng(seed);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+  // low frequency blotches
+  for (let i = 0; i < 120; i++) {
+    const x = r() * size, y = r() * size, rad = 20 + r() * 80;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const col = colors[Math.floor(r() * colors.length)];
+    g.addColorStop(0, col + '55');
+    g.addColorStop(1, col + '00');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  speckle(ctx, size, size, n, colors, 1, 3, r);
+  return toTex(c);
+}
+
+export function makeGroundDetail() {
+  // grayscale-ish detail that multiplies vertex colours
+  return makeNoiseTexture(11, '#d0d0d0', ['#b8b8b8', '#e8e8e8', '#a8a8a8', '#f4f4f4', '#c4c4c4'], 50000, 512);
+}
+
+export function makeConcreteTexture() {
+  return makeNoiseTexture(23, '#9a9893', ['#8c8a85', '#a8a6a0', '#7e7c78', '#b0aea8'], 25000, 256);
+}
+
+export function makeSidewalkTexture() {
+  const [c, ctx] = canvas(256, 256);
+  const r = rng(31);
+  ctx.fillStyle = '#8f8c86';
+  ctx.fillRect(0, 0, 256, 256);
+  speckle(ctx, 256, 256, 9000, ['#85827c', '#9b9892', '#7a7772'], 1, 2, r);
+  ctx.strokeStyle = 'rgba(40,40,40,0.45)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+  }
+  return toTex(c);
+}
+
+export function makeCurbTexture() {
+  const [c, ctx] = canvas(64, 256);
+  for (let y = 0; y < 256; y += 64) {
+    ctx.fillStyle = '#c8202a'; ctx.fillRect(0, y, 64, 32);
+    ctx.fillStyle = '#f2f2f2'; ctx.fillRect(0, y + 32, 64, 32);
+  }
+  return toTex(c);
+}
+
+// Building facade: grid of windows. Returns colour map + emissive map
+// (lit windows at night).
+export function makeFacadeTextures(seed, style) {
+  const W = 256, H = 512;
+  const [c, ctx] = canvas(W, H);
+  const [e, ectx] = canvas(W, H);
+  const r = rng(seed);
+  const wall = style.wall;
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, H);
+  speckle(ctx, W, H, 4000, style.wallNoise, 1, 2, r);
+  ectx.fillStyle = '#000';
+  ectx.fillRect(0, 0, W, H);
+  const cols = style.cols, rows = style.rows;
+  const cw = W / cols, rh = H / rows;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const px = x * cw + cw * style.mx, py = y * rh + rh * style.my;
+      const w = cw * (1 - 2 * style.mx), h = rh * (1 - 2 * style.my);
+      const g = ctx.createLinearGradient(px, py, px + w, py + h);
+      g.addColorStop(0, style.glassA);
+      g.addColorStop(1, style.glassB);
+      ctx.fillStyle = g;
+      ctx.fillRect(px, py, w, h);
+      if (r() < 0.38) {
+        const warm = r() < 0.7;
+        const a = 0.55 + r() * 0.45;
+        ectx.fillStyle = warm ? `rgba(255,${190 + r() * 40 | 0},${120 + r() * 50 | 0},${a})` : `rgba(170,210,255,${a})`;
+        ectx.fillRect(px, py, w, h);
+      }
+    }
+  }
+  if (style.bands) {
+    ctx.fillStyle = style.bands;
+    for (let y = 0; y < rows; y++) ctx.fillRect(0, y * rh, W, rh * style.my * 0.8);
+  }
+  return { map: toTex(c), emissive: toTex(e) };
+}
+
+export function makeWaterNormal() {
+  const S = 256;
+  const [c, ctx] = canvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const h = new Float32Array(S * S);
+  const r = rng(91);
+  const waves = [];
+  for (let i = 0; i < 14; i++) {
+    const kx = Math.round((r() - 0.5) * 16), ky = Math.round((r() - 0.5) * 16);
+    waves.push([kx, ky, r() * Math.PI * 2, 1 / (1 + Math.hypot(kx, ky))]);
+  }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0;
+    for (const [kx, ky, p, a] of waves) v += Math.sin((kx * x + ky * y) / S * Math.PI * 2 + p) * a;
+    h[y * S + x] = v;
+  }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const hx = h[y * S + ((x + 1) % S)] - h[y * S + ((x - 1 + S) % S)];
+    const hy = h[((y + 1) % S) * S + x] - h[((y - 1 + S) % S) * S + x];
+    let nx = -hx * 2, ny = -hy * 2, nz = 1;
+    const l = Math.hypot(nx, ny, nz);
+    const o = (y * S + x) * 4;
+    img.data[o] = (nx / l * 0.5 + 0.5) * 255;
+    img.data[o + 1] = (ny / l * 0.5 + 0.5) * 255;
+    img.data[o + 2] = (nz / l * 0.5 + 0.5) * 255;
+    img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return toTex(c, { srgb: false });
+}
+
+export function makeCloudTexture() {
+  const W = 1024, H = 512;
+  const [c, ctx] = canvas(W, H);
+  const r = rng(55);
+  ctx.clearRect(0, 0, W, H);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * W, y = H * 0.25 + r() * H * 0.55, rad = 20 + r() * 90;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const a = 0.08 + r() * 0.16;
+    g.addColorStop(0, `rgba(255,255,255,${a})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    for (const dx of [-W, 0, W]) ctx.fillRect(x - rad + dx, y - rad, rad * 2, rad * 2);
+  }
+  const t = toTex(c);
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+export function makeRadialSprite(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)', size = 64) {
+  const [c, ctx] = canvas(size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, inner);
+  g.addColorStop(1, outer);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return toTex(c, { repeat: false });
+}
+
+export function makeSmokeSprite() {
+  const S = 128;
+  const [c, ctx] = canvas(S, S);
+  const r = rng(77);
+  for (let i = 0; i < 40; i++) {
+    const x = S / 2 + (r() - 0.5) * S * 0.4, y = S / 2 + (r() - 0.5) * S * 0.4, rad = S * (0.15 + r() * 0.25);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, 'rgba(255,255,255,0.22)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+  }
+  return toTex(c, { repeat: false });
+}
+
+export function makeSignTexture(lines, bg = '#1d6b3a', fg = '#ffffff') {
+  const [c, ctx] = canvas(512, 256);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 488, 232);
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const n = lines.length;
+  lines.forEach((l, i) => {
+    ctx.font = `bold ${n > 1 ? 58 : 72}px "Segoe UI", Arial, sans-serif`;
+    ctx.fillText(l, 256, 128 + (i - (n - 1) / 2) * 76);
+  });
+  return toTex(c, { repeat: false });
+}
+
+export function makeBannerTexture(text, bg = '#0b0d12', fg = '#ff3b30') {
+  const [c, ctx] = canvas(1024, 128);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = fg;
+  ctx.font = 'italic 900 84px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 512, 68);
+  return toTex(c, { repeat: true });
+}
+
+export function makeTireTexture() {
+  const [c, ctx] = canvas(256, 64);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#111';
+  for (let x = 0; x < 256; x += 8) {
+    ctx.fillRect(x, 6, 3, 22);
+    ctx.fillRect(x + 4, 36, 3, 22);
+  }
+  return toTex(c);
+}
+
+export function makeLightPoolTexture() {
+  return makeRadialSprite('rgba(255,220,160,0.55)', 'rgba(255,200,120,0)', 128);
+}
+
+export { rng };

@@ -1,0 +1,247 @@
+import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { makeCloudTexture } from './textures.js';
+import { smoothstep, lerp, clamp } from '../core/noise.js';
+
+// Time of day, sun/moon lighting, sky, clouds, fog, rain and the
+// reflection environment map. `wetness` and `darkness` are read by other
+// systems (road material, lamps, headlights, audio).
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'fog'];
+
+export class Environment {
+  constructor(renderer, scene, mats) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.mats = mats;
+    this.time = 14; // hours
+    this.timeSpeed = 0; // game hours per real second
+    this.weather = 'clear';
+    this.target = { cloud: 0.2, rain: 0, fog: 0 };
+    this.cloud = 0.2; this.rain = 0; this.fogAmt = 0;
+    this.wetness = 0;
+    this.darkness = 0;
+    this.dynamicWeather = false;
+    this._weatherTimer = 60;
+
+    // sky dome
+    this.sky = new Sky();
+    this.sky.scale.setScalar(9000);
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = 6;
+    u.rayleigh.value = 1.6;
+    u.mieCoefficient.value = 0.004;
+    u.mieDirectionalG.value = 0.8;
+    scene.add(this.sky);
+
+    // separate scene for env-map capture
+    this.envScene = new THREE.Scene();
+    this.envSky = new Sky();
+    this.envSky.scale.setScalar(1000);
+    this.envScene.add(this.envSky);
+    this.envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3b4032' }));
+    this.envGround.position.y = -20;
+    this.envScene.add(this.envGround);
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this._envRT = null;
+    this._envTimer = 0;
+
+    // lights
+    this.sun = new THREE.DirectionalLight('#fff1dc', 3);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -90; sc.right = 90; sc.top = 90; sc.bottom = -90; sc.near = 1; sc.far = 600;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.6;
+    scene.add(this.sun, this.sun.target);
+    this.hemi = new THREE.HemisphereLight('#bcd8ff', '#4a4236', 0.8);
+    scene.add(this.hemi);
+
+    scene.fog = new THREE.FogExp2('#c8d6e2', 0.0006);
+
+    // clouds: a slowly rotating textured dome
+    const cloudTex = makeCloudTexture();
+    this.cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.BackSide, fog: false });
+    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), this.cloudMat);
+    this.clouds.renderOrder = -1;
+    scene.add(this.clouds);
+
+    // stars
+    const starGeo = new THREE.BufferGeometry();
+    const sp = [];
+    for (let i = 0; i < 2500; i++) {
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(Math.random() * 0.95);
+      sp.push(Math.sin(ph) * Math.cos(th) * 3800, Math.cos(ph) * 3800, Math.sin(ph) * Math.sin(th) * 3800);
+    }
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    this.starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+    this.stars = new THREE.Points(starGeo, this.starMat);
+    scene.add(this.stars);
+
+    // moon
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(60, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8ecf5', fog: false, transparent: true }));
+    scene.add(this.moon);
+
+    // rain streaks around camera
+    const RN = 6000;
+    const rg = new THREE.BufferGeometry();
+    const rpos = new Float32Array(RN * 6);
+    for (let i = 0; i < RN; i++) {
+      const x = (Math.random() - 0.5) * 80, y = Math.random() * 40, z = (Math.random() - 0.5) * 80;
+      rpos.set([x, y, z, x, y - 0.9, z], i * 6);
+    }
+    rg.setAttribute('position', new THREE.BufferAttribute(rpos, 3));
+    this.rainMat = new THREE.LineBasicMaterial({ color: '#aab8c8', transparent: true, opacity: 0, depthWrite: false });
+    this.rainLines = new THREE.LineSegments(rg, this.rainMat);
+    this.rainLines.frustumCulled = false;
+    scene.add(this.rainLines);
+    this._rainPos = rpos;
+
+    this.sunDir = new THREE.Vector3();
+    this._lightningT = 0;
+    this.lightning = 0;
+  }
+
+  setWeather(w, immediate = false) {
+    this.weather = w;
+    const t = { clear: { cloud: 0.15, rain: 0, fog: 0 }, cloudy: { cloud: 0.85, rain: 0, fog: 0.15 }, rain: { cloud: 1, rain: 1, fog: 0.35 }, fog: { cloud: 0.6, rain: 0, fog: 1 } }[w];
+    this.target = t;
+    if (immediate) {
+      this.cloud = t.cloud; this.rain = t.rain; this.fogAmt = t.fog;
+      this.wetness = t.rain;
+    }
+  }
+
+  setTime(h) { this.time = ((h % 24) + 24) % 24; this._envTimer = 0; }
+
+  update(dt, camPos, focusPos) {
+    this.time = (this.time + dt * this.timeSpeed) % 24;
+    if (this.dynamicWeather) {
+      this._weatherTimer -= dt;
+      if (this._weatherTimer <= 0) {
+        this._weatherTimer = 90 + Math.random() * 120;
+        const opts = ['clear', 'clear', 'cloudy', 'rain', 'fog'];
+        this.setWeather(opts[Math.floor(Math.random() * opts.length)]);
+      }
+    }
+    const k = 1 - Math.exp(-dt * 0.25);
+    this.cloud = lerp(this.cloud, this.target.cloud, k);
+    this.rain = lerp(this.rain, this.target.rain, k);
+    this.fogAmt = lerp(this.fogAmt, this.target.fog, k);
+    // roads get wet quickly, dry slowly
+    const wk = this.rain > this.wetness ? 0.12 : 0.02;
+    this.wetness = clamp(this.wetness + (this.rain - this.wetness) * wk * dt * 3, 0, 1);
+
+    // sun position: sunrise 6, sunset 19.5
+    const dayFrac = (this.time - 6) / 13.5;
+    const elev = Math.sin(dayFrac * Math.PI) * 62 * Math.PI / 180;
+    const azim = lerp(-1.9, 1.9, dayFrac) + Math.PI;
+    this.sunDir.set(Math.cos(elev) * Math.sin(azim), Math.sin(elev), Math.cos(elev) * Math.cos(azim)).normalize();
+    const sunUp = this.sunDir.y;
+    const day = smoothstep(-0.08, 0.15, sunUp);
+    this.darkness = 1 - day;
+    const golden = smoothstep(0.35, 0.05, sunUp) * day;
+
+    const u = this.sky.material.uniforms;
+    u.sunPosition.value.copy(this.sunDir);
+    u.turbidity.value = lerp(4, 14, this.cloud);
+    u.rayleigh.value = lerp(1.2, 3, golden) * lerp(1, 0.4, this.cloud * 0.7);
+    const eu = this.envSky.material.uniforms;
+    for (const key of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) eu[key].value = u[key].value;
+    eu.sunPosition.value.copy(this.sunDir);
+
+    // sun light
+    const overcast = this.cloud * 0.75 + this.rain * 0.15;
+    const sunColor = new THREE.Color('#fff4e3').lerp(new THREE.Color('#ff9a4d'), golden);
+    this.sun.color.copy(sunColor);
+    this.sun.intensity = day * lerp(3.2, 0.7, overcast);
+    // moon light at night (reuse directional, cool and dim)
+    if (day < 0.05) {
+      this.sun.color.set('#8fa6d6');
+      this.sun.intensity = 0.35 * (1 - this.cloud * 0.6);
+    }
+    const lightDir = day < 0.05 ? this.sunDir.clone().multiplyScalar(-1).setY(Math.abs(this.sunDir.y) + 0.4).normalize() : this.sunDir;
+    this.sun.position.copy(focusPos).addScaledVector(lightDir, 300);
+    this.sun.target.position.copy(focusPos);
+    this.sun.castShadow = this.sun.intensity > 0.2;
+
+    this.hemi.intensity = lerp(0.12, 1.0, day) * lerp(1, 0.75, this.cloud);
+    this.hemi.color.set(day > 0.3 ? '#bcd8ff' : '#4a5a80');
+    this.hemi.groundColor.set(day > 0.3 ? '#4a4236' : '#151515');
+
+    // fog
+    const fogCol = new THREE.Color('#c6d6e4');
+    fogCol.lerp(new THREE.Color('#e8b48a'), golden * 0.6);
+    fogCol.lerp(new THREE.Color('#8e979f'), this.cloud * 0.6);
+    fogCol.multiplyScalar(lerp(0.05, 1, day));
+    this.scene.fog.color.copy(fogCol);
+    this.scene.fog.density = 0.00045 + this.fogAmt * 0.0075 + this.rain * 0.0015;
+    this.fogColor = fogCol;
+
+    // clouds/stars/moon
+    this.clouds.position.copy(camPos).setY(camPos.y - 200);
+    this.clouds.rotation.y += dt * 0.004;
+    this.cloudMat.opacity = lerp(0.35, 0.95, this.cloud);
+    this.cloudMat.color.copy(new THREE.Color('#ffffff').lerp(new THREE.Color('#5d636b'), this.rain * 0.7)).multiplyScalar(lerp(0.08, 1, day)).lerp(new THREE.Color('#ffb37a'), golden * 0.35);
+    this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
+    this.sky.visible = true;
+    this.starMat.opacity = smoothstep(0.6, 1, this.darkness) * (1 - this.cloud * 0.9);
+    this.stars.position.copy(camPos);
+    this.moon.position.copy(camPos).addScaledVector(this.sunDir, -3600);
+    this.moon.material.opacity = smoothstep(0.4, 1, this.darkness) * (1 - this.cloud * 0.8);
+    this.moon.visible = this.moon.material.opacity > 0.01;
+
+    // rain
+    this.rainMat.opacity = this.rain * 0.45;
+    this.rainLines.visible = this.rain > 0.02;
+    if (this.rainLines.visible) {
+      const p = this._rainPos;
+      const fall = dt * 22;
+      for (let i = 0; i < p.length; i += 6) {
+        p[i + 1] -= fall; p[i + 4] -= fall;
+        if (p[i + 4] < -2) {
+          const x = (Math.random() - 0.5) * 80, z = (Math.random() - 0.5) * 80, y = 30 + Math.random() * 10;
+          p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = x + 0.05; p[i + 4] = y - 0.9; p[i + 5] = z;
+        }
+      }
+      this.rainLines.geometry.attributes.position.needsUpdate = true;
+      this.rainLines.position.copy(camPos).setY(camPos.y - 10);
+      // occasional lightning
+      this._lightningT -= dt;
+      if (this._lightningT < 0 && this.rain > 0.8) {
+        this._lightningT = 8 + Math.random() * 20;
+        this.lightning = 1;
+        this.onLightning?.();
+      }
+    }
+    this.lightning = Math.max(0, this.lightning - dt * 3);
+    if (this.lightning > 0) this.hemi.intensity += this.lightning * (Math.random() * 2.5);
+
+    // materials responding to darkness & wetness
+    const m = this.mats;
+    const night = smoothstep(0.3, 0.8, this.darkness);
+    if (m.road) {
+      m.road.color.setScalar(lerp(1, 0.55, this.wetness));
+      m.road.roughness = lerp(1, 0.32, this.wetness);
+      m.road.envMapIntensity = lerp(0.6, 1.8, this.wetness);
+    }
+    if (m.facades) for (const f of m.facades) f.emissiveIntensity = night * 1.4 + this.darkness * 0.2;
+    if (m.lampHead) m.lampHead.emissiveIntensity = night * 6;
+    if (m.lightPool) m.lightPool.opacity = night * 0.9;
+    if (m.lighthouse) m.lighthouse.emissiveIntensity = 0.5 + night * 6;
+    if (m.tunnelLight) m.tunnelLight.emissiveIntensity = 3;
+
+    // environment map refresh (cheap PMREM of the sky)
+    this._envTimer -= dt;
+    if (this._envTimer <= 0) {
+      this._envTimer = 2.5;
+      this.envGround.material.color.set('#3b4032').multiplyScalar(lerp(0.05, 1, day));
+      const rt = this.pmrem.fromScene(this.envScene, 0, 1, 2000);
+      if (this._envRT) this._envRT.dispose();
+      this._envRT = rt;
+      this.scene.environment = rt.texture;
+      // scale environment strength at night (keeps paint reflections plausible)
+      this.scene.environmentIntensity = lerp(0.15, 1, day) * lerp(1, 0.7, this.cloud);
+    }
+  }
+}

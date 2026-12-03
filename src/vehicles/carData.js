@@ -1,0 +1,130 @@
+// Vehicle catalogue. All manufacturers and models are fictional.
+// shape: procedural body description (metres, t = 0 front .. 1 rear)
+// spec:  drivetrain & chassis numbers fed to the physics model
+
+export const CLASSES = {
+  street: { label: 'Tuned Street', color: '#3fb6ff' },
+  sports: { label: 'Sports', color: '#34d399' },
+  muscle: { label: 'Muscle', color: '#f59e0b' },
+  super: { label: 'Supercar', color: '#f43f5e' },
+  hyper: { label: 'Hypercar', color: '#a855f7' },
+};
+
+export const CARS = [
+  {
+    id: 'kestrel', make: 'Kestrel', model: 'GT-S', cls: 'sports', price: 0, year: 2026,
+    desc: 'Mid-engined, balanced and forgiving. The perfect first step into serious driving.',
+    paint: '#d7263d', finish: 'metallic', rim: '#2b2d31', wheel: 'split',
+    shape: { L: 4.40, W: 1.82, roofY: 1.27, wb: 2.48, R: 0.335, tw: 0.25, fo: 0.98, noseY: 0.62, hoodY: 0.80, beltY: 0.86, deckY: 0.93, tailY: 0.89, sill: 0.25, cab: [0.30, 0.43, 0.56, 0.74], roofW: 0.68, dip: 0.035, n: 3.2, wing: 'duck', lights: 'slim', exhaust: 2, sideIntake: true },
+    spec: { mass: 1420, hp: 330, redline: 7800, idle: 950, gears: 6, vTop: 79, v1: 17, drive: 'RWD', frontW: 0.44, cgH: 0.46, mu: 1.12, brake: 1.15, cdA: 0.66, cl: 0.12, steer: 0.62, shift: 0.16 },
+  },
+  {
+    id: 'vanta', make: 'Vanta', model: 'Hatch R', cls: 'street', price: 0, year: 2025,
+    desc: 'A tuned hot hatch. Front-driven, eager to rotate and lethal through the city.',
+    paint: '#f2f2f2', finish: 'gloss', rim: '#e5e7eb', wheel: 'mesh',
+    shape: { L: 4.22, W: 1.80, roofY: 1.44, wb: 2.62, R: 0.33, tw: 0.24, fo: 0.88, noseY: 0.72, hoodY: 0.96, beltY: 1.0, deckY: 1.06, tailY: 1.02, sill: 0.27, cab: [0.29, 0.44, 0.86, 0.975], roofW: 0.78, dip: 0.02, n: 3.6, wing: 'roof', lights: 'slim', exhaust: 2, hatch: true },
+    spec: { mass: 1290, hp: 290, redline: 7000, idle: 900, gears: 6, vTop: 72, v1: 15, drive: 'FWD', frontW: 0.61, cgH: 0.5, mu: 1.08, brake: 1.08, cdA: 0.70, cl: 0.06, steer: 0.66, shift: 0.18 },
+  },
+  {
+    id: 'bruiser', make: 'Hartline', model: 'Bruiser 427', cls: 'muscle', price: 28000, year: 2024,
+    desc: 'Supercharged V8 brute. Enormous torque, loose rear end, made for smoke.',
+    paint: '#1f4e9c', finish: 'metallic', rim: '#c0c4c9', wheel: 'deep',
+    shape: { L: 4.86, W: 1.94, roofY: 1.36, wb: 2.84, R: 0.355, tw: 0.29, fo: 1.0, noseY: 0.86, hoodY: 0.99, beltY: 1.0, deckY: 1.01, tailY: 0.99, sill: 0.30, cab: [0.40, 0.53, 0.66, 0.80], roofW: 0.72, dip: -0.035, n: 5.2, wing: 'lip', lights: 'round', exhaust: 4, scoop: true, stripes: true },
+    spec: { mass: 1760, hp: 650, redline: 6600, idle: 750, gears: 6, vTop: 88, v1: 20, drive: 'RWD', frontW: 0.54, cgH: 0.52, mu: 1.02, brake: 1.0, cdA: 0.78, cl: 0.05, steer: 0.58, shift: 0.2, torqueLow: true },
+  },
+  {
+    id: 'ronin', make: 'Kaido', model: 'Ronin RS-7', cls: 'street', price: 36000, year: 2026,
+    desc: 'Twin-turbo all-wheel-drive street legend. Built to be tuned, built to win.',
+    paint: '#f5c518', finish: 'gloss', rim: '#1d1d1f', wheel: 'turbine',
+    shape: { L: 4.52, W: 1.86, roofY: 1.32, wb: 2.62, R: 0.34, tw: 0.27, fo: 0.95, noseY: 0.70, hoodY: 0.87, beltY: 0.91, deckY: 0.99, tailY: 0.97, sill: 0.23, cab: [0.33, 0.45, 0.62, 0.78], roofW: 0.72, dip: 0.03, n: 4.0, wing: 'big', lights: 'slim', exhaust: 1, turbo: true },
+    spec: { mass: 1450, hp: 520, redline: 8200, idle: 1000, gears: 6, vTop: 86, v1: 18, drive: 'AWD', frontW: 0.53, cgH: 0.47, mu: 1.14, brake: 1.12, cdA: 0.72, cl: 0.22, steer: 0.64, shift: 0.14, turbo: true },
+  },
+  {
+    id: 'strada', make: 'Veloce', model: 'Strada V10', cls: 'super', price: 85000, year: 2026,
+    desc: 'Screaming naturally aspirated V10 with four-wheel drive. Sharp, savage, stable.',
+    paint: '#5bd12a', finish: 'pearl', rim: '#18191b', wheel: '5spoke',
+    shape: { L: 4.55, W: 1.96, roofY: 1.17, wb: 2.62, R: 0.35, tw: 0.3, fo: 1.05, noseY: 0.50, hoodY: 0.78, beltY: 0.83, deckY: 0.96, tailY: 0.93, sill: 0.19, cab: [0.30, 0.42, 0.53, 0.71], roofW: 0.6, dip: 0.07, n: 3.0, wing: 'wing', lights: 'slim', exhaust: 2, sideIntake: true },
+    spec: { mass: 1520, hp: 640, redline: 8700, idle: 1000, gears: 7, vTop: 92, v1: 18, drive: 'AWD', frontW: 0.42, cgH: 0.42, mu: 1.22, brake: 1.25, cdA: 0.70, cl: 0.32, steer: 0.6, shift: 0.1 },
+  },
+  {
+    id: 'falcata', make: 'Ardente', model: 'Falcata 812', cls: 'super', price: 125000, year: 2025,
+    desc: 'Front-mid V12 grand tourer. Huge power through the rear wheels only. Respect it.',
+    paint: '#b3121e', finish: 'metallic', rim: '#c9ccd1', wheel: '5spoke',
+    shape: { L: 4.70, W: 1.97, roofY: 1.27, wb: 2.72, R: 0.35, tw: 0.31, fo: 1.0, noseY: 0.62, hoodY: 0.86, beltY: 0.90, deckY: 0.96, tailY: 0.91, sill: 0.21, cab: [0.45, 0.56, 0.66, 0.83], roofW: 0.66, dip: 0.05, n: 3.2, wing: 'duck', lights: 'slim', exhaust: 4 },
+    spec: { mass: 1630, hp: 800, redline: 8900, idle: 950, gears: 7, vTop: 96, v1: 20, drive: 'RWD', frontW: 0.47, cgH: 0.44, mu: 1.2, brake: 1.25, cdA: 0.72, cl: 0.25, steer: 0.58, shift: 0.1 },
+  },
+  {
+    id: 'aether', make: 'Lumen', model: 'Aether Hyper X', cls: 'hyper', price: 230000, year: 2027,
+    desc: 'Hybrid all-wheel-drive hypercar with active aero. Violent and precise.',
+    paint: '#e8eef5', finish: 'pearl', rim: '#0f1012', wheel: 'turbine',
+    shape: { L: 4.62, W: 2.0, roofY: 1.14, wb: 2.70, R: 0.36, tw: 0.32, fo: 1.05, noseY: 0.46, hoodY: 0.74, beltY: 0.80, deckY: 0.99, tailY: 1.0, sill: 0.17, cab: [0.30, 0.40, 0.50, 0.66], roofW: 0.56, dip: 0.09, n: 2.8, wing: 'big', lights: 'slim', exhaust: 2, sideIntake: true },
+    spec: { mass: 1480, hp: 1150, redline: 9000, idle: 1000, gears: 7, vTop: 112, v1: 22, drive: 'AWD', frontW: 0.43, cgH: 0.40, mu: 1.32, brake: 1.4, cdA: 0.76, cl: 0.55, steer: 0.56, shift: 0.08 },
+  },
+  {
+    id: 'spectre', make: 'Noctis', model: 'Spectre LM', cls: 'hyper', price: 275000, year: 2027,
+    desc: 'A road-legal endurance prototype. Massive downforce, no compromises, rear-drive.',
+    paint: '#101317', finish: 'matte', rim: '#d4af37', wheel: 'mesh',
+    shape: { L: 4.85, W: 2.0, roofY: 1.10, wb: 2.82, R: 0.36, tw: 0.33, fo: 1.1, noseY: 0.42, hoodY: 0.72, beltY: 0.78, deckY: 0.99, tailY: 1.03, sill: 0.15, cab: [0.30, 0.38, 0.48, 0.62], roofW: 0.5, dip: 0.12, n: 2.6, wing: 'lmp', lights: 'slim', exhaust: 2, fin: true, sideIntake: true },
+    spec: { mass: 1290, hp: 1050, redline: 9200, idle: 1100, gears: 7, vTop: 108, v1: 21, drive: 'RWD', frontW: 0.42, cgH: 0.36, mu: 1.36, brake: 1.45, cdA: 0.74, cl: 0.85, steer: 0.55, shift: 0.08 },
+  },
+];
+
+export const TRAFFIC_SHAPES = [
+  { kind: 'sedan', colors: ['#c9ccd1', '#2b2f36', '#7a1f1f', '#e6e6e6', '#1d3557', '#556b2f'], shape: { L: 4.8, W: 1.84, roofY: 1.46, wb: 2.8, R: 0.32, tw: 0.22, fo: 0.95, noseY: 0.76, hoodY: 0.93, beltY: 0.98, deckY: 1.0, tailY: 0.98, sill: 0.3, cab: [0.33, 0.46, 0.68, 0.82], roofW: 0.76, dip: 0.01, n: 3.8, wing: 'none', lights: 'slim', exhaust: 1 } },
+  { kind: 'suv', colors: ['#1f2933', '#ffffff', '#8a8f98', '#3c5a3c', '#6b3e26'], shape: { L: 4.75, W: 1.92, roofY: 1.72, wb: 2.85, R: 0.37, tw: 0.25, fo: 0.92, noseY: 0.98, hoodY: 1.12, beltY: 1.18, deckY: 1.24, tailY: 1.2, sill: 0.45, cab: [0.30, 0.43, 0.88, 0.975], roofW: 0.82, dip: 0, n: 4.5, wing: 'roof', lights: 'slim', exhaust: 1, hatch: true } },
+  { kind: 'taxi', colors: ['#f2c12e'], shape: { L: 4.7, W: 1.82, roofY: 1.48, wb: 2.75, R: 0.32, tw: 0.22, fo: 0.95, noseY: 0.78, hoodY: 0.94, beltY: 0.99, deckY: 1.01, tailY: 0.99, sill: 0.3, cab: [0.34, 0.47, 0.68, 0.82], roofW: 0.76, dip: 0.01, n: 3.8, wing: 'none', lights: 'slim', exhaust: 1, taxi: true } },
+  { kind: 'van', colors: ['#f4f4f4', '#d9dde3', '#2a4d8f'], shape: { L: 5.3, W: 2.0, roofY: 2.2, wb: 3.3, R: 0.36, tw: 0.24, fo: 0.8, noseY: 1.0, hoodY: 1.15, beltY: 1.2, deckY: 2.05, tailY: 2.0, sill: 0.42, cab: [0.12, 0.22, 0.97, 0.995], roofW: 0.9, dip: 0, n: 6, wing: 'none', lights: 'slim', exhaust: 1, hatch: true, van: true } },
+  { kind: 'compact', colors: ['#e63946', '#a8dadc', '#457b9d', '#f1faee', '#ffb703'], shape: { L: 3.95, W: 1.74, roofY: 1.48, wb: 2.5, R: 0.3, tw: 0.2, fo: 0.78, noseY: 0.74, hoodY: 0.92, beltY: 0.97, deckY: 1.04, tailY: 1.0, sill: 0.28, cab: [0.30, 0.44, 0.84, 0.97], roofW: 0.8, dip: 0, n: 3.6, wing: 'none', lights: 'round', exhaust: 1, hatch: true } },
+];
+
+export const PAINTS = [
+  '#d7263d', '#b3121e', '#ff6b1a', '#f5c518', '#5bd12a', '#0fa36b', '#13a8c4', '#1f4e9c', '#3a2ec2',
+  '#7b2cbf', '#e83f8a', '#f2f2f2', '#c9ccd1', '#6b7280', '#2b2d31', '#101317', '#d4af37', '#7f5539',
+];
+export const FINISHES = ['gloss', 'metallic', 'pearl', 'matte', 'chrome'];
+export const WHEEL_STYLES = ['5spoke', 'split', 'mesh', 'turbine', 'deep'];
+export const RIM_COLORS = ['#c9ccd1', '#2b2d31', '#0f1012', '#d4af37', '#e5e7eb', '#b91c1c', '#1d4ed8', '#7c3aed'];
+
+export const UPGRADES = {
+  engine: { label: 'Engine', desc: 'Power and torque', levels: [0, 6000, 14000, 30000] },
+  turbo: { label: 'Forced Induction', desc: 'Boost pressure, top-end power', levels: [0, 8000, 18000, 34000] },
+  tires: { label: 'Tires', desc: 'Grip in every direction', levels: [0, 4000, 9000, 20000] },
+  brakes: { label: 'Brakes', desc: 'Stopping power', levels: [0, 3000, 7000, 15000] },
+  suspension: { label: 'Suspension', desc: 'Body control and response', levels: [0, 3500, 8000, 17000] },
+  transmission: { label: 'Transmission', desc: 'Faster shifts, closer ratios', levels: [0, 3500, 8500, 18000] },
+  weight: { label: 'Weight Reduction', desc: 'Lighter is faster everywhere', levels: [0, 5000, 12000, 26000] },
+};
+
+export function carById(id) { return CARS.find((c) => c.id === id) || CARS[0]; }
+
+// Apply upgrade levels to a base spec -> effective spec.
+export function effectiveSpec(car, up = {}) {
+  const s = { ...car.spec };
+  const lv = (k) => up[k] || 0;
+  s.hp *= 1 + lv('engine') * 0.08 + lv('turbo') * 0.07;
+  s.vTop *= 1 + lv('turbo') * 0.015 + lv('engine') * 0.01;
+  s.mu *= 1 + lv('tires') * 0.045 + lv('suspension') * 0.015;
+  s.brake *= 1 + lv('brakes') * 0.1;
+  s.mass *= 1 - lv('weight') * 0.035;
+  s.shift *= 1 - lv('transmission') * 0.2;
+  s.response = 1 + lv('suspension') * 0.08;
+  s.closeRatio = lv('transmission') * 0.04;
+  return s;
+}
+
+// Performance index 100..999 for UI.
+export function perfIndex(spec) {
+  const pw = spec.hp / (spec.mass / 1000);
+  const v = pw * 0.55 + spec.mu * 180 + spec.brake * 60 + spec.vTop * 1.5 + spec.cl * 60;
+  return Math.round(Math.max(100, Math.min(999, v - 120)));
+}
+
+export function perfClass(pi) {
+  if (pi >= 900) return 'X';
+  if (pi >= 800) return 'S2';
+  if (pi >= 700) return 'S1';
+  if (pi >= 600) return 'A';
+  if (pi >= 500) return 'B';
+  if (pi >= 400) return 'C';
+  return 'D';
+}
