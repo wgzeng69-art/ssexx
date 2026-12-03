@@ -208,18 +208,18 @@ export class VehicleDynamics {
       FxF -= bf * 0.64 * Math.sign(this.u);
       FxR -= bf * 0.36 * Math.sign(this.u);
     }
-    let hbLat = 1;
-    if (inp.handbrake) {
-      if (speed > 0.3) FxR = -Math.sign(this.u) * capRL * 0.8;
-      hbLat = arcade ? 0.32 : 0.28;
-    }
-
     // --- friction circle per axle ---
     // longitudinal (drive/brake) friction is a bit lower than peak lateral
     // and gets no arcade bonus: launches and braking stay traction-limited.
     const longK = 0.86 / (arcade ? 1.12 : 1.0);
     const capF = muF * Fzf, capR = muR * Fzr;
     const capFL = capF * longK, capRL = capR * longK;
+    let hbLat = 1;
+    if (inp.handbrake) {
+      if (speed > 0.3) FxR = -Math.sign(this.u) * capRL * 0.8;
+      hbLat = arcade ? 0.32 : 0.28;
+    }
+
     const tcLimit = arcade ? 0.97 : 1.15;
     this.spinF = 0; this.spinR = 0; this.lockF = 0; this.lockR = 0;
     // Arcade: traction control + ABS keep the tyres just under the limit
@@ -265,7 +265,8 @@ export class VehicleDynamics {
     // arcade stability: damp excessive yaw unless drifting deliberately
     if (arcade) {
       const drifting = inp.handbrake || Math.abs(beta) > 0.25;
-      const rTarget = this.u * Math.tan(delta) / this.L;
+      const rLim = (muBase * G * 0.92) / Math.max(4, Math.abs(this.u));
+      const rTarget = Math.max(-rLim, Math.min(rLim, this.u * Math.tan(delta) / this.L));
       const damp = drifting ? 0.6 : 2.2;
       Mz -= (this.r - rTarget) * this.Izz * damp * Math.min(1, speed / 10);
       // keep drift angles controllable

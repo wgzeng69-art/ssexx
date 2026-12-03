@@ -425,13 +425,15 @@ export class Game {
       c.headlightsOn = c === p ? (this.lightsMode === 'on' || (this.lightsMode === 'auto' && night)) : night;
       c.syncVisual(paused ? 0 : dt, dark);
     }
+    // interior cameras: don't let our own headlight lenses bloom into view
+    if ((this.cam.mode === 'hood' || this.cam.mode === 'cockpit') && !s.attract && this.state === 'race') p.model.mats.headMat.emissiveIntensity = 0.3;
     this._updateHeadlights(p);
     // post fx
     const fin = this.renderer.final.uniforms;
     const sp = p.dyn.speed;
     fin.uBlur.value = this.renderer.blurEnabled && this.save.settings.blur && !s.attract && this.state === 'race' ? Math.max(0, (sp - 28) / 60) * (this.cam.mode === 'cockpit' ? 0.6 : 1) : 0;
     fin.uVignette.value = this.state === 'race' ? 0.35 + Math.min(0.3, sp / 300) : 0.5;
-    fin.uFlash.value = env.lightning * 0.25;
+    fin.uFlash.value = env.lightning * 0.08;
     this.renderer.r.toneMappingExposure = 1.0 + env.darkness * 0.25;
     this.renderer.render();
 

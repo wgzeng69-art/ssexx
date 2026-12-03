@@ -98,13 +98,13 @@ export class Environment {
     this._rainPos = rpos;
 
     this.sunDir = new THREE.Vector3();
-    this._lightningT = 0;
+    this._lightningT = 10;
     this.lightning = 0;
   }
 
   setWeather(w, immediate = false) {
     this.weather = w;
-    const t = { clear: { cloud: 0.15, rain: 0, fog: 0 }, cloudy: { cloud: 0.85, rain: 0, fog: 0.15 }, rain: { cloud: 1, rain: 1, fog: 0.35 }, fog: { cloud: 0.6, rain: 0, fog: 1 } }[w];
+    const t = { clear: { cloud: 0.15, rain: 0, fog: 0 }, cloudy: { cloud: 0.85, rain: 0, fog: 0.1 }, rain: { cloud: 1, rain: 1, fog: 0.18 }, fog: { cloud: 0.6, rain: 0, fog: 1 } }[w];
     this.target = t;
     if (immediate) {
       this.cloud = t.cloud; this.rain = t.rain; this.fogAmt = t.fog;
@@ -157,25 +157,25 @@ export class Environment {
     this.sun.intensity = day * lerp(3.2, 0.7, overcast);
     // moon light at night (reuse directional, cool and dim)
     if (day < 0.05) {
-      this.sun.color.set('#8fa6d6');
-      this.sun.intensity = 0.35 * (1 - this.cloud * 0.6);
+      this.sun.color.set('#9db4e6');
+      this.sun.intensity = 0.9 * (1 - this.cloud * 0.5);
     }
     const lightDir = day < 0.05 ? this.sunDir.clone().multiplyScalar(-1).setY(Math.abs(this.sunDir.y) + 0.4).normalize() : this.sunDir;
     this.sun.position.copy(focusPos).addScaledVector(lightDir, 300);
     this.sun.target.position.copy(focusPos);
     this.sun.castShadow = this.sun.intensity > 0.2;
 
-    this.hemi.intensity = lerp(0.12, 1.0, day) * lerp(1, 0.75, this.cloud);
-    this.hemi.color.set(day > 0.3 ? '#bcd8ff' : '#4a5a80');
-    this.hemi.groundColor.set(day > 0.3 ? '#4a4236' : '#151515');
+    this.hemi.intensity = lerp(0.45, 1.0, day) * lerp(1, 0.8, this.cloud);
+    this.hemi.color.set(day > 0.3 ? '#bcd8ff' : '#5a6c9a');
+    this.hemi.groundColor.set(day > 0.3 ? '#4a4236' : '#20222a');
 
     // fog
     const fogCol = new THREE.Color('#c6d6e4');
     fogCol.lerp(new THREE.Color('#e8b48a'), golden * 0.6);
     fogCol.lerp(new THREE.Color('#8e979f'), this.cloud * 0.6);
-    fogCol.multiplyScalar(lerp(0.05, 1, day));
+    fogCol.multiplyScalar(lerp(0.09, 1, day));
     this.scene.fog.color.copy(fogCol);
-    this.scene.fog.density = 0.00045 + this.fogAmt * 0.0075 + this.rain * 0.0015;
+    this.scene.fog.density = 0.00045 + this.fogAmt * 0.0075 + this.rain * 0.0008;
     this.fogColor = fogCol;
 
     // clouds/stars/moon
@@ -192,7 +192,7 @@ export class Environment {
     this.moon.visible = this.moon.material.opacity > 0.01;
 
     // rain
-    this.rainMat.opacity = this.rain * 0.45;
+    this.rainMat.opacity = this.rain * 0.32;
     this.rainLines.visible = this.rain > 0.02;
     if (this.rainLines.visible) {
       const p = this._rainPos;
@@ -215,7 +215,7 @@ export class Environment {
       }
     }
     this.lightning = Math.max(0, this.lightning - dt * 3);
-    if (this.lightning > 0) this.hemi.intensity += this.lightning * (Math.random() * 2.5);
+    if (this.lightning > 0) this.hemi.intensity += this.lightning * (0.5 + Math.random() * 1.2);
 
     // materials responding to darkness & wetness
     const m = this.mats;
@@ -241,7 +241,7 @@ export class Environment {
       this._envRT = rt;
       this.scene.environment = rt.texture;
       // scale environment strength at night (keeps paint reflections plausible)
-      this.scene.environmentIntensity = lerp(0.15, 1, day) * lerp(1, 0.7, this.cloud);
+      this.scene.environmentIntensity = lerp(0.3, 1, day) * lerp(1, 0.7, this.cloud);
     }
   }
 }
