@@ -18,7 +18,7 @@ export class Vehicle {
     this.dyn = new VehicleDynamics(spec, this.dims, handling);
     this.x = 0; this.y = 0; this.z = 0; this.heading = 0;
     this.track = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1, grade: 0, base: 0, frac: 0 };
-    this.input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this.input = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
     this.pitch = 0; this.pitchV = 0; this.roll = 0; this.rollV = 0; this.heave = 0;
     this.wallHit = 0; this.wallPoint = new THREE.Vector3(); this.wallCooldown = 0;
     this.carHit = 0;

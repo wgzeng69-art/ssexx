@@ -2,6 +2,7 @@ import { CARS, CLASSES, PAINTS, FINISHES, WHEEL_STYLES, RIM_COLORS, UPGRADES, ca
 import { VehicleDynamics } from '../vehicles/vehiclePhysics.js';
 import { MODES, CHAMPIONSHIP, DIFFICULTY, TIMES, CHAMP_POINTS } from '../race/modes.js';
 import { fmtTime, ordinal } from '../race/session.js';
+import { ACTIONS, keyName } from '../core/bindings.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const fmtCr = (n) => `CR ${Math.round(n).toLocaleString()}`;
@@ -380,23 +381,43 @@ export class UI {
     const seg = (label, key, opts, fmt = (x) => x) => `<div class="opt"><label>${label}</label><div class="seg">${opts.map((o) => `<button data-set="${key}" data-v="${o}" class="${String(s[key]) === String(o) ? 'on' : ''}">${fmt(o)}</button>`).join('')}</div></div>`;
     const slider = (label, key, min, max, step) => `<div class="opt"><label>${label}</label><input type="range" data-slide="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}"></div>`;
     const cap = (x) => String(x)[0].toUpperCase() + String(x).slice(1);
+    const onoff = (v) => (v === true || v === 'on' ? 'On' : v === false || v === 'off' ? 'Off' : cap(v));
     const el = this.mount('settings', `
       ${this.topbar('Settings')}
       <div class="settings-wrap">
         <div class="set-col">
           <h3>Graphics</h3>
           ${seg('Quality', 'quality', ['auto', 'low', 'medium', 'high', 'ultra'], cap)}
-          ${seg('Motion Blur', 'blur', [true, false], (v) => (v ? 'On' : 'Off'))}
+          ${seg('Motion Blur', 'blur', [true, false], onoff)}
           ${slider('Camera Shake', 'shake', 0, 1.5, 0.1)}
           <h3>Driving</h3>
           ${seg('Handling', 'handling', ['arcade', 'sim'], (v) => (v === 'sim' ? 'Simulation' : 'Arcade'))}
           ${seg('Transmission', 'transmission', ['auto', 'manual'], cap)}
           ${seg('Units', 'units', ['kmh', 'mph'], (v) => (v === 'kmh' ? 'km/h' : 'mph'))}
+          ${seg('Racing line hint', 'lineHint', [true, false], onoff)}
+          <h3>Driver Aids</h3>
+          ${seg('Traction control', 'tc', ['auto', 'on', 'off'], onoff)}
+          ${seg('Anti-lock brakes', 'abs', ['auto', 'on', 'off'], onoff)}
+          ${seg('Stability assist', 'stability', ['auto', 'on', 'off'], onoff)}
+          <p class="muted small help">Auto follows the handling mode: on in Arcade, off in Simulation.</p>
+        </div>
+        <div class="set-col">
+          <h3>Input</h3>
+          ${slider('Steering sensitivity', 'steerSens', 0.5, 1.5, 0.05)}
+          ${slider('Gamepad dead zone', 'deadzone', 0, 0.3, 0.01)}
+          ${seg('Controller rumble', 'rumble', [true, false], onoff)}
+          <h3>Touch</h3>
           ${seg('Touch Controls', 'touch', ['auto', 'on', 'off'], cap)}
+          ${seg('Layout', 'touchLeft', [false, true], (v) => (v ? 'Left-handed' : 'Standard'))}
+          ${slider('Button size', 'touchScale', 0.7, 1.4, 0.05)}
+          ${seg('Tilt steering', 'tilt', [false, true], onoff)}
+          ${seg('Invert tilt', 'tiltInvert', [false, true], onoff)}
+          <p class="muted small help">Tilt steers by turning the device like a wheel. It needs motion access; some viewers block it.</p>
         </div>
         <div class="set-col">
           <h3>Audio</h3>
           ${slider('Master', 'master', 0, 1, 0.05)}
+          ${slider('Music', 'music', 0, 1, 0.05)}
           ${slider('Engine', 'engine', 0, 1, 0.05)}
           ${slider('Effects', 'sfx', 0, 1, 0.05)}
           <h3>Progress</h3>
@@ -428,29 +449,45 @@ export class UI {
   }
 
   controls(onBack) {
-    const rows = [
-      ['Accelerate', 'W / ↑', 'RT'], ['Brake / Reverse', 'S / ↓', 'LT'], ['Steer', 'A D / ← →', 'Left stick'],
-      ['Handbrake', 'Space', 'A / X'], ['Shift up', 'Shift', 'RB'], ['Shift down', 'Ctrl', 'LB'],
-      ['Reset car', 'R', 'Y'], ['Change camera', 'C', 'Back'], ['Headlights', 'L', '—'], ['Pause', 'Esc', 'Start'],
-    ];
-    const el = this.mount('controls', `
-      ${this.topbar('Controls')}
-      <div class="ctrl-wrap">
-        <table class="tbl ctrl"><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr>
-          ${rows.map((r) => `<tr><td>${r[0]}</td><td><kbd>${r[1]}</kbd></td><td>${r[2]}</td></tr>`).join('')}
-        </table>
-        <div class="ctrl-notes">
-          <h3>Driving tips</h3>
-          <p>Brake in a straight line before corners, then roll on the throttle from the apex.</p>
-          <p>Tap the handbrake to rotate the car into tight hairpins, then catch it with throttle and counter-steer.</p>
-          <p>Shifting manually overrides the automatic gearbox until the next automatic shift point.</p>
-          <p>On phones and tablets, on-screen pedals and steering appear automatically.</p>
+    const g = this.game;
+    const bind = g.input.bind;
+    const render = (listening = null) => {
+      const rows = ACTIONS.map((a) => {
+        const sl = bind.slots(a.id);
+        const cell = (i) => `<button class="keycap ${listening && listening[0] === a.id && listening[1] === i ? 'listen' : ''}" data-a="${a.id}" data-i="${i}">${listening && listening[0] === a.id && listening[1] === i ? 'press a key…' : keyName(sl[i])}</button>`;
+        return `<tr><td>${a.label}</td><td>${cell(0)}</td><td>${cell(1)}</td><td class="pad">${a.pad}</td></tr>`;
+      }).join('');
+      const el = this.mount('controls', `
+        ${this.topbar('Controls')}
+        <div class="ctrl-wrap">
+          <div class="ctrl-tbl"><table class="tbl ctrl"><tr><th>Action</th><th>Key</th><th>Alt key</th><th>Gamepad</th></tr>${rows}</table></div>
+          <div class="ctrl-notes">
+            <h3>Rebind keys</h3>
+            <p>Click a key box, then press the key you want. Esc cancels. A key can only drive one action.</p>
+            <button class="btn ghost" data-defaults>Restore defaults</button>
+            <h3>Driving tips</h3>
+            <p>Brake in a straight line before corners, then roll on the throttle from the apex.</p>
+            <p>Tap the handbrake to rotate the car into hairpins, then catch it with throttle and counter-steer.</p>
+            <p>Nitro gives a short burst of power and recharges while you are off it. Hold Rewind in Free Roam, Time Attack or Drift to undo a mistake.</p>
+            <p>On a tablet, the on-screen buttons cover everything on this list. Gamepad rumble and steering tilt are in Settings.</p>
+          </div>
         </div>
-      </div>
-      <div class="btn-row bottom"><button class="btn primary" data-back>Back</button></div>
-    `);
-    $('[data-back]', el).addEventListener('click', () => { this.sfx('back'); onBack(); });
-    this._keyHandler = null;
+        <div class="btn-row bottom"><button class="btn primary" data-back>Back</button></div>
+      `);
+      el.querySelectorAll('.keycap').forEach((b) => b.addEventListener('click', () => {
+        this.sfx('click');
+        const id = b.dataset.a, i = +b.dataset.i;
+        render([id, i]);
+        g.input.capture = (code) => {
+          if (code !== 'Escape') { bind.set(id, i, code); g.save.save(); }
+          render();
+        };
+      }));
+      $('[data-defaults]', el).addEventListener('click', () => { bind.resetAll(); g.save.save(); this.sfx('click'); this.toast('Key bindings restored'); render(); });
+      $('[data-back]', el).addEventListener('click', () => { g.input.capture = null; this.sfx('back'); onBack(); });
+      this._keyHandler = null;
+    };
+    render();
   }
 
   // ---------------------------------------------------------------- pause
@@ -466,6 +503,7 @@ export class UI {
           ${sess.cfg.mode !== 'freeroam' ? '<button class="menu-item" data-k="restart"><span class="mi-t">Restart</span></button>' : ''}
           <button class="menu-item" data-k="camera"><span class="mi-t">Camera · ${g.cam.label}</span></button>
           ${sess.cfg.mode === 'freeroam' ? `<button class="menu-item" data-k="weather"><span class="mi-t">Weather · ${g.env.weather}</span></button><button class="menu-item" data-k="time"><span class="mi-t">Time · skip 3h</span></button>` : ''}
+          <button class="menu-item" data-k="photo"><span class="mi-t">Photo Mode</span></button>
           <button class="menu-item" data-k="settings"><span class="mi-t">Settings</span></button>
           <button class="menu-item" data-k="controls"><span class="mi-t">Controls</span></button>
           <button class="menu-item" data-k="quit"><span class="mi-t">Quit to Menu</span></button>
@@ -479,6 +517,7 @@ export class UI {
       else if (k === 'camera') { g.cam.next(); g.save.settings.camera = g.cam.mode; g.save.save(); this.pause(); }
       else if (k === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog']; g.env.setWeather(w[(w.indexOf(g.env.weather) + 1) % 4]); this.pause(); }
       else if (k === 'time') { g.env.setTime(g.env.time + 3); this.pause(); }
+      else if (k === 'photo') { g.resume(); g.enterPhoto(); }
       else if (k === 'settings') this.settings(() => this.pause());
       else if (k === 'controls') this.controls(() => this.pause());
       else if (k === 'quit') g.quitToMenu();

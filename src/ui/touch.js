@@ -13,9 +13,20 @@ export class TouchControls {
         <button class="t-btn t-brake" data-k="brake">BRAKE</button>
         <button class="t-btn t-gas" data-k="gas">GAS</button>
       </div>
+      <div class="t-mid">
+        <button class="t-hold" data-h="nitro">NOS</button>
+        <button class="t-hold" data-h="horn">HORN</button>
+        <button class="t-hold" data-h="lookBack">LOOK</button>
+        <button class="t-tap" data-a="shiftUp">SH ▲</button>
+        <button class="t-tap" data-a="shiftDown">SH ▼</button>
+      </div>
       <div class="t-top">
-        <button class="t-small" data-k="cam">CAM</button>
-        <button class="t-small" data-k="reset">RESET</button>
+        <button class="t-small" data-a="camera">CAM</button>
+        <button class="t-small" data-a="reset">RESET</button>
+        <button class="t-small" data-a="lights">LIGHTS</button>
+        <button class="t-small t-holdsm" data-h="rewind">REWIND</button>
+        <button class="t-small" data-a="photo">PHOTO</button>
+        <button class="t-small" data-a="fullscreen">FULL</button>
         <button class="t-small" data-k="pause">II</button>
       </div>`;
     root.appendChild(el);
@@ -57,19 +68,31 @@ export class TouchControls {
       b.addEventListener('touchend', up, { passive: false });
       b.addEventListener('touchcancel', up, { passive: false });
     });
-    el.querySelectorAll('.t-small').forEach((b) => b.addEventListener('touchstart', (e) => {
-      const k = b.dataset.k;
-      if (k === 'cam') input.pressed.add('KeyC');
-      if (k === 'reset') input.pressed.add('KeyR');
-      if (k === 'pause') input.pressed.add('Escape');
+    const tap = (b) => b.addEventListener('touchstart', (e) => {
+      if (b.dataset.a) input.pressed.add('__act_' + b.dataset.a);
+      if (b.dataset.k === 'pause') input.pressed.add('Escape');
+      b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120);
       e.preventDefault();
-    }, { passive: false }));
+    }, { passive: false });
+    el.querySelectorAll('.t-small:not(.t-holdsm), .t-tap').forEach(tap);
+    el.querySelectorAll('[data-h]').forEach((b) => {
+      const id = b.dataset.h;
+      b.addEventListener('touchstart', (e) => { t.active = true; t.held[id] = true; b.classList.add('on'); e.preventDefault(); }, { passive: false });
+      const up = (e) => { t.held[id] = false; b.classList.remove('on'); e.preventDefault(); };
+      b.addEventListener('touchend', up, { passive: false });
+      b.addEventListener('touchcancel', up, { passive: false });
+    });
     this.show(false);
   }
   _steer(x, cx, w, knob) {
     const v = Math.max(-1, Math.min(1, (x - cx) / (w * 0.4)));
     this.input.touch.steer = Math.sign(v) * Math.pow(Math.abs(v), 1.3);
     knob.style.transform = `translateX(${v * w * 0.35}px)`;
+  }
+  // size / handedness from settings
+  applyLayout(st) {
+    this.el.style.setProperty('--ts', String(st.touchScale ?? 1));
+    this.el.classList.toggle('flip', !!st.touchLeft);
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   static isTouchDevice() { return 'ontouchstart' in window || navigator.maxTouchPoints > 0; }

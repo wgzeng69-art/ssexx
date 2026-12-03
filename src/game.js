@@ -17,6 +17,8 @@ import { UI } from './ui/ui.js';
 import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { GarageScene } from './ui/garageScene.js';
+import { Music } from './audio/music.js';
+import { LineHint } from './fx/lineHint.js';
 
 const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 12, aether: 8, spectre: 8 };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
@@ -28,7 +30,11 @@ export class Game {
     this.uiRoot = uiRoot;
     this.save = new SaveSystem();
     this.audio = new AudioSystem();
-    this.input = new Input();
+    this.input = new Input(() => this.save.settings);
+    this.music = new Music(this.audio);
+    this.rewindBuf = [];
+    this._recT = 0;
+    this.photo = null;
     this.ui = new UI(uiRoot, this);
     this.state = 'loading';
     this.session = null;
@@ -52,6 +58,7 @@ export class Game {
     await progress(0.92, 'Preparing traffic');
     this.traffic = new TrafficSystem(this.scene, this.world.track);
     this.effects = new Effects(this.scene);
+    this.lineHint = new LineHint(this.scene);
     this.cam = new CameraRig(this.renderer.camera);
     this.hud = new HUD(this.uiRoot, this);
     this.hud.show(false);
@@ -68,7 +75,7 @@ export class Game {
     await tick();
     this.toMenu();
     // audio needs a user gesture
-    const unlock = () => { this.audio.init(); this.audio.setVolumes({ master: this.save.settings.master, engine: this.save.settings.engine, sfx: this.save.settings.sfx }); };
+    const unlock = () => { this.audio.init(); this.audio.setVolumes({ master: this.save.settings.master, engine: this.save.settings.engine, sfx: this.save.settings.sfx }); this.music.init(); this.music.setVolume(this.save.settings.music ?? 0.45); };
     window.addEventListener('pointerdown', unlock, { once: false });
     window.addEventListener('keydown', unlock, { once: false });
     this.last = performance.now();
@@ -102,6 +109,11 @@ export class Game {
     }, { passive: true });
   }
 
+  _applyAids(p) {
+    const s = this.save.settings;
+    p.dyn.assists = { tc: s.tc || 'auto', abs: s.abs || 'auto', stability: s.stability || 'auto' };
+  }
+
   applySettings() {
     const s = this.save.settings;
     const q = s.quality === 'auto' ? (['high', 'medium', 'low'][this.qualityStep] || 'low') : s.quality;
@@ -113,9 +125,14 @@ export class Game {
     this.audio.setVolumes({ master: s.master, engine: s.engine, sfx: s.sfx });
     const touchOn = s.touch === 'on' || (s.touch === 'auto' && TouchControls.isTouchDevice());
     this.touchEnabled = touchOn;
+    this.uiRoot.classList.toggle('touchmode', touchOn);
+    this.music.setVolume(s.music ?? 0.45);
+    this.input.setTilt(!!s.tilt && touchOn);
+    if (this.touch) this.touch.applyLayout(s);
     if (this.session && this.session.player && !this.session.attract) {
       this.session.player.dyn.handling = s.handling;
       this.session.player.dyn.manual = s.transmission === 'manual';
+      this._applyAids(this.session.player);
     }
   }
 
@@ -184,6 +201,9 @@ export class Game {
     this.session = new RaceSession(this, cfg);
     const p = this.session.player;
     p.dyn.handling = this.save.settings.handling;
+    this._applyAids(p);
+    this.rewindBuf.length = 0;
+    this.cam.lookBack = false;
     const tName = cfg.time || 'day';
     this.env.setTime(typeof tName === 'number' ? tName : TIMES[tName] ?? 13);
     this.env.setWeather(cfg.weather || 'clear', true);
@@ -324,22 +344,161 @@ export class Game {
   _handleGlobalKeys() {
     const inp = this.input;
     const codes = [...inp.pressed];
+    if (inp.capture) return; // rebinding a key: ignore everything else
+    if (this.state !== 'loading') {
+      if (inp.act('music')) this.toggleMusic();
+      if (inp.act('fullscreen') && this.state !== 'pause') this.toggleFullscreen();
+    }
     if (this.state === 'race') {
       const p = this.session.player;
-      if (inp.hit('Escape', 'KeyP', 'GP_START')) { this.pause(); return; }
-      if (inp.hit('KeyC', 'GP_BACK')) { const l = this.cam.next(); this.hud.hint(l, 1.2); this.save.settings.camera = this.cam.mode; }
-      if (inp.hit('KeyR', 'GP_Y')) { this.session.resetPlayer(); this.cam.snap = true; this.hud.hint('Car reset', 1); }
-      if (inp.hit('ShiftLeft', 'ShiftRight', 'GP_RB')) { if (this.save.settings.transmission !== 'manual') p.dyn.manual = false; p.dyn.shiftUp(); }
-      if (inp.hit('ControlLeft', 'ControlRight', 'GP_LB')) { p.dyn.shiftDown(); }
-      if (inp.hit('KeyL')) {
+      if (inp.act('pause')) { this.pause(); return; }
+      if (inp.act('camera')) { const l = this.cam.next(); this.hud.hint(l, 1.2); this.save.settings.camera = this.cam.mode; }
+      if (inp.act('reset')) { this.session.resetPlayer(); this.rewindBuf.length = 0; this.cam.snap = true; this.hud.hint('Car reset', 1); }
+      if (inp.act('shiftUp')) { if (this.save.settings.transmission !== 'manual') p.dyn.manual = false; p.dyn.shiftUp(); }
+      if (inp.act('shiftDown')) { p.dyn.shiftDown(); }
+      if (inp.act('lights')) {
         this.lightsMode = this.lightsMode === 'auto' ? 'on' : this.lightsMode === 'on' ? 'off' : 'auto';
         this.hud.hint(`Headlights: ${this.lightsMode}`, 1.2);
       }
+      if (inp.act('photo') && !this.session.attract) this.enterPhoto();
+    } else if (this.state === 'photo') {
+      if (inp.act('photo') || inp.hit('Escape', 'GP_START', 'GP_B')) this.exitPhoto();
     } else if (this.state === 'pause') {
       if (inp.hit('Escape', 'GP_START') && this.ui.screen === 'pause') { this.resume(); return; }
       for (const c of codes) this.ui.handleKey(c);
     } else {
       for (const c of codes) this.ui.handleKey(c);
+    }
+  }
+
+  toggleMusic() {
+    const s = this.save.settings;
+    s.music = (s.music ?? 0.45) > 0.001 ? 0 : 0.45;
+    this._musicWas = s.music;
+    this.save.save();
+    this.music.setVolume(s.music);
+    this.ui.toast(s.music > 0 ? 'Music on' : 'Music off');
+  }
+
+  toggleFullscreen() {
+    const d = document, el = d.documentElement;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+      const f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!f) { this.ui.toast('Fullscreen is not supported in this browser'); return; }
+      const r = f.call(el);
+      if (r && r.catch) r.catch(() => this.ui.toast('Fullscreen was blocked here. On iPad use Share, then Add to Home Screen'));
+    } catch (e) { this.ui.toast('Fullscreen is not available'); }
+  }
+
+  // ------------------------------------------------------------------ photo mode
+  enterPhoto() {
+    if (this.state !== 'race' || !this.session || this.session.attract) return;
+    const p = this.session.player;
+    this.state = 'photo';
+    this.hud.show(false);
+    this.touch.show(false);
+    this.photo = { az: p.heading + Math.PI + 0.5, el: 0.2, dist: 6.5 + p.dims.L * 0.4, fov: 45, tx: p.x, ty: p.y + 0.7, tz: p.z, drag: null };
+    const root = document.createElement('div');
+    root.id = 'photo';
+    root.innerHTML = `<div class="ph-bar"><span>PHOTO MODE</span><label>FOV <input type="range" id="ph-fov" min="20" max="90" value="45"></label>
+      <button data-a="time">Time +3h</button><button data-a="weather">Weather</button><button data-a="exit">Exit</button></div>
+      <div class="ph-hint">Drag to orbit · scroll or pinch to zoom · arrow keys to nudge</div>`;
+    this.uiRoot.appendChild(root);
+    this._photoEl = root;
+    const ph = this.photo;
+    const pts = new Map();
+    let pinch = 0;
+    root.addEventListener('pointerdown', (e) => { if (e.target.closest('.ph-bar')) return; pts.set(e.pointerId, [e.clientX, e.clientY]); root.setPointerCapture?.(e.pointerId); pinch = 0; });
+    root.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId);
+      if (pts.size === 1) { ph.az -= (e.clientX - prev[0]) * 0.007; ph.el = Math.max(-0.05, Math.min(1.3, ph.el + (e.clientY - prev[1]) * 0.005)); }
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) ph.dist = Math.max(2.2, Math.min(30, ph.dist * (pinch / d)));
+        pinch = d;
+      }
+    });
+    const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
+    root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
+    root.addEventListener('wheel', (e) => { ph.dist = Math.max(2.2, Math.min(30, ph.dist * (1 + e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+    root.querySelector('#ph-fov').addEventListener('input', (e) => { ph.fov = +e.target.value; });
+    root.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.a;
+      if (a === 'exit') this.exitPhoto();
+      else if (a === 'time') this.env.setTime(this.env.time + 3);
+      else if (a === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog']; this.env.setWeather(w[(w.indexOf(this.env.weather) + 1) % 4], true); }
+    }));
+  }
+
+  exitPhoto() {
+    if (this.state !== 'photo') return;
+    this.state = 'race';
+    this._photoEl?.remove(); this._photoEl = null;
+    this.hud.show(true);
+    this.touch.show(this.touchEnabled);
+    this.cam.snap = true;
+    this.last = performance.now();
+  }
+
+  _photoCamera(dt) {
+    const ph = this.photo, k = this.input;
+    const nudge = dt * 1.6;
+    if (k.down('ArrowLeft', 'KeyA')) ph.az += nudge;
+    if (k.down('ArrowRight', 'KeyD')) ph.az -= nudge;
+    if (k.down('ArrowUp', 'KeyW')) ph.el = Math.min(1.3, ph.el + nudge * 0.6);
+    if (k.down('ArrowDown', 'KeyS')) ph.el = Math.max(-0.05, ph.el - nudge * 0.6);
+    const pad = this.input.pad;
+    if (pad) { ph.az -= (pad.axes[0] || 0) * dt * 2; ph.el = Math.max(-0.05, Math.min(1.3, ph.el + (pad.axes[1] || 0) * dt)); }
+    const cam = this.renderer.camera;
+    const ce = Math.cos(ph.el);
+    cam.position.set(ph.tx + Math.sin(ph.az) * ce * ph.dist, Math.max(ph.ty + Math.sin(ph.el) * ph.dist, ph.ty - 0.3), ph.tz + Math.cos(ph.az) * ce * ph.dist);
+    cam.lookAt(ph.tx, ph.ty, ph.tz);
+    cam.fov = ph.fov; cam.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------------ held actions (nitro, horn, rewind...)
+  _heldActions(dt) {
+    const s = this.session, p = s.player, inp = this.input;
+    if (this.state !== 'race' || s.attract) return;
+    this.cam.lookBack = inp.held('lookBack');
+    const horn = inp.held('horn');
+    if (horn !== this._hornOn) { this._hornOn = horn; this.audio.horn(horn); }
+    this.flashing = inp.held('flash');
+    if (p.dyn.nitroOn && !this._nitroPrev) this.audio.nitro();
+    this._nitroPrev = p.dyn.nitroOn;
+    if (!this._nitroPrev || !p.dyn.nitroOn) this.cam.nitro = Math.max(0, (this.cam.nitro || 0) - dt * 3);
+    else this.cam.nitro = Math.min(1, (this.cam.nitro || 0) + dt * 4);
+    // rewind: only in solo / free modes so races stay fair
+    const canRewind = ['freeroam', 'timeattack', 'drift'].includes(s.cfg.mode) && s.state === 'running';
+    const buf = this.rewindBuf;
+    if (canRewind && inp.held('rewind')) {
+      if (buf.length > 2) {
+        const n = Math.max(1, Math.round(dt / 0.05 * 2));
+        let q = null;
+        for (let i = 0; i < n && buf.length > 1; i++) q = buf.pop();
+        if (q) {
+          this._lastQ = q;
+          p.x = q.x; p.y = q.y; p.z = q.z; p.heading = q.h;
+          p.dyn.u = q.u; p.dyn.v = q.v; p.dyn.r = q.r; p.dyn.steerAngle = q.st; p.dyn.gear = q.g; p.dyn.rpm = q.rpm;
+          this.world.track.project(p.x, p.z, p.track.index, p.track);
+        }
+        p.frozen = true; this._rewinding = true; this.cam.snap = true;
+        this.hud.hint('⏪ Rewinding', 0.25);
+      } else if (this._rewinding) { p.frozen = true; }
+    } else {
+      if (this._rewinding) { p.frozen = false; this._rewinding = false; this.cam.snap = true; const q = this._lastQ; if (q) { p.dyn.u = q.u; p.dyn.v = q.v; p.dyn.r = q.r; } }
+      if (canRewind) {
+        this._recT += dt;
+        if (this._recT >= 0.05) {
+          this._recT = 0;
+          buf.push({ x: p.x, y: p.y, z: p.z, h: p.heading, u: p.dyn.u, v: p.dyn.v, r: p.dyn.r, st: p.dyn.steerAngle, g: p.dyn.gear, rpm: p.dyn.rpm });
+          if (buf.length > 400) buf.shift();
+        }
+      } else buf.length = 0;
     }
   }
 
@@ -371,8 +530,10 @@ export class Game {
 
     const s = this.session;
     const running = s && (this.state === 'race' || this.state === 'menu' || this.state === 'results');
+    this.music.setMood(this.state === 'race' && s && !s.attract ? 'race' : 'menu');
+    this.music.setEnergy(s && !s.attract && this.state === 'race' ? s.player.dyn.speed / 70 : 0);
     if (running) this._updateSession(dt);
-    if (s) this._updateWorldAndRender(dt, this.state === 'pause');
+    if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo');
     this.input.endFrame();
   }
 
@@ -385,7 +546,13 @@ export class Game {
       controls = { ...p.input };
       if (s.attract) { this.attractT += dt; }
     }
+    this._heldActions(dt);
     s.update(dt, controls);
+    if (!s.attract && this.state === 'race') {
+      if (p.wallHit > 3) this.input.rumble(1, 0.7, 220);
+      else if (p.dyn.nitroOn) this.input.rumble(0.25, 0.5, 100);
+      else if ((this._playerSkid || 0) > 0.35) this.input.rumble(0.1, 0.35, 100);
+    }
     if (s.cfg.mode === 'traffic' || s.cfg.mode === 'freeroam') {
       this.traffic.checkNearMiss(p, () => {
         if (s.cfg.mode === 'traffic') s.onNearMiss();
@@ -409,6 +576,7 @@ export class Game {
     const env = this.env;
     // camera
     if (s.attract || this.state === 'results') this._attractCamera(dt, p);
+    else if (this.state === 'photo') this._photoCamera(dt);
     else if (!paused) this.cam.update(dt, p);
     const camPos = this.renderer.camera.position;
     if (!paused) {
@@ -423,17 +591,18 @@ export class Game {
     const all = [...s.cars, ...this.traffic.cars];
     for (const c of all) {
       const night = dark > 0.45 || env.fogAmt > 0.6 || env.rain > 0.6;
-      c.headlightsOn = c === p ? (this.lightsMode === 'on' || (this.lightsMode === 'auto' && night)) : night;
+      c.headlightsOn = c === p ? (this.lightsMode === 'on' || (this.lightsMode === 'auto' && night) || !!this.flashing) : night;
       c.syncVisual(paused ? 0 : dt, dark);
     }
     // interior cameras: don't let our own headlight lenses bloom into view
     if ((this.cam.mode === 'hood' || this.cam.mode === 'cockpit') && !s.attract && this.state === 'race') p.model.mats.headMat.emissiveIntensity = 0.3;
     this._updateHeadlights(p);
+    this.lineHint.update(!!this.save.settings.lineHint && this.state === 'race' && !s.attract && s.state !== 'countdown', this.world.track, p);
     this._updateTunnelLights(p, inTunnel);
     // post fx
     const fin = this.renderer.final.uniforms;
     const sp = p.dyn.speed;
-    fin.uBlur.value = this.renderer.blurEnabled && this.save.settings.blur && !s.attract && this.state === 'race' ? Math.max(0, (sp - 28) / 60) * (this.cam.mode === 'cockpit' ? 0.6 : 1) : 0;
+    fin.uBlur.value = this.renderer.blurEnabled && this.save.settings.blur && !s.attract && this.state === 'race' ? Math.max(0, (sp - 28) / 60 + (this.cam.nitro || 0) * 0.35) * (this.cam.mode === 'cockpit' ? 0.6 : 1) : 0;
     fin.uVignette.value = this.state === 'race' ? 0.35 + Math.min(0.3, sp / 300) : 0.5;
     fin.uFlash.value = env.lightning * 0.08;
     this.renderer.r.toneMappingExposure = 1.0 + env.darkness * 0.25;
@@ -512,7 +681,7 @@ export class Game {
     const rx = -fz, rz = fx;
     this.headlights.forEach((h, i) => {
       const side = i ? 1 : -1;
-      h.intensity = on ? 70 : 0;
+      h.intensity = on ? (this.flashing ? 140 : 70) : 0;
       h.visible = on;
       const off = p.dims.halfF * 0.66 * side;
       h.position.set(p.x + fx * p.dims.headZ + rx * off, p.y + p.dims.headY, p.z + fz * p.dims.headZ + rz * off);
@@ -554,6 +723,11 @@ export class Game {
           this.cam.bump(Math.min(1, c.wallHit / 12));
           c.wallCooldown = 0.25;
         }
+      }
+      if (d.nitroOn) {
+        const bx = c.x - Math.sin(c.heading) * (c.dims.L * 0.5 + 0.3), bz = c.z - Math.cos(c.heading) * (c.dims.L * 0.5 + 0.3);
+        _v.set(bx, c.y + 0.35, bz);
+        this.effects.nitroFlame(_v, _vel);
       }
       // wet spray behind fast cars
       if (env.wetness > 0.3 && sp > 18 && Math.random() < env.wetness * 0.6) {

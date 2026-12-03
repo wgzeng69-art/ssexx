@@ -113,6 +113,14 @@ export class Effects {
         0.25 + Math.random() * 0.45, 0.18 + Math.random() * 0.15, -0.1, 1, 1.5, 12);
     }
   }
+  nitroFlame(p, vel) {
+    const c = this._flameCol || (this._flameCol = new THREE.Color('#5fb4ff'));
+    for (let i = 0; i < 2; i++) {
+      this.sparks.emit(p.x + (Math.random() - 0.5) * 0.3, p.y, p.z + (Math.random() - 0.5) * 0.3,
+        vel.x * 0.9 + (Math.random() - 0.5) * 2, 0.3 + Math.random() * 0.8, vel.z * 0.9 + (Math.random() - 0.5) * 2,
+        0.18 + Math.random() * 0.12, 0.5, -1.2, 1, 3, 0, c);
+    }
+  }
   dustPuff(p, vel) {
     this.dust.emit(p.x, p.y + 0.3, p.z, vel.x * 0.2, 0.8, vel.z * 0.2, 1.5, 1, 2.5, 0.25, 1, -0.1);
   }

@@ -229,6 +229,21 @@ export class AudioSystem {
     else if (kind === 'error') this.tone(180, 0.2, 0.15, 'square');
     else this.tone(900, 0.07, 0.12, 'triangle');
   }
+  // Horn: two detuned tones held while the key is down.
+  horn(on) {
+    if (!this.ctx) return;
+    if (!this._horn) {
+      const ctx = this.ctx;
+      const g = ctx.createGain(); g.gain.value = 0;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+      g.connect(lp).connect(this.sfxBus);
+      const mk = (f) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(g); o.start(); return o; };
+      mk(415); mk(523);
+      this._horn = g;
+    }
+    this._horn.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.01 : 0.04);
+  }
+  nitro() { this._burst({ freq: 1500, q: 0.7, dur: 0.6, gain: 0.3, type: 'bandpass' }); }
   countdown(go) { this.tone(go ? 1320 : 660, go ? 0.6 : 0.25, 0.3, 'square'); }
   reward() { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => this.tone(f, 0.18, 0.14, 'triangle'), i * 80)); }
 }

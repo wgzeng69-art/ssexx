@@ -22,7 +22,7 @@ export class HUD {
       <div class="hud-mode"></div>
       <div class="hud-tr"><canvas class="minimap" width="220" height="220"></canvas><div class="zone-name"></div></div>
       <div class="hud-center"><div class="countdown"></div><div class="msgs"></div><div class="wrongway">WRONG WAY</div></div>
-      <div class="hud-br"><canvas class="tacho" width="300" height="300"></canvas></div>
+      <div class="hud-br"><div class="nitro"><span>NITRO</span><i></i></div><canvas class="tacho" width="300" height="300"></canvas></div>
       <div class="hud-hint"></div>
     `;
     root.appendChild(this.el);
@@ -50,6 +50,8 @@ export class HUD {
 
   update(dt, session) {
     const p = session.player;
+    const nb = this.q('.nitro');
+    if (nb) { nb.firstElementChild.nextElementSibling.style.width = (p.dyn.nitro * 100).toFixed(0) + '%'; nb.classList.toggle('on', !!p.dyn.nitroOn); nb.classList.toggle('low', p.dyn.nitro < 0.99 && !p.dyn.nitroOn); }
     const r = p.race;
     const mode = session.cfg.mode;
     const solo = session.mode.solo;

@@ -15,6 +15,19 @@ const DEFAULT_SETTINGS = {
   touch: 'auto',
   camera: 'chase',
   difficulty: 'medium',
+  keys: {},
+  steerSens: 1,
+  deadzone: 0.08,
+  tilt: false,
+  tiltInvert: false,
+  rumble: true,
+  music: 0.45,
+  touchScale: 1,
+  touchLeft: false,
+  tc: 'auto',
+  abs: 'auto',
+  stability: 'auto',
+  lineHint: false,
 };
 
 function defaults() {

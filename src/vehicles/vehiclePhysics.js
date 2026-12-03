@@ -86,6 +86,9 @@ export class VehicleDynamics {
     this.manual = false;
     this.reverseHold = 0;
     this.lastShift = 0; // +1/-1 event for audio
+    this.nitro = 1; // charge 0..1
+    this.nitroOn = false;
+    this.assists = this.assists || { tc: 'auto', abs: 'auto', stability: 'auto' };
   }
 
   shiftUp() {
@@ -116,6 +119,14 @@ export class VehicleDynamics {
     const s = this.spec;
     let throttle = inp.throttle, brake = inp.brake;
     const speed = Math.abs(this.u);
+    // assists: 'on' / 'off' / 'auto' (auto = on in Arcade, off in Simulation)
+    const A = this.assists || {};
+    const eff = (v) => v === 'on' || (v !== 'off' && arcade);
+    const tcOn = eff(A.tc), absOn = eff(A.abs), stabOn = eff(A.stability);
+    // nitro: short, rechargeable burst of extra drive force
+    const wantN = !!inp.nitro && throttle > 0.3 && this.gear > 0 && this.nitro > 0.02;
+    if (wantN) this.nitro = Math.max(0, this.nitro - dt / 3.2); else this.nitro = Math.min(1, this.nitro + dt * (inp.nitro ? 0 : 0.07));
+    this.nitroOn = wantN;
 
     // --- reverse logic: hold brake at standstill engages reverse ---
     if (this.gear === -1) {
@@ -133,8 +144,8 @@ export class VehicleDynamics {
     let target = -inp.steer * this.maxSteer * Math.max(0.18, lockScale);
     // arcade countersteer assist: lean into the slide
     const beta = speed > 3 ? Math.atan2(this.v, Math.abs(this.u)) : 0;
-    if (arcade && speed > 5 && !inp.handbrake) target += beta * 0.55 * (1 - Math.abs(inp.steer) * 0.5);
-    else if (arcade && speed > 5) target += beta * 0.3;
+    if (stabOn && speed > 5 && !inp.handbrake) target += beta * 0.55 * (1 - Math.abs(inp.steer) * 0.5);
+    else if (stabOn && speed > 5) target += beta * 0.3;
     const steerRate = (arcade ? 5.0 : 4.0) * this.response;
     this.steerAngle += Math.max(-steerRate * dt, Math.min(steerRate * dt, target - this.steerAngle));
     const delta = this.steerAngle;
@@ -220,25 +231,27 @@ export class VehicleDynamics {
       hbLat = arcade ? 0.32 : 0.28;
     }
 
-    const tcLimit = arcade ? 0.97 : 1.15;
+    const tcLimit = arcade ? 0.97 : 1.05;
     this.spinF = 0; this.spinR = 0; this.lockF = 0; this.lockR = 0;
     // Arcade: traction control + ABS keep the tyres just under the limit
     // (no wheelspin/lock), except deliberate handbrake slides. Sim: tyres
     // overload into wheelspin/lock-up, which costs grip and lateral force.
     if (Math.abs(FxF) > capFL) {
       const over = Math.abs(FxF) / capFL;
-      if (!arcade) {
-        if (Fdrive * FxF > 0) this.spinF = Math.min(1, (over - 1) * 2 + 0.3); else this.lockF = Math.min(1, (over - 1) * 2 + 0.3);
+      const drv = Fdrive * FxF > 0, on = drv ? tcOn : absOn;
+      if (!on) {
+        if (drv) this.spinF = Math.min(1, (over - 1) * 2 + 0.3); else this.lockF = Math.min(1, (over - 1) * 2 + 0.3);
       }
-      FxF = Math.sign(FxF) * capFL * (arcade ? tcLimit : 0.88);
+      FxF = Math.sign(FxF) * capFL * (on ? tcLimit : 0.88);
     }
     if (Math.abs(FxR) > capRL) {
       const over = Math.abs(FxR) / capRL;
       const powerSlide = arcade && throttle > 0.9 && Math.abs(beta) > 0.18 && speed > 8;
-      if (!arcade || powerSlide) {
-        if (Fdrive * FxR > 0) this.spinR = Math.min(1, (over - 1) * 2 + 0.3); else this.lockR = Math.min(1, (over - 1) * 2 + 0.3);
+      const drv = Fdrive * FxR > 0, on = drv ? tcOn : absOn;
+      if (!on || powerSlide) {
+        if (drv) this.spinR = Math.min(1, (over - 1) * 2 + 0.3); else this.lockR = Math.min(1, (over - 1) * 2 + 0.3);
       }
-      FxR = Math.sign(FxR) * capRL * (arcade && !inp.handbrake && !powerSlide ? tcLimit : 0.88);
+      FxR = Math.sign(FxR) * capRL * (on && !inp.handbrake && !powerSlide ? tcLimit : 0.88);
     }
     if (inp.handbrake && speed > 2) this.lockR = 1;
     const latCapF = Math.sqrt(Math.max(0, capF * capF - FxF * FxF)) + capF * 0.08;
@@ -253,17 +266,18 @@ export class VehicleDynamics {
     FyF *= lowFade; FyR *= lowFade;
 
     // --- resistances ---
-    const drag = -0.5 * RHO * this.cdA * this.u * Math.abs(this.u);
+    const drag = -0.5 * RHO * this.cdA * this.u * Math.abs(this.u) * (1 - (this.draft || 0) * 0.24);
     const roll = speed > 0.1 ? -Math.sign(this.u) * this.m * G * 0.013 : 0;
     const gradeF = -this.m * G * grade;
 
     const cd = Math.cos(delta), sd = Math.sin(delta);
-    const Fx = FxF * cd - FyF * sd + FxR + drag + roll + gradeF;
+    const Fnitro = wantN ? this.m * G * 0.42 * (1 - Math.min(0.85, speed / 110)) : 0;
+    const Fx = FxF * cd - FyF * sd + FxR + drag + roll + gradeF + Fnitro;
     const Fy = FxF * sd + FyF * cd + FyR;
     let Mz = this.a * (FyF * cd + FxF * sd) - this.b * FyR;
 
     // arcade stability: damp excessive yaw unless drifting deliberately
-    if (arcade) {
+    if (stabOn) {
       const drifting = inp.handbrake || Math.abs(beta) > 0.25;
       const rLim = (muBase * G * 0.92) / Math.max(4, Math.abs(this.u));
       const rTarget = Math.max(-rLim, Math.min(rLim, this.u * Math.tan(delta) / this.L));

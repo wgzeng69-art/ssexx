@@ -41,7 +41,7 @@ export class CameraRig {
     let diff = velYaw - heading;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const targetYaw = heading + diff * 0.45;
+    const targetYaw = heading + diff * 0.45 + (this.lookBack ? Math.PI : 0);
     if (snap || this.snap) { this.yaw = targetYaw; }
     let dy = targetYaw - this.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
@@ -74,12 +74,13 @@ export class CameraRig {
         : new THREE.Vector3(0.36, d.eyeY - 0.05, d.eyeZ + 0.05);
       local.applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch, car.heading, car.roll * 0.6, 'YXZ'));
       cam.position.set(car.x + local.x, car.y + local.y, car.z + local.z);
-      const lk = new THREE.Vector3(0, -0.05, 30).applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch * 0.5, car.heading + diff * 0.15, 0, 'YXZ'));
+      const lk = new THREE.Vector3(0, -0.05, 30).applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch * 0.5, car.heading + diff * 0.15 + (this.lookBack ? Math.PI : 0), 0, 'YXZ'));
       this.look.copy(cam.position).add(lk);
       this.pos.copy(cam.position);
       fov = (this.mode === 'cockpit' ? 70 : 66) + Math.min(14, sp * 0.15);
     }
     this.snap = false;
+    fov += (this.nitro || 0) * 9;
 
     // shake
     const speedShake = Math.max(0, sp - 35) * 0.0009;

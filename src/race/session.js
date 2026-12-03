@@ -176,9 +176,23 @@ export class RaceSession {
       player.input.brake = controls.brake;
       player.input.steer = controls.steer;
       player.input.handbrake = controls.handbrake;
+      player.input.nitro = !!controls.nitro;
       if (player.race.finished && this.state === 'finished') { player.input.throttle = 0; player.input.brake = 0.3; }
     }
     this.game.traffic.update(dt, ctx, player);
+
+    // slipstream: less drag when tucked in close behind another car
+    for (const c of this.cars) {
+      let d = 0;
+      if (c.dyn.u > 18 && this.state === 'running') {
+        for (const o of ctx.cars) {
+          if (o === c || o.oncoming) continue;
+          const ds = this.track.deltaS(c.track.s, o.track.s);
+          if (ds > 3 && ds < 34 && Math.abs(o.track.lat - c.track.lat) < 2.4 && o.dyn.u > 15) d = Math.max(d, 1 - ds / 34);
+        }
+      }
+      c.dyn.draft = d;
+    }
 
     // fixed-step physics
     this.acc += Math.min(dt, 0.1);
