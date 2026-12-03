@@ -21,6 +21,7 @@ import { GarageScene } from './ui/garageScene.js';
 const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 12, aether: 8, spectre: 8 };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
 
+const _tp = { x: 0, y: 0, z: 0, heading: 0, index: 0 };
 export class Game {
   constructor(canvas, uiRoot) {
     this.canvas = canvas;
@@ -428,6 +429,7 @@ export class Game {
     // interior cameras: don't let our own headlight lenses bloom into view
     if ((this.cam.mode === 'hood' || this.cam.mode === 'cockpit') && !s.attract && this.state === 'race') p.model.mats.headMat.emissiveIntensity = 0.3;
     this._updateHeadlights(p);
+    this._updateTunnelLights(p, inTunnel);
     // post fx
     const fin = this.renderer.final.uniforms;
     const sp = p.dyn.speed;
@@ -485,6 +487,23 @@ export class Game {
     cam.lookAt(car.x, car.y + 0.8, car.z);
     cam.fov += (50 - cam.fov) * Math.min(1, dt * 2);
     cam.updateProjectionMatrix();
+  }
+
+  // Warm ceiling lamps that travel with the player through tunnels (cheap: 3 point lights).
+  _updateTunnelLights(p, inTunnel) {
+    if (!this._tunnelLights) {
+      this._tunnelLights = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffc983', 0, 46, 1.6); l.visible = false; this.scene.add(l); return l; });
+    }
+    const tr = this.world.track;
+    const on = inTunnel && this.state === 'race' || (inTunnel && this.state === 'menu');
+    this._tunnelLights.forEach((l, k) => {
+      l.visible = on;
+      if (!on) return;
+      tr.pointAt(p.track.s + (k - 0.5) * 24, 0, _tp);
+      l.position.set(_tp.x, _tp.y + 6.2, _tp.z);
+      l.intensity = 260;
+    });
+    if (on) this.env.hemi.intensity = Math.max(this.env.hemi.intensity, 1.1);
   }
 
   _updateHeadlights(p) {

@@ -371,6 +371,8 @@ function buildVegetation(track, terrain, group, chunks, r) {
       const near = track.nearestIndex(jx, jz, 2);
       const d = near.index >= 0 ? near.dist - track.width[near.index] * 0.5 : 999;
       if (d < 9) continue;
+      // keep props off the steep cut-and-cover hillside around tunnels (heightfield is coarse there)
+      if (near.index >= 0 && track.zone[near.index] === ZONES.tunnel.id && d < 90) continue;
       const slope = terrain.slopeAt(jx, jz);
       const city = jx > -760 && jx < 380 && jz > -330 && jz < 210;
       const dens = fbm(jx * 0.006, jz * 0.006, 3) * 0.5 + 0.5;
@@ -418,7 +420,7 @@ function buildVegetation(track, terrain, group, chunks, r) {
       mk(geos.pine, folPine, b.pine, true), mk(geos.pineTrunk, bark, b.pine, false),
       mk(geos.broad, folBroad, b.broad, true), mk(geos.broadTrunk, bark, b.broad, false),
       mk(geos.palmFol, folPalm, b.palm, true), mk(geos.palmTrunk, palmBark, b.palm, true),
-      mk(rockGeo, rockMat, b.rock, true, 0.4),
+      mk(rockGeo, rockMat, b.rock, true, 1.2),
     ];
     for (const part of parts) if (part) g.add(part);
     g.userData.center = new THREE.Vector2(b.cx, b.cz);
