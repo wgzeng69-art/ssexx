@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GeoBuilder } from './geomUtil.js';
 import { ZONES, isWaterAt } from './trackData.js';
 import { fbm, smoothstep } from '../core/noise.js';
+import { buildTown } from './town.js';
 import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture } from '../render/textures.js';
 
 const FACADES = [
@@ -19,15 +20,17 @@ export function buildProps(track, terrain, mats) {
   const chunks = [];
 
   const obstacles = []; // collision shapes for walking: {x,z,w,d,yaw} boxes or {x,z,r} circles
-  const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles);
+  const frontRow = [];
+  const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow);
+  const lots = buildTown(track, terrain, group, mats, r, obstacles, frontRow);
   buildGrandstand(track, group, mats, r);
   buildSigns(track, group);
   const turbines = buildLandmarks(track, terrain, group, mats, obstacles);
-  buildVegetation(track, terrain, group, chunks, r);
+  buildVegetation(track, terrain, group, chunks, r, lots, obstacles);
   return { group, chunks, lamps, turbines, obstacles };
 }
 
-function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles) {
+function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow = []) {
   const N = track.N;
   const builders = FACADES.map(() => new GeoBuilder());
   const roofB = new GeoBuilder();
@@ -67,6 +70,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles) {
         if (h > 70) roofB.box(x, base + h + 5, z, 1, 10, 1, yaw);
         placed.push([x, z, Math.max(w, d)]);
         obstacles.push({ x, z, w, d, yaw, h: base + h });
+        if (row === 0) frontRow.push({ x, z, w, d, yaw, side, base });
       }
     }
   }
@@ -341,7 +345,13 @@ function mergeLathe(cones) {
   return gb.build(false);
 }
 
-function buildVegetation(track, terrain, group, chunks, r) {
+function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles = null) {
+  // coarse grid of building lots so trees don't grow through them
+  const LG = 60, lotGrid = new Map();
+  for (const l of lots) for (let gx = Math.floor((l[0] - l[2]) / LG); gx <= Math.floor((l[0] + l[2]) / LG); gx++) for (let gz = Math.floor((l[1] - l[2]) / LG); gz <= Math.floor((l[1] + l[2]) / LG); gz++) {
+    const k = gx + ',' + gz; if (!lotGrid.has(k)) lotGrid.set(k, []); lotGrid.get(k).push(l);
+  }
+  const inLot = (x, z) => (lotGrid.get(Math.floor(x / LG) + ',' + Math.floor(z / LG)) || []).some((l) => Math.hypot(l[0] - x, l[1] - z) < l[2] + 3);
   const geos = treeGeometries();
   const folPine = new THREE.MeshStandardMaterial({ color: '#2f4f2a', roughness: 0.9, flatShading: true });
   const folBroad = new THREE.MeshStandardMaterial({ color: '#4d6e2c', roughness: 0.9, flatShading: true });
@@ -365,6 +375,7 @@ function buildVegetation(track, terrain, group, chunks, r) {
     let b = buckets.get(key);
     if (!b) { b = { pine: [], broad: [], palm: [], rock: [], cx: (Math.floor(x / CH) + 0.5) * CH, cz: (Math.floor(z / CH) + 0.5) * CH }; buckets.set(key, b); }
     b[type].push([x, y, z, s, rot]);
+    if (obstacles) obstacles.push({ x, z, r: type === 'rock' ? s * 1.1 : type === 'palm' ? 0.3 * s : 0.45 * s });
   };
   const step = 13;
   for (let x = -1450; x < 1700; x += step) {
@@ -376,6 +387,7 @@ function buildVegetation(track, terrain, group, chunks, r) {
       const near = track.nearestIndex(jx, jz, 2);
       const d = near.index >= 0 ? near.dist - track.width[near.index] * 0.5 : 999;
       if (d < 9) continue;
+      if (inLot(jx, jz)) continue;
       // keep props off the steep cut-and-cover hillside around tunnels (heightfield is coarse there)
       if (near.index >= 0 && track.zone[near.index] === ZONES.tunnel.id && d < 90) continue;
       const slope = terrain.slopeAt(jx, jz);

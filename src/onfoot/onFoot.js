@@ -44,26 +44,149 @@ export class OnFoot {
     canvas.addEventListener('wheel', (e) => { if (this.active) this.camDist = Math.max(2.2, Math.min(9, this.camDist * (1 + e.deltaY * 0.001))); }, { passive: true });
   }
 
-  // Step out of the car on the driver's (left) side.
+  // ---- getting in and out: door swings open, driver climbs out / in, door shuts
+  _carPoint(car, side, lat, z) {
+    const lx = Math.cos(car.heading) * side, lz = -Math.sin(car.heading) * side; // car's left (side=1) or right
+    const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    return { x: car.x + lx * lat + fx * z, z: car.z + lz * lat + fz * z };
+  }
+  _seatZ(car) { const d = car.dims; return d.doorF != null ? (d.doorF + d.doorR) / 2 - 0.2 : -0.2; }
+
   exitCar(car) {
-    const lx = Math.cos(car.heading), lz = -Math.sin(car.heading); // car's left
-    const off = car.dims.W / 2 + 0.7;
-    this.x = car.x + lx * off; this.z = car.z + lz * off;
-    if (this._blocked(this.x, this.z)) { this.x = car.x - lx * off; this.z = car.z - lz * off; }
-    this.y = this.game.world.groundAt(this.x, this.z, _info, car.y + 1) ;
-    this.heading = car.heading + Math.PI / 2;
+    let side = 1;
+    const out = this._carPoint(car, 1, car.dims.W / 2 + 0.75, this._seatZ(car) + 0.15);
+    if (this._blocked(out.x, out.z)) side = -1;
+    this.side = side;
+    const seat = this._carPoint(car, side, car.dims.W / 2 - 0.5, this._seatZ(car));
+    this.x = seat.x; this.z = seat.z; this.y = car.y;
+    this.heading = car.heading;
     this.vx = this.vy = this.vz = 0;
-    this.camYaw = car.heading;
+    this.camYaw = car.heading + side * 0.5;
     this.camPitch = 0.22;
     this.knock = 0;
     this.char.tumble = 0;
+    this.char.sit = 1;
     this.active = true;
     this.char.root.visible = true;
+    this.seq = { type: 'exit', t: 0, car };
     this._project();
     this._sync(0, 0);
   }
 
-  hide() { this.active = false; this.char.root.visible = false; }
+  // walk to the door, then climb in; onDone() runs once seated with the door shut
+  startEnter(car, onDone) {
+    const out = this._carPoint(car, 1, car.dims.W / 2 + 0.75, this._seatZ(car) + 0.15);
+    const outR = this._carPoint(car, -1, car.dims.W / 2 + 0.75, this._seatZ(car) + 0.15);
+    // use whichever door is closer
+    this.side = Math.hypot(out.x - this.x, out.z - this.z) <= Math.hypot(outR.x - this.x, outR.z - this.z) || this._blocked(outR.x, outR.z) ? 1 : -1;
+    this.vx = this.vz = 0;
+    this.seq = { type: 'approach', t: 0, car, onDone };
+  }
+
+  get busy() { return !!this.seq; }
+
+  _door(car) {
+    if (this._doorCar !== car) {
+      if (this._doorG) { this._doorG.parent?.remove(this._doorG); this._doorG.traverse((o) => o.geometry?.dispose()); }
+      const d = car.dims;
+      const len = Math.max(0.8, (d.doorF ?? 0.6) - (d.doorR ?? -0.6));
+      const sill = 0.32, belt = d.beltY ?? 0.95, win = Math.max(0.25, Math.min(0.42, d.H - belt - 0.08));
+      const g = new THREE.Group();
+      const pivot = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, belt - sill, len), car.model.mats.paint);
+      panel.position.set(0, (belt + sill) / 2, -len / 2); panel.castShadow = true;
+      const glassM = car.model.glassMesh?.material || new THREE.MeshStandardMaterial({ color: '#1b2630', transparent: true, opacity: 0.5 });
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.03, win, len * 0.86), glassM);
+      pane.position.set(0, belt + win / 2, -len * 0.5);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.16), new THREE.MeshStandardMaterial({ color: '#202225', metalness: 0.6, roughness: 0.3 }));
+      handle.position.set(0.05, belt - 0.12, -len * 0.75);
+      pivot.add(panel, pane, handle);
+      // dark opening left behind in the body
+      const gap = new THREE.Mesh(new THREE.BoxGeometry(0.04, belt - sill + win * 0.8, len * 0.94), new THREE.MeshStandardMaterial({ color: '#0b0c0e', roughness: 1 }));
+      gap.position.set(0, (sill + belt + win * 0.8) / 2, -len / 2);
+      g.add(pivot, gap);
+      this.game.scene.add(g);
+      this._doorG = g; this._doorPivot = pivot; this._doorGap = gap; this._doorCar = car; this._doorLen = len;
+    }
+    return this._doorG;
+  }
+  _setDoor(car, open) {
+    const g = this._door(car);
+    g.visible = open > 0.01;
+    if (!g.visible) return;
+    const side = this.side || 1;
+    const hinge = this._carPoint(car, side, car.dims.W / 2 - 0.04, car.dims.doorF ?? 0.6);
+    g.position.set(hinge.x, car.y, hinge.z);
+    g.rotation.y = car.heading;
+    this._doorPivot.rotation.y = -side * open * 1.15;
+    this._doorPivot.position.x = 0; this._doorGap.position.x = -side * 0.03;
+    // mirror for the passenger side
+    this._doorPivot.children.forEach((c) => { if (c.geometry.parameters.depth === 0.16) c.position.x = 0.05 * side; });
+  }
+
+  _updateSeq(dt) {
+    const q = this.seq, car = q.car, side = this.side || 1;
+    q.t += dt;
+    const ease = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+    const seatZ = this._seatZ(car);
+    const seat = this._carPoint(car, side, car.dims.W / 2 - 0.5, seatZ);
+    const out = this._carPoint(car, side, car.dims.W / 2 + 0.75, seatZ + 0.15);
+    const outHead = car.heading + side * Math.PI / 2;
+    let sp = 0;
+    const turnTo = (h, k) => { let d = h - this.heading; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.heading += d * Math.min(1, k); };
+    if (q.type === 'approach') {
+      const dx = out.x - this.x, dz = out.z - this.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.2 || q.t > 3.5) { this.x = out.x; this.z = out.z; q.type = 'enter'; q.t = 0; }
+      else {
+        const v = Math.min(WALK * 1.1, dist / Math.max(dt, 1e-3));
+        this.x += dx / dist * v * dt; this.z += dz / dist * v * dt;
+        turnTo(Math.atan2(dx, dz), dt * 10);
+        sp = v;
+        this.y = this.game.world.groundAt(this.x, this.z, _info, this.y);
+      }
+      this._setDoor(car, 0);
+      this.char.sit = 0;
+    } else if (q.type === 'exit') {
+      const t = q.t;
+      this._setDoor(car, ease(t / 0.35) * (1 - ease((t - 1.15) / 0.35)));
+      const u = ease((t - 0.3) / 0.8);
+      // legs swing out first, then the body follows
+      const lu = ease((t - 0.3) / 0.5);
+      this.x = seat.x + (out.x - seat.x) * (lu * 0.4 + u * 0.6);
+      this.z = seat.z + (out.z - seat.z) * (lu * 0.4 + u * 0.6);
+      this.char.sit = 1 - ease((t - 0.45) / 0.6);
+      if (t < 0.3) this.heading = car.heading; else turnTo(outHead - side * 0.5 * u, dt * 8);
+      this.y = car.y + (this.game.world.groundAt(this.x, this.z, _info, car.y + 1) - car.y) * u;
+      sp = t > 0.35 && t < 1.0 ? 1.1 : 0;
+      if (t >= 1.5) { this.seq = null; this._setDoor(car, 0); this.char.sit = 0; }
+    } else if (q.type === 'enter') {
+      const t = q.t;
+      this._setDoor(car, ease(t / 0.35) * (1 - ease((t - 1.05) / 0.35)));
+      if (t < 0.3) turnTo(car.heading - side * 0.4, dt * 9);
+      const u = ease((t - 0.25) / 0.75);
+      const lu = ease((t - 0.45) / 0.45);
+      this.x = out.x + (seat.x - out.x) * (u * 0.6 + lu * 0.4);
+      this.z = out.z + (seat.z - out.z) * (u * 0.6 + lu * 0.4);
+      this.char.sit = ease((t - 0.25) / 0.55);
+      if (t > 0.5) turnTo(car.heading, dt * 7);
+      this.y = car.y;
+      sp = t > 0.25 && t < 0.8 ? 1.0 : 0;
+      if (t >= 1.45) {
+        this.seq = null; this._setDoor(car, 0); this.char.sit = 0;
+        q.onDone && q.onDone();
+        return;
+      }
+    }
+    this.dyn.u = this.dyn.speed = 0;
+    this._project();
+    this._sync(dt, sp);
+  }
+
+  hide() {
+    this.active = false; this.char.root.visible = false;
+    if (this.seq) { const c = this.seq.car; this.seq = null; if (c) this._setDoor(c, 0); }
+    this.char.sit = 0;
+  }
 
   _project() {
     const w = this.game.world;
@@ -134,6 +257,7 @@ export class OnFoot {
 
   update(dt, input, cars) {
     if (!this.active) return;
+    if (this.seq) { this._updateSeq(dt); return; }
     const inp = input;
     const b = inp.bind;
     // --- movement intent (camera-relative) ---
@@ -244,6 +368,17 @@ export class OnFoot {
     let px = tx - Math.sin(this.camYaw) * cp * this.camDist;
     let pz = tz - Math.cos(this.camYaw) * cp * this.camDist;
     let py = ty + Math.sin(this.camPitch) * this.camDist;
+    // pull the camera in if something (tunnel walls/ceiling, buildings, hillside) is in the way
+    const STEPS = 10;
+    for (let k = 1; k <= STEPS; k++) {
+      const f = k / STEPS;
+      const qx = tx + (px - tx) * f, qy = ty + (py - ty) * f, qz = tz + (pz - tz) * f;
+      if (this._camBlocked(qx, qy, qz)) {
+        const f2 = Math.max(0.15, (k - 1.3) / STEPS);
+        px = tx + (px - tx) * f2; py = ty + (py - ty) * f2; pz = tz + (pz - tz) * f2;
+        break;
+      }
+    }
     const gy = this.game.world.groundAt(px, pz, _info2, py) + 0.35;
     if (py < gy) py = gy;
     if (!this._cam || snap) this._cam = new THREE.Vector3(px, py, pz);
@@ -253,6 +388,20 @@ export class OnFoot {
     cam.lookAt(tx, ty, tz);
     cam.fov += (58 - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
+  }
+
+  _camBlocked(x, y, z) {
+    const w = this.game.world;
+    const g = w.groundAt(x, z, _info2, y);
+    if (_info2.wall && !_info2.water) return true;
+    if (_info2.road && w.track.zone[_info2.index] === 5 && y > g + 6.6) return true; // tunnel ceiling
+    if (!_info2.road && g > y + 0.2) return true;
+    for (const o of w.obstaclesNear(x, z)) {
+      if (o.r || !o.h || y > o.h) continue;
+      const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx * c - dz * s) < o.w / 2 + 0.2 && Math.abs(dx * s + dz * c) < o.d / 2 + 0.2) return true;
+    }
+    return false;
   }
 
   distTo(car) { return Math.hypot(car.x - this.x, car.z - this.z); }

@@ -20,6 +20,7 @@ export class World {
     const road = buildRoad(this.track, mats);
     scene.add(road.group);
     this.tunnelRanges = road.tunnelInfo.ranges;
+    this.terrain.setPortals(road.tunnelInfo.portals);
     progress(0.75, 'Raising the city');
     const props = buildProps(this.track, this.terrain, mats);
     scene.add(props.group);

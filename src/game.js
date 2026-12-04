@@ -379,7 +379,7 @@ export class Game {
       if (inp.act('pause')) { this.pause(); return; }
       if (inp.act('enterExit') && !this.session.attract) this.toggleOnFoot();
       if (this.onFoot.active) {
-        if (inp.act('reset')) this.callCar();
+        if (inp.act('reset') && !this.onFoot.busy) this.callCar();
         if (inp.act('photo')) this.enterPhoto();
         if (inp.act('lights')) { this.lightsMode = this.lightsMode === 'auto' ? 'on' : this.lightsMode === 'on' ? 'off' : 'auto'; this.hud.hint(`Headlights: ${this.lightsMode}`, 1.2); }
         return;
@@ -488,22 +488,26 @@ export class Game {
     const s = this.session, p = s && s.player;
     if (!s || s.cfg.mode !== 'freeroam' || this.state !== 'race') return;
     const f = this.onFoot;
+    if (f.busy) return;
     if (!f.active) {
       if (p.dyn.speed > 4.5) { this.hud.hint('Slow down to get out', 1.2); return; }
+      p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
       f.exitCar(p);
       if (this._hornOn) { this._hornOn = false; this.audio.horn(false); }
       this.cam.lookBack = false;
       this.cam.snap = true;
       this._footUI(true);
-      this.audio.ui('click');
+      this.audio.doorSound?.(true);
       this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
     } else {
       if (f.distTo(p) > p.dims.L / 2 + 3 || Math.abs(f.y - p.y) > 2.5) { this.hud.hint(`Walk to your car to get in (${Math.round(f.distTo(p))} m) · ${this.touchEnabled ? 'CALL' : 'R'} calls it to you`, 1.6); return; }
-      f.hide();
-      p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
-      this.cam.snap = true;
-      this._footUI(false);
-      this.audio.ui('click');
+      f.startEnter(p, () => {
+        f.hide();
+        p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
+        this.cam.snap = true;
+        this._footUI(false);
+      });
+      this.audio.doorSound?.(false);
     }
   }
 

@@ -227,6 +227,7 @@ export class Environment {
     }
     if (m.facades) for (const f of m.facades) f.emissiveIntensity = night * 1.4 + this.darkness * 0.2;
     if (m.lampHead) m.lampHead.emissiveIntensity = night * 6;
+    if (m.townGlow) for (const [mat, day, nightI] of m.townGlow) mat.emissiveIntensity = day + night * nightI;
     if (m.lightPool) m.lightPool.opacity = night * 0.9;
     if (m.lighthouse) m.lighthouse.emissiveIntensity = 0.5 + night * 6;
     if (m.tunnelLight) m.tunnelLight.emissiveIntensity = 3;

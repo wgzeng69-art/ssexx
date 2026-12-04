@@ -461,6 +461,7 @@ export function buildCar(shape, opts = {}) {
     eyeY: s.roofY - 0.2, eyeZ: F.zAt((c1 + c2) / 2) - 0.15 - cgZ,
     hoodY: F.top(c0) + 0.12, hoodZ: F.zAt(c0) + 0.05 - cgZ,
     headZ: F.zAt(0.03) - cgZ, headY: topF - 0.1, halfF,
+    doorF: F.zAt(c0 + 0.01) - cgZ, doorR: F.zAt(c0 + (c3 - c0) * 0.5) - cgZ, beltY: s.beltY,
   };
   const model = {
     root, body, wheels, dims, steeringWheel,

@@ -84,6 +84,13 @@ export class Terrain {
     return lerp(target, h, t);
   }
 
+  setPortals(list) {
+    list.slice(0, 4).forEach((p, k) => {
+      this.portalU.uP.value[k].set(p.x, p.y, p.z, p.hw);
+      this.portalU.uD.value[k].set(p.dx, p.dz, p.grade, 1);
+    });
+  }
+
   heightAt(x, z) {
     const { x0, z0 } = TERRAIN;
     const n = this.res + 1;
@@ -155,6 +162,24 @@ export class Terrain {
       roughness: 0.95,
       metalness: 0,
     });
+    // cut the hillside out of the tunnel mouths (the heightfield is too coarse to do it)
+    this.portalU = { uP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -1e5, 0, 0)) }, uD: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 0, 0)) } };
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.portalU);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vWP;
+uniform vec4 uP[4];
+uniform vec4 uD[4];`).replace('void main() {', `void main() {
+  for (int k = 0; k < 4; k++) {
+    vec2 rel = vWP.xz - uP[k].xz;
+    float along = dot(rel, uD[k].xy);           // + = into the tunnel
+    float lat = abs(rel.x * uD[k].y - rel.y * uD[k].x);
+    float ry = uP[k].y + along * uD[k].z;
+    if (along > -14.0 && along < 40.0 && lat < uP[k].w + 0.4 && vWP.y > ry + 0.05 && vWP.y < ry + 8.2) discard;
+  }`);
+    };
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.name = 'terrain';

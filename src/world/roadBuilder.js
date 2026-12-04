@@ -127,9 +127,11 @@ function buildTunnel(track, runs, group, concTex, mats) {
   const tb = new GeoBuilder();
   const lb = new GeoBuilder();
   const ranges = [];
+  const portals = [], portalInfo = [];
   for (const run of runs) {
     if (run.zone !== ZONES.tunnel.id) continue;
-    const i0 = (run.i0 - 6 + N) % N, count = run.count + 12;
+    // tube runs from portal to portal (plus a little lip so it meets the headwalls)
+    const i0 = (run.i0 - 1 + N) % N, count = run.count + 2;
     ranges.push([i0, count]);
     // arch profile across the road: built as a sweep of a half-ring per sample
     const seg = 18;
@@ -158,16 +160,30 @@ function buildTunnel(track, runs, group, concTex, mats) {
       const a = base + j * m + k, b = a + 1, c = a + m, d = c + 1;
       tb.quad(a, b, d, c);
     }
-    // portals
-    for (const end of [0, count]) {
-      const i = (i0 + end) % N;
-      const hw = track.width[i] * 0.5;
-      const yaw = Math.atan2(track.tx[i], track.tz[i]);
-      for (const side of [-1, 1]) {
-        const lat = side * (hw + 5.5);
-        tb.box(track.px[i] + track.rx[i] * lat, track.py[i] + 5, track.pz[i] + track.rz[i] * lat, 8, 14, 2.5, yaw, [6, 6]);
-      }
-      tb.box(track.px[i], track.py[i] + 10.5, track.pz[i], hw * 2 + 19, 5, 2.5, yaw, [6, 6]);
+    // portals: a concrete headwall around the arch at each end, set into the hillside
+    for (const [pi, dir] of [[run.i0, -1], [(run.i0 + run.count) % N, 1]]) {
+      const hw = track.width[pi] * 0.5 + 1.2;
+      const shape = new THREE.Shape();
+      const W = hw + 22, top = 19, bot = -4;
+      shape.moveTo(-W, bot); shape.lineTo(W, bot); shape.lineTo(W, top); shape.lineTo(-W, top); shape.lineTo(-W, bot);
+      const hole = new THREE.Path();
+      hole.moveTo(hw, -0.6);
+      for (let k = 0; k <= 24; k++) { const a = Math.PI * k / 24; hole.lineTo(Math.cos(a) * hw, Math.max(-0.6, Math.sin(a) * 7.5)); }
+      hole.lineTo(-hw, -0.6);
+      hole.lineTo(hw, -0.6);
+      shape.holes.push(hole);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false, curveSegments: 4 });
+      const uv = geo.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 0.12, uv.getY(k) * 0.12);
+      geo.translate(0, 0, dir > 0 ? -2 : -1); // 3 m thick, mostly outside the arch
+      const X = new THREE.Vector3(track.rx[pi], 0, track.rz[pi]);
+      const Y = new THREE.Vector3(0, 1, 0);
+      const Z = new THREE.Vector3(-track.tx[pi], 0, -track.tz[pi]); // X × Y = -tangent
+      const m = new THREE.Matrix4().makeBasis(X, Y, Z);
+      m.setPosition(track.px[pi], track.py[pi], track.pz[pi]);
+      geo.applyMatrix4(m);
+      portals.push(geo);
+      portalInfo.push({ x: track.px[pi], y: track.py[pi], z: track.pz[pi], dx: track.tx[pi] * -dir, dz: track.tz[pi] * -dir, hw, grade: (track.py[(pi - dir * 3 + N) % N] - track.py[pi]) / (3 * track.step) });
     }
   }
   const tunnel = new THREE.Mesh(tb.build(false), wallMat);
@@ -175,7 +191,9 @@ function buildTunnel(track, runs, group, concTex, mats) {
   tunnel.castShadow = true;
   const lights = new THREE.Mesh(lb.build(false), lightMat);
   group.add(tunnel, lights);
-  return { ranges };
+  const headMat = new THREE.MeshStandardMaterial({ map: concTex, color: '#b9b4a8', roughness: 0.9 });
+  for (const g of portals) { const m = new THREE.Mesh(g, headMat); m.castShadow = true; m.receiveShadow = true; group.add(m); }
+  return { ranges, portals: portalInfo };
 }
 
 function buildBridge(track, runs, group, concTex, steelMat) {

@@ -54,6 +54,7 @@ export class Character {
     this.armR = limb(body, -0.24, 0.52, 0.055, 0.22, 0.045, 0.2, jacket, skin, hand());
     this.phase = 0;
     this.tumble = 0;
+    this.sit = 0; // 0 standing .. 1 seated in a car
   }
 
   // speed m/s, airborne, dt; tumble 0..1 lying down
@@ -84,5 +85,16 @@ export class Character {
       this.legL.up.rotation.z = k * 0.3; this.legR.up.rotation.z = -k * 0.3;
     } else { this.legL.up.rotation.z = 0; this.legR.up.rotation.z = 0; }
     this.neck.rotation.x = -lean * 0.6;
+    // seated (getting in / out of the car): thighs forward, knees bent, hands on the wheel
+    const k = this.sit;
+    if (k > 0.001) {
+      const mix = (o, p, v) => { o.rotation.x += (v - o.rotation.x) * k; };
+      mix(this.legL.up, 0, -1.45); mix(this.legR.up, 0, -1.45);
+      mix(this.legL.lo, 0, 1.45); mix(this.legR.lo, 0, 1.45);
+      mix(this.armL.up, 0, -1.0); mix(this.armR.up, 0, -1.0);
+      mix(this.armL.lo, 0, -0.7); mix(this.armR.lo, 0, -0.7);
+      this.body.rotation.x += (-0.12 - this.body.rotation.x) * k;
+      this.body.position.y += (0.5 - this.body.position.y) * k;
+    }
   }
 }
