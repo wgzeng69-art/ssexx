@@ -15,6 +15,7 @@ export class TouchControls {
     const el = document.createElement('div');
     el.id = 'touch';
     el.innerHTML = `
+      <div class="t-dlook"></div>
       <div class="tz tz-bl"></div><div class="tz tz-br"></div>
       <div class="tz tz-ml"></div><div class="tz tz-mr"></div>
       <div class="tz tz-tl"></div><div class="tz tz-tr"></div>
@@ -103,6 +104,7 @@ export class TouchControls {
       b.addEventListener('touchcancel', up, { passive: false });
     });
     this._setupFoot(el);
+    this._setupCarLook(el.querySelector('.t-dlook'));
     this.show(false);
   }
 
@@ -147,6 +149,28 @@ export class TouchControls {
       const up = (e) => { b.classList.remove('on'); if (k === 'run') foot().touchRun = false; e.preventDefault(); };
       b.addEventListener('touchend', up, { passive: false }); b.addEventListener('touchcancel', up, { passive: false });
     });
+  }
+  // driving: drag on any empty part of the screen to orbit the camera; double-tap to snap back
+  _setupCarLook(area) {
+    const lk = new Map();
+    let lastTap = 0;
+    area.addEventListener('touchstart', (e) => {
+      for (const tt of e.changedTouches) lk.set(tt.identifier, [tt.clientX, tt.clientY]);
+      const now = performance.now();
+      if (now - lastTap < 300) this.game.cam.resetLook();
+      lastTap = now;
+      e.preventDefault();
+    }, { passive: false });
+    area.addEventListener('touchmove', (e) => {
+      for (const tt of e.changedTouches) {
+        const pr = lk.get(tt.identifier); if (!pr) continue;
+        this.game.cam.addLook(tt.clientX - pr[0], tt.clientY - pr[1]);
+        lk.set(tt.identifier, [tt.clientX, tt.clientY]);
+      }
+      e.preventDefault();
+    }, { passive: false });
+    const end = (e) => { for (const tt of e.changedTouches) lk.delete(tt.identifier); };
+    area.addEventListener('touchend', end); area.addEventListener('touchcancel', end);
   }
   _joy(x, y, c, w, knob) {
     let dx = (x - c[0]) / (w * 0.4), dy = (y - c[1]) / (w * 0.4);

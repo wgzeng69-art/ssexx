@@ -387,6 +387,8 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 #touch.foot .t-foot { display: block; }
 #touch.foot .tz, #touch.foot .t-carbtn { display: none; }
 .t-look { position: absolute; inset: 0; background: transparent; }
+.t-dlook { position: absolute; inset: 0; background: transparent; }
+#touch.foot .t-dlook { display: none; }
 .t-joy { position: absolute; left: 4vw; bottom: 5vh; width: 170px; height: 170px; border-radius: 50%; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; transform: scale(var(--ts, 1)); transform-origin: left bottom; }
 .t-jknob { width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.45), rgba(255,255,255,.12)); border: 2px solid rgba(255,255,255,.35); pointer-events: none !important; }
 .t-fbtns { position: absolute; right: 3vw; bottom: 5vh; display: grid; grid-template-columns: auto auto; gap: 12px; align-items: end; transform: scale(var(--ts, 1)); transform-origin: right bottom; }

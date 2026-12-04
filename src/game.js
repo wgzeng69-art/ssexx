@@ -119,6 +119,17 @@ export class Game {
   _setupGarageInput() {
     let down = false, lx = 0;
     this.canvas.addEventListener('pointerdown', (e) => { if (this.state === 'garage') { down = true; lx = e.clientX; this.garage.dragging = true; } });
+    // drag with the mouse to look around while driving (double-click snaps back)
+    let carDrag = null;
+    const driving = () => this.state === 'race' && !this.onFoot.active && this.session && !this.session.attract;
+    this.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && driving()) carDrag = [e.clientX, e.clientY]; });
+    window.addEventListener('pointermove', (e) => {
+      if (!carDrag || !driving()) return;
+      this.cam.addLook(e.clientX - carDrag[0], e.clientY - carDrag[1]);
+      carDrag = [e.clientX, e.clientY];
+    });
+    window.addEventListener('pointerup', () => { carDrag = null; });
+    this.canvas.addEventListener('dblclick', () => { if (driving()) this.cam.resetLook(); });
     window.addEventListener('pointerup', () => { down = false; this.garage.dragging = false; });
     window.addEventListener('pointermove', (e) => {
       if (!down || this.state !== 'garage') return;
@@ -575,6 +586,11 @@ export class Game {
       return;
     }
     this.cam.lookBack = inp.held('lookBack');
+    const pad = inp.pad;
+    if (pad) {
+      const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
+      if (Math.abs(rx) > 0.15 || Math.abs(ry) > 0.15) this.cam.addLook(Math.abs(rx) > 0.15 ? rx * dt * 370 : 0, Math.abs(ry) > 0.15 ? ry * dt * 320 : 0);
+    }
     const horn = inp.held('horn');
     if (horn !== this._hornOn) { this._hornOn = horn; this.audio.horn(horn); }
     this.flashing = inp.held('flash');

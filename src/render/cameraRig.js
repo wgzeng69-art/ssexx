@@ -19,6 +19,11 @@ export class CameraRig {
     this.shakeScale = 1;
     this._t = 0;
     this.orbit = 0; // for menus/garage
+    // free look while driving: drag / right stick orbits the chase camera or turns
+    // your head in the cockpit; it eases back behind the car after you let go
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    this.lookIdle = 99;
   }
   get label() { return LABELS[this.mode]; }
   next() {
@@ -28,6 +33,14 @@ export class CameraRig {
     return this.label;
   }
   bump(amount) { this.impact = Math.min(1.2, this.impact + amount); }
+  addLook(dx, dy) {
+    this.lookYaw -= dx * 0.007;
+    while (this.lookYaw > Math.PI) this.lookYaw -= Math.PI * 2;
+    while (this.lookYaw < -Math.PI) this.lookYaw += Math.PI * 2;
+    this.lookPitch = Math.max(-0.35, Math.min(1.0, this.lookPitch + dy * 0.005));
+    this.lookIdle = 0;
+  }
+  resetLook() { this.lookYaw = 0; this.lookPitch = 0; this.lookIdle = 99; }
 
   update(dt, car, snap = false) {
     this._t += dt;
@@ -42,26 +55,37 @@ export class CameraRig {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     const targetYaw = heading + diff * 0.45 + (this.lookBack ? Math.PI : 0);
-    if (snap || this.snap) { this.yaw = targetYaw; }
+    if (snap || this.snap) { this.yaw = targetYaw; this.resetLook(); }
+    // ease the free look back behind the car once you stop dragging
+    this.lookIdle += dt;
+    if (this.lookIdle > 1.6 && (sp > 3 || this.lookIdle > 6)) {
+      const k = Math.min(1, dt * (sp > 3 ? 1.8 : 1.2));
+      this.lookYaw -= this.lookYaw * k;
+      this.lookPitch -= this.lookPitch * k;
+    }
     let dy = targetYaw - this.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
     this.yaw += dy * Math.min(1, dt * 5.5);
 
     const d = car.dims;
-    const fwdX = Math.sin(this.yaw), fwdZ = Math.cos(this.yaw);
+    const yawV = this.yaw + this.lookYaw;
+    const fwdX = Math.sin(yawV), fwdZ = Math.cos(yawV);
     const cam = this.cam;
     let fov = this.fovBase;
     if (this.mode === 'chase' || this.mode === 'far') {
       const far = this.mode === 'far';
-      const dist = (far ? 9.5 : 6.2) + d.L * 0.35 + Math.min(sp, 80) * (far ? 0.03 : 0.02);
-      const height = (far ? 3.4 : 2.0) + d.H * 0.35;
+      const dist0 = (far ? 9.5 : 6.2) + d.L * 0.35 + Math.min(sp, 80) * (far ? 0.03 : 0.02);
+      const height0 = (far ? 3.4 : 2.0) + d.H * 0.35;
+      // orbit: raise / lower the camera around the car while keeping its distance
+      const R = Math.hypot(dist0, height0), el = Math.max(0.02, Math.min(1.35, Math.atan2(height0, dist0) + this.lookPitch));
+      const dist = R * Math.cos(el), height = R * Math.sin(el);
       const tx = car.x - fwdX * dist, tz = car.z - fwdZ * dist;
       const ty = car.y + height;
       const tp = new THREE.Vector3(tx, ty, tz);
       if (snap || this.snap) this.pos.copy(tp);
       // stiff laterally, softer longitudinally for a sense of acceleration
-      const k = Math.min(1, dt * 9);
+      const k = Math.min(1, dt * (this.lookIdle < 0.3 ? 16 : 9));
       this.pos.x += (tp.x - this.pos.x) * k;
       this.pos.z += (tp.z - this.pos.z) * k;
       this.pos.y += (tp.y - this.pos.y) * Math.min(1, dt * 5);
@@ -74,7 +98,7 @@ export class CameraRig {
         : new THREE.Vector3(0.36, d.eyeY - 0.05, d.eyeZ + 0.05);
       local.applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch, car.heading, car.roll * 0.6, 'YXZ'));
       cam.position.set(car.x + local.x, car.y + local.y, car.z + local.z);
-      const lk = new THREE.Vector3(0, -0.05, 30).applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch * 0.5, car.heading + diff * 0.15 + (this.lookBack ? Math.PI : 0), 0, 'YXZ'));
+      const lk = new THREE.Vector3(0, -0.05, 30).applyEuler(new THREE.Euler(car.root.rotation.x + car.pitch * 0.5 + this.lookPitch * 0.8, car.heading + diff * 0.15 + (this.lookBack ? Math.PI : 0) + this.lookYaw, 0, 'YXZ'));
       this.look.copy(cam.position).add(lk);
       this.pos.copy(cam.position);
       fov = (this.mode === 'cockpit' ? 70 : 66) + Math.min(14, sp * 0.15);

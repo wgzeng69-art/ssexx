@@ -490,7 +490,7 @@ export function buildCar(shape, opts = {}) {
     trimG.push(box(0.12, 0.03, 0.05, sx * (F.shoulder(c0) - 0.01), F.top(c0) + 0.08, tz));
   }
   // exhausts
-  const nEx = s.exhaust || 1;
+  const nEx = s.exhaust ?? 1; // 0 = electric, no tailpipes
   for (let k = 0; k < nEx; k++) {
     const x = nEx === 1 ? -s.W * 0.28 : nEx === 2 ? (k ? 1 : -1) * s.W * 0.28 : (k < 2 ? -1 : 1) * s.W * (0.26 + (k % 2) * 0.08);
     chromeG.push(strip(cyl(0.045, 0.05, 0.14, 12, x, s.sill + 0.09, zR + 0.04)));

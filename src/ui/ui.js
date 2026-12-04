@@ -293,7 +293,7 @@ export class UI {
       tabHtml = Object.entries(UPGRADES).map(([k, u]) => {
         const lv = st.upgrades[k] || 0;
         const next = u.levels[lv + 1];
-        const scale = { street: 0.8, sports: 0.9, muscle: 1, super: 1.4, hyper: 1.9 }[def.cls];
+        const scale = { street: 0.8, sports: 0.9, muscle: 1, classic: 1, suv: 1.1, super: 1.4, hyper: 1.9 }[def.cls] ?? 1;
         const price = next != null ? Math.round(next * scale / 100) * 100 : null;
         return `<div class="upg"><div class="upg-h"><b>${u.label}</b><span class="pips">${[1, 2, 3].map((i) => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</span></div>
           <div class="upg-d">${u.desc}</div>
