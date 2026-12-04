@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HeroCharacter } from './hero.js';
+import { Character } from './character.js';
 
 // Walking around the island: character physics, collisions with the world
 // and cars, third-person orbit camera, and getting in/out of your car.
@@ -9,7 +9,7 @@ const _info = {}, _info2 = {};
 export class OnFoot {
   constructor(game) {
     this.game = game;
-    this.char = new HeroCharacter();
+    this.char = new Character();
     this.char.root.visible = false;
     game.scene.add(this.char.root);
     this.active = false;
