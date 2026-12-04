@@ -20,6 +20,8 @@ import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
 import { OnFoot } from './onfoot/onFoot.js';
+import { Grass } from './fx/grass.js';
+import { WIND } from './world/props.js';
 import { Collectibles, TOKEN_REWARD, TOKEN_BONUS } from './world/collectibles.js';
 
 const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 12, aether: 8, spectre: 8 };
@@ -61,6 +63,7 @@ export class Game {
     this.traffic = new TrafficSystem(this.scene, this.world.track);
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
+    this.grass = new Grass(this.scene, this.world);
     this.cam = new CameraRig(this.renderer.camera);
     this.onFoot = new OnFoot(this);
     this.tokens = new Collectibles(this.scene, this.world);
@@ -135,6 +138,7 @@ export class Game {
     const q = s.quality === 'auto' ? (['high', 'medium', 'low'][this.qualityStep] || 'low') : s.quality;
     this.renderer.setQuality(q, this.env);
     this.world.drawDistance = this.renderer.drawDistance;
+    if (this.grass) this.grass.setDensity(this.renderer.grassDensity);
     this.renderer.camera.far = Math.max(3000, this.renderer.drawDistance * 2.6);
     this.renderer.camera.updateProjectionMatrix();
     this.cam.shakeScale = s.shake;
@@ -687,6 +691,8 @@ export class Game {
     if (!paused) {
       env.update(dt, camPos, foot ? _v.set(foot.x, foot.y, foot.z) : _v.set(p.x, p.y, p.z));
       this.world.update(dt, camPos);
+      this.grass.update(dt, camPos);
+      WIND.uWindT.value += dt;
       this._carEffects(dt);
       this.effects.update(dt, this.scene.fog, window.innerHeight * this.renderer.r.getPixelRatio());
     }

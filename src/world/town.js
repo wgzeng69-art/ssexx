@@ -350,7 +350,7 @@ export function buildTown(track, terrain, group, mats, r, obstacles, frontRow) {
   add(wall, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
   add(trim, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.1 }));
   add(roof, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#5d7f99', roughness: 0.06, metalness: 0.75, emissive: '#ffcf8f', emissiveIntensity: 0.04 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#6d8fa8', roughness: 0.1, metalness: 0.35, emissive: '#ffcf8f', emissiveIntensity: 0.04 });
   add(glass, glassMat, false);
   const litMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff3dc', emissiveIntensity: 1.5 });
   add(lit, litMat, false);
@@ -360,7 +360,7 @@ export function buildTown(track, terrain, group, mats, r, obstacles, frontRow) {
   hotelFacades.forEach((f, k) => {
     if (!hotelB[k].count) return;
     const tex = makeFacadeTextures(300 + k, f);
-    const mat = new THREE.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.emissive, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.5, metalness: 0.2 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.emissive, emissive: '#ffffff', emissiveIntensity: 0, roughnessMap: tex.rm, metalnessMap: tex.rm, roughness: 1, metalness: 1, envMapIntensity: 1.3 });
     (mats.facades ||= []).push(mat);
     add(hotelB[k], mat);
   });

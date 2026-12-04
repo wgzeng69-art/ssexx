@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { fbm, ridged, smoothstep, lerp } from '../core/noise.js';
 import { ZONES } from './trackData.js';
-import { makeGroundDetail, makeWaterNormal } from '../render/textures.js';
+import { makeGroundNoise, makeWaterNormal } from '../render/textures.js';
 
 // Heightfield terrain shaped around the road: natural landforms (mountain
 // massif, coastline, bay, rolling inland hills), the city plateau, and road
@@ -156,22 +156,55 @@ export class Terrain {
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+    const noise = makeGroundNoise();
+    const bump = noise.clone(); bump.repeat.set(5, 5); bump.needsUpdate = true;
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: makeGroundDetail(),
+      bumpMap: bump, bumpScale: 1.4,
       roughness: 0.95,
       metalness: 0,
     });
+    this.noiseTex = noise;
     // cut the hillside out of the tunnel mouths (the heightfield is too coarse to do it)
     this.portalU = { uP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -1e5, 0, 0)) }, uD: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 0, 0)) } };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.portalU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
-        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.uniforms.uNoise = { value: this.noiseTex };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+      // ground shading: multi-scale variation (kills tiling), dry & lush grass patches,
+      // dirt, and triplanar stratified rock on steep slopes
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 n3 = texture2D(uNoise, vWP.xz / 9.0).rgb;
+    vec3 n2 = texture2D(uNoise, vWP.xz / 61.0).rgb;
+    vec3 n1 = texture2D(uNoise, vWP.xz / 397.0).rgb;
+    vec3 wn = normalize(vWN);
+    float slope = 1.0 - clamp(wn.y, 0.0, 1.0);
+    vec3 c = diffuseColor.rgb;
+    float green = clamp((c.g - c.r) * 7.0, 0.0, 1.0);
+    c *= 0.8 + 0.4 * n1.b;
+    c = mix(c, c * vec3(1.25, 1.08, 0.62), green * smoothstep(0.52, 0.78, n2.g) * 0.85);
+    c = mix(c, c * vec3(0.78, 0.96, 0.72), green * smoothstep(0.46, 0.22, n2.g) * 0.75);
+    c *= 0.84 + 0.32 * n3.r;
+    float dirt = smoothstep(0.66, 0.8, n2.r * 0.6 + n1.g * 0.5) * green * (1.0 - smoothstep(0.1, 0.3, slope));
+    c = mix(c, vec3(0.085, 0.062, 0.04) * (0.75 + 0.5 * n3.g), dirt * 0.8);
+    float rk = smoothstep(0.3, 0.58, slope);
+    vec3 an = abs(wn) + 0.001;
+    float rx = texture2D(uNoise, vWP.zy * vec2(0.06, 0.3)).r;
+    float rz = texture2D(uNoise, vWP.xy * vec2(0.06, 0.3)).r;
+    float ry = texture2D(uNoise, vWP.xz * 0.11).g;
+    float rdet = (rx * an.x + rz * an.z + ry * an.y) / (an.x + an.y + an.z);
+    vec3 rockC = vec3(0.15, 0.14, 0.125) * (0.55 + 0.9 * rdet) * (0.85 + 0.3 * n1.b);
+    c = mix(c, rockC, rk);
+    diffuseColor.rgb = c;
+  }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
 uniform vec4 uP[4];
-uniform vec4 uD[4];`).replace('void main() {', `void main() {
+uniform vec4 uD[4];
+uniform sampler2D uNoise;
+varying vec3 vWN;`).replace('void main() {', `void main() {
   for (int k = 0; k < 4; k++) {
     vec2 rel = vWP.xz - uP[k].xz;
     float along = dot(rel, uD[k].xy);           // + = into the tunnel

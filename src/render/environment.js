@@ -6,6 +6,7 @@ import { smoothstep, lerp, clamp } from '../core/noise.js';
 // Time of day, sun/moon lighting, sky, clouds, fog, rain and the
 // reflection environment map. `wetness` and `darkness` are read by other
 // systems (road material, lamps, headlights, audio).
+const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3();
 export const WEATHERS = ['clear', 'cloudy', 'rain', 'fog'];
 
 export class Environment {
@@ -32,12 +33,20 @@ export class Environment {
     u.mieCoefficient.value = 0.004;
     u.mieDirectionalG.value = 0.8;
     scene.add(this.sky);
+    // the stock sky shader outputs gamma-curved colour; convert it back to linear light so
+    // tone mapping keeps a deep blue instead of washing the sky out to white
+    const fixSky = (m) => {
+      m.fragmentShader = m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( min( pow( retColor, vec3( 2.0 ) ) * 0.2, vec3( 300.0 ) ), 1.0 );');
+      m.needsUpdate = true;
+    };
+    fixSky(this.sky.material);
 
     // separate scene for env-map capture
     this.envScene = new THREE.Scene();
     this.envSky = new Sky();
     this.envSky.scale.setScalar(1000);
     this.envScene.add(this.envSky);
+    fixSky(this.envSky.material);
     this.envGround = new THREE.Mesh(new THREE.CircleGeometry(900, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3b4032' }));
     this.envGround.position.y = -20;
     this.envScene.add(this.envGround);
@@ -144,8 +153,9 @@ export class Environment {
 
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(this.sunDir);
-    u.turbidity.value = lerp(4, 14, this.cloud);
-    u.rayleigh.value = lerp(1.2, 3, golden) * lerp(1, 0.4, this.cloud * 0.7);
+    u.turbidity.value = lerp(2.4, 13, this.cloud);
+    u.rayleigh.value = lerp(2.1, 3, golden) * lerp(1, 0.4, this.cloud * 0.7);
+    u.mieCoefficient.value = lerp(0.0028, 0.006, this.cloud);
     const eu = this.envSky.material.uniforms;
     for (const key of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) eu[key].value = u[key].value;
     eu.sunPosition.value.copy(this.sunDir);
@@ -161,8 +171,14 @@ export class Environment {
       this.sun.intensity = 0.9 * (1 - this.cloud * 0.5);
     }
     const lightDir = day < 0.05 ? this.sunDir.clone().multiplyScalar(-1).setY(Math.abs(this.sunDir.y) + 0.4).normalize() : this.sunDir;
-    this.sun.position.copy(focusPos).addScaledVector(lightDir, 300);
-    this.sun.target.position.copy(focusPos);
+    // snap the shadow camera to whole shadow-map texels so shadows don't shimmer while driving
+    const sc = this.sun.shadow.camera;
+    const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
+    const L = lightDir, R = _r.set(L.z, 0, -L.x).normalize(), U = _u.crossVectors(R, L).normalize();
+    const fr = Math.round(focusPos.dot(R) / texel) * texel, fu = Math.round(focusPos.dot(U) / texel) * texel, fl = focusPos.dot(L);
+    _f.copy(R).multiplyScalar(fr).addScaledVector(U, fu).addScaledVector(L, fl);
+    this.sun.position.copy(_f).addScaledVector(lightDir, 300);
+    this.sun.target.position.copy(_f);
     this.sun.castShadow = this.sun.intensity > 0.2;
 
     this.hemi.intensity = lerp(0.45, 1.0, day) * lerp(1, 0.8, this.cloud);
@@ -170,18 +186,18 @@ export class Environment {
     this.hemi.groundColor.set(day > 0.3 ? '#4a4236' : '#20222a');
 
     // fog
-    const fogCol = new THREE.Color('#c6d6e4');
+    const fogCol = new THREE.Color('#adc4dc');
     fogCol.lerp(new THREE.Color('#e8b48a'), golden * 0.6);
     fogCol.lerp(new THREE.Color('#8e979f'), this.cloud * 0.6);
     fogCol.multiplyScalar(lerp(0.09, 1, day));
     this.scene.fog.color.copy(fogCol);
-    this.scene.fog.density = 0.00045 + this.fogAmt * 0.0075 + this.rain * 0.0008;
+    this.scene.fog.density = 0.00032 + this.fogAmt * 0.0075 + this.rain * 0.0008;
     this.fogColor = fogCol;
 
     // clouds/stars/moon
     this.clouds.position.copy(camPos).setY(camPos.y - 200);
     this.clouds.rotation.y += dt * 0.004;
-    this.cloudMat.opacity = lerp(0.35, 0.95, this.cloud);
+    this.cloudMat.opacity = lerp(0.18, 0.95, this.cloud);
     this.cloudMat.color.copy(new THREE.Color('#ffffff').lerp(new THREE.Color('#5d636b'), this.rain * 0.7)).multiplyScalar(lerp(0.08, 1, day)).lerp(new THREE.Color('#ffb37a'), golden * 0.35);
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.sky.visible = true;
@@ -242,7 +258,7 @@ export class Environment {
       this._envRT = rt;
       this.scene.environment = rt.texture;
       // scale environment strength at night (keeps paint reflections plausible)
-      this.scene.environmentIntensity = lerp(0.3, 1, day) * lerp(1, 0.7, this.cloud);
+      this.scene.environmentIntensity = lerp(0.3, 1.35, day) * lerp(1, 0.7, this.cloud);
     }
   }
 }

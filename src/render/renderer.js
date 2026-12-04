@@ -14,11 +14,13 @@ const FinalShader = {
     uVignette: { value: 0.35 },
     uFlash: { value: 0 },
     uDamage: { value: 0 },
-    uSat: { value: 1.08 },
+    uSat: { value: 1.1 },
+    uContrast: { value: 1.07 },
+    uGrade: { value: 1.0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uBlur; uniform float uVignette; uniform float uFlash; uniform float uDamage; uniform float uSat;
+    uniform sampler2D tDiffuse; uniform float uBlur; uniform float uVignette; uniform float uFlash; uniform float uDamage; uniform float uSat; uniform float uContrast; uniform float uGrade;
     varying vec2 vUv;
     void main(){
       vec2 c = vec2(0.5, 0.52);
@@ -39,6 +41,12 @@ const FinalShader = {
       }
       float l = dot(col.rgb, vec3(0.2126, 0.7152, 0.0722));
       col.rgb = mix(vec3(l), col.rgb, uSat);
+      // cinematic grade (scene-linear, before tone mapping): gentle contrast around mid-grey,
+      // cool shadows / warm highlights
+      col.rgb = 0.18 * pow(max(col.rgb, vec3(0.0)) / 0.18, vec3(uContrast));
+      float sh = 1.0 - smoothstep(0.0, 0.25, l), hi = smoothstep(0.35, 1.6, l);
+      col.rgb *= mix(vec3(1.0), vec3(0.94, 0.98, 1.06), sh * uGrade);
+      col.rgb *= mix(vec3(1.0), vec3(1.05, 1.01, 0.95), hi * uGrade);
       float vig = smoothstep(0.85, 0.2, r * (1.0 + uVignette));
       col.rgb *= mix(1.0, vig, 0.85);
       col.rgb += uFlash;
@@ -48,10 +56,10 @@ const FinalShader = {
 };
 
 export const QUALITY = {
-  low: { dpr: 0.75, shadow: 1024, bloom: false, blur: false, draw: 1400, shadows: true },
-  medium: { dpr: 1, shadow: 2048, bloom: true, blur: true, draw: 2200, shadows: true },
-  high: { dpr: 1.25, shadow: 2048, bloom: true, blur: true, draw: 3200, shadows: true },
-  ultra: { dpr: 2, shadow: 4096, bloom: true, blur: true, draw: 4200, shadows: true },
+  low: { dpr: 0.75, shadow: 1024, bloom: false, blur: false, draw: 1400, shadows: true, msaa: 0, grass: 0 },
+  medium: { dpr: 1, shadow: 2048, bloom: true, blur: true, draw: 2200, shadows: true, msaa: 2, grass: 0.55 },
+  high: { dpr: 1.25, shadow: 2048, bloom: true, blur: true, draw: 3200, shadows: true, msaa: 4, grass: 1 },
+  ultra: { dpr: 2, shadow: 4096, bloom: true, blur: true, draw: 4200, shadows: true, msaa: 4, grass: 1.4 },
 };
 
 export class Renderer {
@@ -65,7 +73,8 @@ export class Renderer {
     this.r = r;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000);
-    this.composer = new EffectComposer(r);
+    // HDR render target with MSAA: without it the post-processing chain loses the canvas anti-aliasing
+    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 }));
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.5, 0.88);
     this.final = new ShaderPass(FinalShader);
@@ -85,6 +94,10 @@ export class Renderer {
     this.bloom.enabled = Q.bloom;
     this.blurEnabled = Q.blur;
     this.drawDistance = Q.draw;
+    this.grassDensity = Q.grass;
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      if (rt.samples !== Q.msaa) { rt.samples = Q.msaa; rt.dispose(); }
+    }
     if (env) {
       env.sun.shadow.mapSize.set(Q.shadow, Q.shadow);
       if (env.sun.shadow.map) { env.sun.shadow.map.dispose(); env.sun.shadow.map = null; }

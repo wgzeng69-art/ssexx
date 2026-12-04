@@ -5,6 +5,8 @@ import { fbm, smoothstep } from '../core/noise.js';
 import { buildTown } from './town.js';
 import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture } from '../render/textures.js';
 
+export const WIND = { uWindT: { value: 0 } };
+const _tc = new THREE.Color();
 const FACADES = [
   { wall: '#c9c3b8', wallNoise: ['#bdb7ac', '#d4cec3'], glassA: '#33424f', glassB: '#5b7385', cols: 6, rows: 10, mx: 0.12, my: 0.18, tile: [18, 35] },
   { wall: '#3b4a57', wallNoise: ['#33414d', '#45545f'], glassA: '#1d2c38', glassB: '#6d8ea6', cols: 8, rows: 16, mx: 0.05, my: 0.08, tile: [20, 56], bands: '#2a3640' },
@@ -27,7 +29,7 @@ export function buildProps(track, terrain, mats) {
   buildSigns(track, group);
   const turbines = buildLandmarks(track, terrain, group, mats, obstacles);
   buildVegetation(track, terrain, group, chunks, r, lots, obstacles);
-  return { group, chunks, lamps, turbines, obstacles };
+  return { group, chunks, lamps, turbines, obstacles, lots };
 }
 
 function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow = []) {
@@ -79,7 +81,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
     const tex = makeFacadeTextures(100 + k, f);
     const mat = new THREE.MeshStandardMaterial({
       map: tex.map, emissiveMap: tex.emissive, emissive: '#ffffff', emissiveIntensity: 0,
-      roughness: 0.55, metalness: 0.25,
+      roughnessMap: tex.rm, metalnessMap: tex.rm, roughness: 1, metalness: 1, envMapIntensity: 1.3,
     });
     mats.facades.push(mat);
     const mesh = new THREE.Mesh(builders[k].build(false), mat);
@@ -356,6 +358,19 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
   const folPine = new THREE.MeshStandardMaterial({ color: '#2f4f2a', roughness: 0.9, flatShading: true });
   const folBroad = new THREE.MeshStandardMaterial({ color: '#4d6e2c', roughness: 0.9, flatShading: true });
   const folPalm = new THREE.MeshStandardMaterial({ color: '#4f7a2a', roughness: 0.8, side: THREE.DoubleSide });
+  // leaves sway in the wind (shared clock, advanced by the game loop)
+  for (const [m, amt] of [[folPine, 0.035], [folBroad, 0.05], [folPalm, 0.09]]) {
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uWindT = WIND.uWindT;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindT;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+  #ifdef USE_INSTANCING
+  float sw = sin(uWindT * 1.3 + instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.05) + 0.4 * sin(uWindT * 2.7 + instanceMatrix[3].z * 0.11);
+  float hk = max(position.y - 1.0, 0.0);
+  transformed.x += sw * ${amt} * hk; transformed.z += sw * ${amt * 0.6} * hk;
+  #endif`);
+    };
+  }
   const bark = new THREE.MeshStandardMaterial({ color: '#4a3826', roughness: 1 });
   const palmBark = new THREE.MeshStandardMaterial({ color: '#7d6a4f', roughness: 1 });
   const rockGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -425,6 +440,9 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
       p.set(x, y - sink, z);
       m4.compose(p, q, s);
       im.setMatrixAt(n, m4);
+      // per-tree colour variation
+      const v = 0.82 + ((x * 12.9898 + z * 78.233) % 1 + 1) % 1 * 0.36;
+      im.setColorAt(n, _tc.setRGB(v * (0.95 + (rot % 0.1)), v, v * (0.9 + (rot % 0.2))));
     });
     im.castShadow = shadow;
     im.receiveShadow = true;

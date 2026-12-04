@@ -120,6 +120,40 @@ export function makeNoiseTexture(seed, base, colors, n = 30000, size = 512) {
   return toTex(c);
 }
 
+// Tileable multi-octave value noise packed in RGB: R fine grain, G medium
+// blotches, B large soft clouds. Linear (not sRGB) data for shaders.
+export function makeGroundNoise(size = 256) {
+  const [c, ctx] = canvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const r = rng(77);
+  const lattice = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = r(); return a; };
+  const octave = (n) => {
+    const L = lattice(n);
+    return (x, y) => {
+      const fx = x * n / size, fy = y * n / size;
+      const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const g = (i, j) => L[((j % n + n) % n) * n + ((i % n + n) % n)];
+      const a = g(ix, iy) + (g(ix + 1, iy) - g(ix, iy)) * sx;
+      const b = g(ix, iy + 1) + (g(ix + 1, iy + 1) - g(ix, iy + 1)) * sx;
+      return a + (b - a) * sy;
+    };
+  };
+  const chan = [[64, 128, 32], [8, 16, 32], [4, 8]].map((ns) => ns.map(octave));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const k = (y * size + x) * 4;
+    for (let ch = 0; ch < 3; ch++) {
+      const os = chan[ch];
+      let v = 0, w = 0, amp = 1;
+      for (const o of os) { v += o(x, y) * amp; w += amp; amp *= 0.5; }
+      img.data[k + ch] = Math.max(0, Math.min(255, (v / w) * 255));
+    }
+    img.data[k + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return toTex(c, { srgb: false });
+}
+
 export function makeGroundDetail() {
   // grayscale-ish detail that multiplies vertex colours
   return makeNoiseTexture(11, '#d0d0d0', ['#b8b8b8', '#e8e8e8', '#a8a8a8', '#f4f4f4', '#c4c4c4'], 50000, 512);
@@ -159,6 +193,10 @@ export function makeFacadeTextures(seed, style) {
   const W = 256, H = 512;
   const [c, ctx] = canvas(W, H);
   const [e, ectx] = canvas(W, H);
+  const [m, mctx] = canvas(W, H);
+  // roughness (G) / metalness (B): rough walls, glossy reflective glass
+  mctx.fillStyle = 'rgb(0,220,10)';
+  mctx.fillRect(0, 0, W, H);
   const r = rng(seed);
   const wall = style.wall;
   ctx.fillStyle = wall;
@@ -177,6 +215,8 @@ export function makeFacadeTextures(seed, style) {
       g.addColorStop(1, style.glassB);
       ctx.fillStyle = g;
       ctx.fillRect(px, py, w, h);
+      mctx.fillStyle = `rgb(0,${20 + (r() * 30) | 0},${170 + (r() * 60) | 0})`;
+      mctx.fillRect(px, py, w, h);
       if (r() < 0.38) {
         const warm = r() < 0.7;
         const a = 0.55 + r() * 0.45;
@@ -189,7 +229,7 @@ export function makeFacadeTextures(seed, style) {
     ctx.fillStyle = style.bands;
     for (let y = 0; y < rows; y++) ctx.fillRect(0, y * rh, W, rh * style.my * 0.8);
   }
-  return { map: toTex(c), emissive: toTex(e) };
+  return { map: toTex(c), emissive: toTex(e), rm: toTex(m, { srgb: false }) };
 }
 
 export function makeWaterNormal() {

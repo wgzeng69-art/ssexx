@@ -28,6 +28,7 @@ export class World {
     this.turbines = props.turbines;
     // spatial grid of walking obstacles (buildings, lamp posts, landmarks)
     this.obstacles = props.obstacles;
+    this.lots = props.lots;
     this.obGrid = new Map();
     const CELL = 50;
     this._cell = CELL;
