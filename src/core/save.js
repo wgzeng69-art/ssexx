@@ -24,6 +24,7 @@ const DEFAULT_SETTINGS = {
   music: 0.45,
   touchScale: 1,
   touchLeft: false,
+  touchLayout: '4', // fingers: '2' | '4' | '6'
   tc: 'auto',
   abs: 'auto',
   stability: 'auto',

@@ -283,25 +283,18 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 /* ---------- touch ---------- */
 #touch { position: absolute; inset: 0; pointer-events: none; }
 #touch * { pointer-events: auto; touch-action: none; }
-.t-steer { position: absolute; left: 3vw; bottom: 4vh; width: min(42vw, 340px); height: 120px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 60px; display: grid; place-items: center; font-family: var(--display); color: rgba(255,255,255,.35); font-size: 12px; letter-spacing: 3px; }
+.t-steer { position: relative; width: min(30vw, 330px); height: 120px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 60px; display: grid; place-items: center; font-family: var(--display); color: rgba(255,255,255,.35); font-size: 12px; letter-spacing: 3px; }
 .t-knob { position: absolute; width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.4), rgba(255,255,255,.12)); border: 2px solid rgba(255,255,255,.35); }
-.t-right { position: absolute; right: 3vw; bottom: 4vh; display: flex; gap: 12px; align-items: flex-end; }
 .t-btn { font-family: var(--display); font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); }
 .t-btn.on { background: rgba(255,61,46,.5); border-color: var(--accent); }
 .t-gas { width: 92px; height: 150px; border-radius: 18px; }
 .t-brake { width: 92px; height: 110px; border-radius: 18px; }
 .t-hb { width: 70px; height: 70px; border-radius: 50%; font-size: 13px; }
-.t-top { position: absolute; bottom: 1.5vh; left: 50%; translate: -50% 0; width: max-content; max-width: 52vw; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.t-top { position: absolute; bottom: 1.5vh; left: 50%; translate: -50% 0; width: max-content; max-width: 38vw; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .t-small { font-family: var(--display); font-size: 11px; color: #fff; background: rgba(8,10,14,.6); border: 1px solid rgba(255,255,255,.2); padding: 9px 11px; border-radius: 6px; }
 .t-small.on, .t-hold.on, .t-tap.on { background: rgba(255,61,46,.55); border-color: var(--accent); }
-.t-mid { position: absolute; right: 3vw; bottom: calc(4vh + 162px * var(--ts, 1)); display: flex; gap: 8px; transform: scale(var(--ts, 1)); transform-origin: right bottom; }
 .t-hold, .t-tap { font-family: var(--display); font-weight: 700; font-size: 11px; color: #fff; width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(255,255,255,.28); background: rgba(8,10,14,.55); padding: 0; }
 .t-hold[data-h="nitro"] { border-color: #5fb4ff; color: #bfe0ff; }
-.t-steer { transform: scale(var(--ts, 1)); transform-origin: left bottom; }
-.t-right { transform: scale(var(--ts, 1)); transform-origin: right bottom; }
-#touch.flip .t-steer { left: auto; right: 3vw; transform-origin: right bottom; }
-#touch.flip .t-right { right: auto; left: 3vw; transform-origin: left bottom; flex-direction: row-reverse; }
-#touch.flip .t-mid { right: auto; left: 3vw; transform-origin: left bottom; }
 
 /* ---------- nitro bar ---------- */
 .nitro { position: relative; margin: 18px 6px 4px auto; width: 150px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); }
@@ -392,7 +385,7 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .t-foot, .t-exit { display: none; }
 #touch.roam .t-exit { display: inline-block; background: rgba(41,211,255,.25); border-color: #29d3ff; }
 #touch.foot .t-foot { display: block; }
-#touch.foot .t-steer, #touch.foot .t-right, #touch.foot .t-mid, #touch.foot .t-carbtn { display: none; }
+#touch.foot .tz, #touch.foot .t-carbtn { display: none; }
 .t-look { position: absolute; inset: 0; background: transparent; }
 .t-joy { position: absolute; left: 4vw; bottom: 5vh; width: 170px; height: 170px; border-radius: 50%; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; transform: scale(var(--ts, 1)); transform-origin: left bottom; }
 .t-jknob { width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.45), rgba(255,255,255,.12)); border: 2px solid rgba(255,255,255,.35); pointer-events: none !important; }
@@ -406,3 +399,30 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .onfoot .hud-br { display: none !important; }
 .foot-prompt { margin-top: 6px; font-family: var(--display); font-size: 13px; color: #29d3ff; letter-spacing: 1px; }
 .mode-sub.tok { color: #ffd23f; }
+
+/* ---- touch control zones (2 / 4 / 6 finger layouts) ---- */
+.t-parts { display: none; }
+.tz { position: absolute; display: flex; align-items: flex-end; gap: 16px; transform: scale(var(--ts, 1)); }
+.tz:empty { display: none; }
+.tz-bl { left: 3vw; bottom: 4vh; transform-origin: left bottom; }
+.tz-br { right: 3vw; bottom: 4vh; transform-origin: right bottom; }
+.tz-ml { left: 3vw; bottom: calc(4vh + 150px * var(--ts, 1)); transform-origin: left bottom; }
+.tz-mr { right: 3vw; bottom: calc(4vh + 186px * var(--ts, 1)); transform-origin: right bottom; }
+.tz-tl, .tz-tr { top: 36vh; flex-direction: column; align-items: center; gap: 14px; }
+.tz-tl { left: 2.5vw; transform-origin: left top; }
+.tz-tr { right: 2.5vw; transform-origin: right top; }
+#touch.flip .tz-bl, #touch.flip .tz-br, #touch.flip .tz-ml, #touch.flip .tz-mr { flex-direction: row-reverse; }
+/* 2 fingers: thumbs only, everything in reach of the bottom corners */
+[data-fingers="2"] .tz-mr { gap: 10px; }
+[data-fingers="2"] .tz-mr .t-hold, [data-fingers="2"] .tz-mr .t-tap { width: 58px; height: 58px; }
+/* 4 fingers: thumbs on steer + pedals, index fingers on the side columns */
+[data-fingers="4"] .tz-tl .t-hold, [data-fingers="4"] .tz-tl .t-tap, [data-fingers="4"] .tz-tr .t-hold, [data-fingers="4"] .tz-tr .t-tap,
+[data-fingers="4"] .tz-tl .t-hb { width: 68px; height: 68px; font-size: 12px; }
+[data-fingers="4"] .t-gas { width: 104px; height: 160px; }
+[data-fingers="4"] .t-brake { width: 104px; height: 124px; }
+/* 6 fingers: one big button per finger */
+[data-fingers="6"] .t-gas { width: 120px; height: 180px; }
+[data-fingers="6"] .tz-ml .t-brake { width: 110px; height: 84px; }
+[data-fingers="6"] .tz-ml .t-hb, [data-fingers="6"] .tz-mr .t-hold { width: 80px; height: 80px; }
+[data-fingers="6"] .tz-tl .t-hold, [data-fingers="6"] .tz-tl .t-tap, [data-fingers="6"] .tz-tr .t-tap { width: 72px; height: 72px; font-size: 12px; }
+[data-fingers="6"] .t-steer { width: min(28vw, 300px); }

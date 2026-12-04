@@ -446,7 +446,8 @@ export class UI {
           ${seg('Controller rumble', 'rumble', [true, false], onoff)}
           <h3>Touch</h3>
           ${seg('Touch Controls', 'touch', ['auto', 'on', 'off'], cap)}
-          ${seg('Layout', 'touchLeft', [false, true], (v) => (v ? 'Left-handed' : 'Standard'))}
+          ${seg('Fingers', 'touchLayout', ['2', '4', '6'], (v) => `${v} fingers`)}
+          ${seg('Hand', 'touchLeft', [false, true], (v) => (v ? 'Left-handed' : 'Standard'))}
           ${slider('Button size', 'touchScale', 0.7, 1.4, 0.05)}
           ${seg('Tilt steering', 'tilt', [false, true], onoff)}
           ${seg('Invert tilt', 'tiltInvert', [false, true], onoff)}

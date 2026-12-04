@@ -1,5 +1,13 @@
 // On-screen controls for touch devices. Left thumb: steering pad (drag
 // horizontally, analogue). Right thumb: throttle & brake pedals, handbrake.
+// Control placement per finger count. Zones: bottom-left/right (thumbs),
+// mid-left/right (above the thumbs) and upper-left/right (index fingers).
+export const TOUCH_LAYOUTS = {
+  2: { bl: ['steer'], br: ['hb', 'brake', 'gas'], mr: ['look', 'horn', 'nitro', 'shDn', 'shUp'] },
+  4: { bl: ['steer'], br: ['brake', 'gas'], tl: ['shDn', 'hb', 'look'], tr: ['shUp', 'nitro', 'horn'] },
+  6: { bl: ['steer'], br: ['gas'], ml: ['brake', 'hb'], mr: ['nitro', 'horn'], tl: ['shDn', 'look'], tr: ['shUp'] },
+};
+
 export class TouchControls {
   constructor(root, input, game) {
     this.input = input;
@@ -7,18 +15,19 @@ export class TouchControls {
     const el = document.createElement('div');
     el.id = 'touch';
     el.innerHTML = `
-      <div class="t-steer"><div class="t-knob"></div><span>◀ STEER ▶</span></div>
-      <div class="t-right">
-        <button class="t-btn t-hb" data-k="hb">HB</button>
-        <button class="t-btn t-brake" data-k="brake">BRAKE</button>
-        <button class="t-btn t-gas" data-k="gas">GAS</button>
-      </div>
-      <div class="t-mid">
-        <button class="t-hold" data-h="nitro">NOS</button>
-        <button class="t-hold" data-h="horn">HORN</button>
-        <button class="t-hold" data-h="lookBack">LOOK</button>
-        <button class="t-tap" data-a="shiftUp">SH ▲</button>
-        <button class="t-tap" data-a="shiftDown">SH ▼</button>
+      <div class="tz tz-bl"></div><div class="tz tz-br"></div>
+      <div class="tz tz-ml"></div><div class="tz tz-mr"></div>
+      <div class="tz tz-tl"></div><div class="tz tz-tr"></div>
+      <div class="t-parts">
+        <div class="t-steer" data-c="steer"><div class="t-knob"></div><span>◀ STEER ▶</span></div>
+        <button class="t-btn t-hb" data-k="hb" data-c="hb">HB</button>
+        <button class="t-btn t-brake" data-k="brake" data-c="brake">BRAKE</button>
+        <button class="t-btn t-gas" data-k="gas" data-c="gas">GAS</button>
+        <button class="t-hold" data-h="nitro" data-c="nitro">NOS</button>
+        <button class="t-hold" data-h="horn" data-c="horn">HORN</button>
+        <button class="t-hold" data-h="lookBack" data-c="look">LOOK</button>
+        <button class="t-tap" data-a="shiftDown" data-c="shDn">SH ▼</button>
+        <button class="t-tap" data-a="shiftUp" data-c="shUp">SH ▲</button>
       </div>
       <div class="t-foot">
         <div class="t-look"></div>
@@ -158,10 +167,22 @@ export class TouchControls {
     this.input.touch.steer = Math.sign(v) * Math.pow(Math.abs(v), 1.3);
     knob.style.transform = `translateX(${v * w * 0.35}px)`;
   }
-  // size / handedness from settings
+  // size / handedness / finger layout from settings
   applyLayout(st) {
     this.el.style.setProperty('--ts', String(st.touchScale ?? 1));
-    this.el.classList.toggle('flip', !!st.touchLeft);
+    const flip = !!st.touchLeft;
+    this.el.classList.toggle('flip', flip);
+    const n = String(st.touchLayout || '4');
+    this.el.dataset.fingers = n;
+    // which zone each control sits in, for right-handed play (left-handed mirrors it)
+    const L = TOUCH_LAYOUTS[n] || TOUCH_LAYOUTS['4'];
+    const sw = (z) => (flip ? z.replace(/l$/, 'R').replace(/r$/, 'l').replace('R', 'r') : z);
+    const parts = this.el.querySelector('.t-parts');
+    this.el.querySelectorAll('.tz > *').forEach((c) => parts.appendChild(c));
+    for (const [zone, ids] of Object.entries(L)) {
+      const zEl = this.el.querySelector('.tz-' + sw(zone));
+      for (const id of ids) zEl.appendChild(this.el.querySelector(`[data-c="${id}"]`));
+    }
   }
   show(v) { this.el.style.display = v ? 'block' : 'none'; }
   static isTouchDevice() { return 'ontouchstart' in window || navigator.maxTouchPoints > 0; }
