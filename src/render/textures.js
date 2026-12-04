@@ -210,13 +210,42 @@ export function makeFacadeTextures(seed, style) {
     for (let x = 0; x < cols; x++) {
       const px = x * cw + cw * style.mx, py = y * rh + rh * style.my;
       const w = cw * (1 - 2 * style.mx), h = rh * (1 - 2 * style.my);
-      const g = ctx.createLinearGradient(px, py, px + w, py + h);
+      // reveal shadow + sill: windows sit in the wall instead of being painted on
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(px - 1, py - 1, w + 2, h + 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(px - 2, py + h + 1, w + 4, Math.max(1.5, rh * 0.03));
+      const g = ctx.createLinearGradient(px, py, px + w * 0.4, py + h);
       g.addColorStop(0, style.glassA);
       g.addColorStop(1, style.glassB);
       ctx.fillStyle = g;
       ctx.fillRect(px, py, w, h);
-      mctx.fillStyle = `rgb(0,${20 + (r() * 30) | 0},${170 + (r() * 60) | 0})`;
+      // what's behind the glass: blinds pulled to different heights, curtains, darker rooms
+      const room = r();
+      if (room < 0.35) {
+        const bh = h * (0.15 + r() * 0.75);
+        ctx.fillStyle = `rgba(${200 + r() * 40 | 0},${195 + r() * 40 | 0},${180 + r() * 40 | 0},0.38)`;
+        ctx.fillRect(px, py, w, bh);
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        for (let yy = py + 2; yy < py + bh; yy += 2.5) ctx.fillRect(px, yy, w, 0.8);
+      } else if (room < 0.5) {
+        ctx.fillStyle = `rgba(${150 + r() * 80 | 0},${130 + r() * 60 | 0},${110 + r() * 50 | 0},0.3)`;
+        ctx.fillRect(px, py, w * (0.2 + r() * 0.25), h);
+        ctx.fillRect(px + w * (0.75 - r() * 0.2), py, w * 0.3, h);
+      } else {
+        ctx.fillStyle = `rgba(0,0,0,${r() * 0.3})`;
+        ctx.fillRect(px, py, w, h);
+      }
+      // frame + mullion
+      ctx.strokeStyle = 'rgba(30,32,35,0.65)';
+      ctx.lineWidth = Math.max(1, cw * 0.035);
+      ctx.strokeRect(px + 0.5, py + 0.5, w - 1, h - 1);
+      if (w > 14) { ctx.beginPath(); ctx.moveTo(px + w * 0.5, py); ctx.lineTo(px + w * 0.5, py + h); ctx.stroke(); }
+      const gm = (20 + r() * 50) | 0;
+      mctx.fillStyle = `rgb(0,${gm},${150 + (r() * 90) | 0})`;
       mctx.fillRect(px, py, w, h);
+      mctx.fillStyle = 'rgb(0,150,200)';
+      mctx.fillRect(px, py, w, Math.max(1, cw * 0.035)); mctx.fillRect(px, py + h - 1, w, 1);
       if (r() < 0.38) {
         const warm = r() < 0.7;
         const a = 0.55 + r() * 0.45;
@@ -224,6 +253,14 @@ export function makeFacadeTextures(seed, style) {
         ectx.fillRect(px, py, w, h);
       }
     }
+  }
+  // weathering: rain streaks below sills, grime toward the ground
+  for (let i = 0; i < cols * 3; i++) {
+    const x = r() * W, y0 = r() * H, len = 20 + r() * 90;
+    const g2 = ctx.createLinearGradient(0, y0, 0, y0 + len);
+    g2.addColorStop(0, 'rgba(20,18,15,0.14)'); g2.addColorStop(1, 'rgba(20,18,15,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(x, y0, 2 + r() * 4, len);
   }
   if (style.bands) {
     ctx.fillStyle = style.bands;
@@ -354,3 +391,146 @@ export function makeLightPoolTexture() {
 }
 
 export { rng };
+
+// Foliage atlas (1024²), RGBA with leaf colour bled into transparent texels so
+// mipmaps don't grow dark halos. Regions in uv (v = canvas row / H, i.e. v=0 at
+// the canvas top, because the pixels are copied as-is into a DataTexture):
+//   broadleaf cluster  u 0..0.5,  v 0..0.5
+//   second cluster     u 0.5..1,  v 0..0.5
+//   pine branch        u 0..0.5,  v 0.5..1   (stem at v=0.5+, tip at v=1)
+//   palm frond         u 0.5..1,  v 0.5..1   (rib along u=0.75, base at v=0.5)
+export function makeFoliageAtlas() {
+  const S = 1024, H = S / 2;
+  const [c, ctx] = canvas(S, S);
+  const r = rng(31);
+  const leafCol = (l, sat = 1) => {
+    const h = 78 + r() * 34, s = (30 + r() * 25) * sat, li = l * (0.75 + r() * 0.5);
+    return `hsl(${h},${s}%,${li}%)`;
+  };
+  const leaf = (x, y, len, wid, a, col) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.5, -wid, len, 0);
+    ctx.quadraticCurveTo(len * 0.5, wid, 0, 0);
+    ctx.fill(); ctx.restore();
+  };
+  // broadleaf clusters: twigs, then leaves from dark (inside) to light (outer)
+  for (const [ox, seedShift] of [[0, 0], [H, 1]]) {
+    const cx = ox + H / 2, cy = H / 2;
+    ctx.strokeStyle = '#3b2e20'; ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const a = r() * Math.PI * 2;
+      ctx.lineWidth = 3 + r() * 3;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(cx + Math.cos(a + 0.4) * 90, cy + Math.sin(a + 0.4) * 90, cx + Math.cos(a) * 190, cy + Math.sin(a) * 190);
+      ctx.stroke();
+    }
+    const n = 820 + seedShift * 100;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const a = r() * Math.PI * 2, rr = Math.pow(r(), 0.7) * (200 + fbmCanvas(a * 3 + seedShift) * 40);
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.92;
+      leaf(x, y, 18 + r() * 14, 6 + r() * 4, r() * Math.PI * 2, leafCol(18 + t * 26 + (1 - rr / 240) * 6, 1.05));
+    }
+  }
+  // pine branch: stem along v, needles angled toward the tip
+  {
+    const x0 = H / 2, y0 = H + 10, y1 = S - 12;
+    for (let k = 0; k < 3; k++) {
+      // side twigs
+      for (let j = 0; j < 14; j++) {
+        const y = y0 + (j + r()) / 14 * (y1 - y0) * 0.92;
+        const len = (1 - (y - y0) / (y1 - y0)) * 160 + 40;
+        for (const sd of [-1, 1]) {
+          const ex = x0 + sd * len * (0.8 + r() * 0.3), ey = y + len * 0.55;
+          for (let q = 0; q < 26; q++) {
+            const f = q / 26, px = x0 + (ex - x0) * f, py = y + (ey - y) * f;
+            ctx.strokeStyle = `hsl(${105 + r() * 25},${28 + r() * 15}%,${12 + r() * 14 + k * 3}%)`;
+            ctx.lineWidth = 1.6 + r();
+            for (const s2 of [-1, 1]) {
+              const na = Math.atan2(ey - y, ex - x0) + s2 * (0.6 + r() * 0.4);
+              ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(na) * (14 + r() * 8), py + Math.sin(na) * (14 + r() * 8)); ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+    ctx.strokeStyle = '#4a3a28'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.stroke();
+  }
+  // palm frond: rib with long drooping leaflets
+  {
+    const x0 = H + H / 2, y0 = H + 6, y1 = S - 6;
+    for (let j = 0; j < 78; j++) {
+      const f = j / 78, y = y0 + f * (y1 - y0);
+      const len = Math.sin(Math.min(1, f * 1.15) * Math.PI) * 170 + 25;
+      for (const sd of [-1, 1]) {
+        ctx.strokeStyle = `hsl(${72 + r() * 22},${30 + r() * 16}%,${20 + r() * 12}%)`;
+        ctx.lineWidth = 3.2 + r() * 1.6 - f * 1.2;
+        ctx.beginPath(); ctx.moveTo(x0, y);
+        ctx.quadraticCurveTo(x0 + sd * len * 0.6, y + 10, x0 + sd * len, y + len * 0.45 + r() * 10);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = '#8a7a4a'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.stroke();
+  }
+  // bleed colour into transparent texels (several dilation passes, then a flat fill)
+  const img = ctx.getImageData(0, 0, S, S), d = img.data;
+  const out = new Uint8Array(d.length);
+  out.set(d);
+  const filled = new Uint8Array(S * S);
+  for (let i = 0; i < S * S; i++) filled[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+  for (let pass = 0; pass < 6; pass++) {
+    const nf = filled.slice();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      if (filled[i]) continue;
+      let R = 0, G = 0, B = 0, n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= S || yy >= S) continue;
+        const j = yy * S + xx;
+        if (filled[j]) { R += out[j * 4]; G += out[j * 4 + 1]; B += out[j * 4 + 2]; n++; }
+      }
+      if (n) { out[i * 4] = R / n; out[i * 4 + 1] = G / n; out[i * 4 + 2] = B / n; out[i * 4 + 3] = 0; nf[i] = 1; }
+    }
+    filled.set(nf);
+  }
+  for (let i = 0; i < S * S; i++) if (!filled[i]) { out[i * 4] = 52; out[i * 4 + 1] = 66; out[i * 4 + 2] = 34; out[i * 4 + 3] = 0; }
+  const t = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+
+function fbmCanvas(x) { return Math.sin(x) * 0.5 + Math.sin(x * 2.3 + 1.7) * 0.3 + Math.sin(x * 5.1 + 0.3) * 0.2; }
+
+// Bark: vertical fissures (broadleaf / pine) or stacked leaf-scar rings (palm).
+export function makeBarkTexture(palm = false) {
+  const [c, ctx] = canvas(128, 256);
+  const r = rng(palm ? 91 : 92);
+  ctx.fillStyle = palm ? '#8a7a62' : '#5a4a3a';
+  ctx.fillRect(0, 0, 128, 256);
+  if (palm) {
+    for (let y = 0; y < 256; y += 10 + r() * 4) {
+      ctx.fillStyle = `rgba(40,30,20,${0.35 + r() * 0.25})`;
+      ctx.fillRect(0, y, 128, 2 + r() * 2);
+      ctx.fillStyle = 'rgba(200,185,150,0.18)';
+      ctx.fillRect(0, y + 3, 128, 3);
+    }
+  } else {
+    for (let i = 0; i < 70; i++) {
+      ctx.strokeStyle = r() < 0.6 ? `rgba(25,18,12,${0.4 + r() * 0.4})` : `rgba(150,130,110,${0.2 + r() * 0.2})`;
+      ctx.lineWidth = 1 + r() * 3;
+      let x = r() * 128, y = r() * 256;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 8; y += 10 + r() * 20; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  }
+  speckle(ctx, 128, 256, 3000, ['rgba(0,0,0,0.15)', 'rgba(255,255,255,0.08)'], 1, 2, r);
+  return toTex(c, { aniso: 4 });
+}

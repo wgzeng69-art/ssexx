@@ -3,7 +3,7 @@ import { GeoBuilder, sweepProfile, zoneRuns } from './geomUtil.js';
 import { ZONES } from './trackData.js';
 import {
   makeRoadTexture, makeConcreteTexture, makeSidewalkTexture, makeCurbTexture,
-  makeBannerTexture,
+  makeBannerTexture, makeGroundNoise,
 } from '../render/textures.js';
 
 // Builds the drivable road surface plus all road-attached structures:
@@ -15,7 +15,32 @@ export function buildRoad(track, mats) {
 
   // ---------- road surface ----------
   const { map, rough } = makeRoadTexture();
-  const roadMat = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0, color: '#ffffff' });
+  const noise = makeGroundNoise();
+  const grain = noise.clone(); grain.repeat.set(10, 16); grain.needsUpdate = true;
+  const roadMat = new THREE.MeshStandardMaterial({ map, roughnessMap: rough, roughness: 1, metalness: 0, color: '#ffffff', bumpMap: grain, bumpScale: 0.6 });
+  // world-space wear: big repaired/faded patches, lighter aged asphalt, and
+  // puddles that turn to mirrors when it rains (uWet driven by environment)
+  const uWet = { value: 0 };
+  roadMat.userData.uWet = uWet;
+  roadMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWet = uWet; sh.uniforms.uRN = { value: noise };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW; uniform float uWet; uniform sampler2D uRN;\nfloat roadPuddle;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  vec3 rnL = texture2D(uRN, vRW.xz * 0.0045).rgb, rnM = texture2D(uRN, vRW.xz * 0.031).rgb;
+  float paint = smoothstep(0.12, 0.3, dot(diffuseColor.rgb, vec3(0.33)));
+  float age = 0.82 + 0.42 * rnL.b + 0.18 * (rnM.g - 0.5);
+  float patchA = smoothstep(0.62, 0.66, rnM.b) * 0.35;
+  vec3 asphalt = diffuseColor.rgb * age * (1.0 - patchA) * vec3(1.0, 0.99, 0.97);
+  vec3 lines = diffuseColor.rgb * (0.72 + 0.28 * smoothstep(0.25, 0.6, rnM.r)) ;
+  diffuseColor.rgb = mix(asphalt, lines, paint);
+  roadPuddle = smoothstep(0.56, 0.68, rnL.g + (rnM.r - 0.5) * 0.25) * uWet;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor * (0.9 + 0.2 * rnM.r), 0.04, roadPuddle);
+  diffuseColor.rgb *= 1.0 - roadPuddle * 0.4;`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, normalize(vNormal), roadPuddle));');
+  };
   mats.road = roadMat;
   const rb = new GeoBuilder();
   const vPer = 1 / 24; // texture repeats every 24 m

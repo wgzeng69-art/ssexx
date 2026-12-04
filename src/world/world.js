@@ -85,6 +85,13 @@ export class World {
     for (const c of this.chunks) {
       const d = Math.hypot(c.userData.center.x - camPos.x, c.userData.center.y - camPos.z);
       c.visible = d < dd * 0.55 + 500;
+      // full-detail tree cards only within ~160 m (distance to the chunk's square)
+      if (c.visible && c.userData.lods) {
+        const h = c.userData.half;
+        const ex = Math.max(0, Math.abs(c.userData.center.x - camPos.x) - h), ez = Math.max(0, Math.abs(c.userData.center.y - camPos.z) - h);
+        const near = Math.hypot(ex, ez) < 160 ? 0 : 1;
+        for (const m of c.userData.lods) m.geometry = m.userData.lod[near];
+      }
     }
   }
 }

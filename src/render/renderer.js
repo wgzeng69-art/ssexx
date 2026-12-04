@@ -14,7 +14,7 @@ const FinalShader = {
     uVignette: { value: 0.35 },
     uFlash: { value: 0 },
     uDamage: { value: 0 },
-    uSat: { value: 1.1 },
+    uSat: { value: 1.03 },
     uContrast: { value: 1.07 },
     uGrade: { value: 1.0 },
   },

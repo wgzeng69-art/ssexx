@@ -127,9 +127,15 @@ uniform vec4 uTerr; uniform float uCell; uniform vec3 uCam; uniform float uTime;
   float m = texture2D(uMask, (wp - uTerr.xy) / uTerr.z).r * green * (1.0 - smoothstep(0.35, 0.6, slope))
           * step(1.8, gh) * (1.0 - step(140.0, gh));
   float dist = length(wp - uCam.xz);
-  float gs = step(aOff.w, m * 1.15) * (1.0 - smoothstep(uR * 0.62, uR, dist)) * (0.7 + 0.6 * fract(aOff.w * 7.13));`)
+  // large patches: lusher/taller vs dry/short, so meadows aren't a uniform carpet
+  float patchN = 0.5 + 0.3 * sin(wp.x * 0.047 + 1.3) * sin(wp.y * 0.039 + 0.4) + 0.2 * sin(wp.x * 0.13 + wp.y * 0.11);
+  float dryN = smoothstep(0.45, 0.85, patchN + (fract(aOff.w * 5.31) - 0.5) * 0.35);
+  float gs = step(aOff.w, m * 1.15) * (1.0 - smoothstep(uR * 0.62, uR, dist)) * (0.55 + 0.6 * fract(aOff.w * 7.13)) * (1.25 - 0.55 * dryN);`)
         .replace('#include <color_vertex>', `#include <color_vertex>
-  vColor.rgb *= tint * vec3(1.35, 1.55, 1.0) * (0.85 + 0.3 * fract(aOff.w * 3.7));`)
+  vec3 gcol = tint * vec3(1.12, 1.22, 0.98) * (0.78 + 0.4 * fract(aOff.w * 3.7));
+  vec3 straw = vec3(0.36, 0.32, 0.19) * (0.8 + 0.4 * fract(aOff.w * 9.1));
+  gcol = mix(gcol, straw, dryN * 0.75);
+  vColor.rgb *= gcol;`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       // both faces lit like the ground (no back-face normal flip)
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',

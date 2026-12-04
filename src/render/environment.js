@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { makeCloudTexture } from './textures.js';
+import { makeGroundNoise } from './textures.js';
 import { smoothstep, lerp, clamp } from '../core/noise.js';
 
 // Time of day, sun/moon lighting, sky, clouds, fog, rain and the
@@ -68,11 +68,49 @@ export class Environment {
 
     scene.fog = new THREE.FogExp2('#c8d6e2', 0.0006);
 
-    // clouds: a slowly rotating textured dome
-    const cloudTex = makeCloudTexture();
-    this.cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.BackSide, fog: false });
-    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), this.cloudMat);
+    // clouds: procedural cumulus on a dome. Noise is projected onto a flat
+    // cloud layer, lit from the sun side with dark bases and bright rims.
+    this.cloudU = {
+      uNoise: { value: makeGroundNoise() }, uCover: { value: 0.2 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uOff: { value: new THREE.Vector2() }, uOpacity: { value: 1 },
+    };
+    this.cloudMat = new THREE.ShaderMaterial({
+      uniforms: this.cloudU, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D uNoise; uniform float uCover; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec2 uOff; uniform float uOpacity;
+        varying vec3 vDir;
+        float field(vec2 p) {
+          vec2 w = texture2D(uNoise, p * 0.11 + 0.3).gb - 0.5;
+          p += w * 0.25;
+          return texture2D(uNoise, p * 0.13).b * 0.68 + texture2D(uNoise, p * 0.37).g * 0.24 + texture2D(uNoise, p * 1.1).r * 0.08;
+        }
+        void main() {
+          vec3 d = normalize(vDir);
+          if (d.y < 0.0) discard;
+          vec2 p = d.xz / (d.y + 0.12) * 0.32 + uOff;
+          float n = field(p);
+          float th = mix(0.6, 0.3, uCover);
+          float dens = smoothstep(th, th + mix(0.12, 0.32, uCover), n);
+          if (dens < 0.003) discard;
+          // light: march a little toward the sun across the layer
+          vec2 sd = normalize(uSunDir.xz + 1e-4) * 0.06;
+          float occ = 0.0;
+          occ += smoothstep(th, th + 0.2, field(p + sd));
+          occ += smoothstep(th, th + 0.2, field(p + sd * 2.2));
+          float lit = exp(-occ * 0.9 - dens * 0.6);
+          vec3 col = uAmb * (0.7 + 0.3 * d.y) + uSunCol * lit;
+          // silver lining toward the sun
+          float mu = max(dot(d, uSunDir), 0.0);
+          col += uSunCol * pow(mu, 12.0) * (1.0 - dens) * 1.6;
+          col *= mix(1.0, 0.8, uCover * dens);
+          float a = dens * smoothstep(0.0, 0.2, d.y) * uOpacity;
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(4000, 48, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), this.cloudMat);
     this.clouds.renderOrder = -1;
+    this.clouds.frustumCulled = false;
     scene.add(this.clouds);
 
     // stars
@@ -196,9 +234,13 @@ export class Environment {
 
     // clouds/stars/moon
     this.clouds.position.copy(camPos).setY(camPos.y - 200);
-    this.clouds.rotation.y += dt * 0.004;
-    this.cloudMat.opacity = lerp(0.18, 0.95, this.cloud);
-    this.cloudMat.color.copy(new THREE.Color('#ffffff').lerp(new THREE.Color('#5d636b'), this.rain * 0.7)).multiplyScalar(lerp(0.08, 1, day)).lerp(new THREE.Color('#ffb37a'), golden * 0.35);
+    const cu = this.cloudU;
+    cu.uOff.value.x += dt * 0.0012; cu.uOff.value.y += dt * 0.0005;
+    cu.uCover.value = this.cloud;
+    cu.uSunDir.value.copy(day < 0.05 ? lightDir : this.sunDir);
+    cu.uSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.5 * lerp(0.12, 1, day));
+    cu.uAmb.value.set('#c4d2e4').lerp(new THREE.Color('#ffb37a'), golden * 0.3).multiplyScalar(lerp(0.015, 0.75, day) * lerp(1, 1.35, this.cloud) * lerp(1, 0.7, this.rain));
+    cu.uOpacity.value = lerp(0.85, 1, this.cloud);
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.sky.visible = true;
     this.starMat.opacity = smoothstep(0.6, 1, this.darkness) * (1 - this.cloud * 0.9);
@@ -240,6 +282,7 @@ export class Environment {
       m.road.color.setScalar(lerp(1, 0.55, this.wetness));
       m.road.roughness = lerp(1, 0.32, this.wetness);
       m.road.envMapIntensity = lerp(0.6, 1.8, this.wetness);
+      if (m.road.userData.uWet) m.road.userData.uWet.value = this.wetness;
     }
     if (m.facades) for (const f of m.facades) f.emissiveIntensity = night * 1.4 + this.darkness * 0.2;
     if (m.lampHead) m.lampHead.emissiveIntensity = night * 6;

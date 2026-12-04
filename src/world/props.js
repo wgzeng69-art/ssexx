@@ -3,7 +3,8 @@ import { GeoBuilder } from './geomUtil.js';
 import { ZONES, isWaterAt } from './trackData.js';
 import { fbm, smoothstep } from '../core/noise.js';
 import { buildTown } from './town.js';
-import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture } from '../render/textures.js';
+import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture, makeFoliageAtlas, makeBarkTexture, makeNoiseTexture } from '../render/textures.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const WIND = { uWindT: { value: 0 } };
 const _tc = new THREE.Color();
@@ -287,47 +288,126 @@ function buildLandmarks(track, terrain, group, mats, obstacles) {
   return turbines;
 }
 
-function treeGeometries() {
-  const pineFol = new GeoBuilder();
-  const pine = mergeLathe([
-    [0, 2.2, 3.0, 4.2], [0, 1.7, 5.0, 3.6], [0, 1.2, 7.2, 3.0],
-  ]);
-  void pineFol;
-  const pineTrunk = new THREE.CylinderGeometry(0.18, 0.28, 3, 6);
-  pineTrunk.translate(0, 1.5, 0);
-  const broad = new THREE.IcosahedronGeometry(2.6, 1);
-  const p = broad.attributes.position;
-  for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
-    const f = 1 + fbm(x * 0.7, z * 0.7 + y, 2) * 0.35;
-    p.setXYZ(k, x * f * 1.1, y * f * 0.85 + 4.8, z * f * 1.1);
+// Leaf-card trees: each crown is a few dozen textured cards (see makeFoliageAtlas)
+// with normals pointing out of the crown volume, so they shade like a soft
+// mass of leaves instead of flat paper.
+function card(gb, B, W, L, uv, nrm) {
+  const base = gb.count;
+  const [u0, v0, u1, v1] = uv;
+  const pts = [
+    [B[0] - W[0], B[1] - W[1], B[2] - W[2], u0, v0],
+    [B[0] + W[0], B[1] + W[1], B[2] + W[2], u1, v0],
+    [B[0] + W[0] + L[0], B[1] + W[1] + L[1], B[2] + W[2] + L[2], u1, v1],
+    [B[0] - W[0] + L[0], B[1] - W[1] + L[1], B[2] - W[2] + L[2], u0, v1],
+  ];
+  for (const [x, y, z, u, v] of pts) { const n = nrm(x, y, z); gb.vert(x, y, z, u, v, n[0], n[1], n[2]); }
+  gb.quad(base, base + 1, base + 2, base + 3);
+}
+const norm3 = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+
+function treeGeometries(lod = 1) {
+  // lod 0: fewer, larger cards for distant chunks
+  const R = rng(515);
+  const unit = () => { for (;;) { const v = [R() * 2 - 1, R() * 2 - 1, R() * 2 - 1]; const l = Math.hypot(...v); if (l > 0.2 && l < 1) return v.map((c) => c / l); } };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const mergeBark = (parts) => {
+    const g = mergeGeometries(parts.map((p) => p.toNonIndexed()), false);
+    g.computeBoundingSphere();
+    return g;
+  };
+  const limb = (r0, r1, len, x, y, z, tiltX, tiltZ, yaw) => {
+    const c = new THREE.CylinderGeometry(r1, r0, len, 5, 1, true);
+    c.translate(0, len / 2, 0);
+    c.rotateX(tiltX); c.rotateZ(tiltZ); c.rotateY(yaw);
+    c.translate(x, y, z);
+    return c;
+  };
+
+  // ---- broadleaf: lobed crown of cluster cards + trunk and limbs ----
+  const bl = new GeoBuilder();
+  const C = [0, 5.3, 0], RX = 2.9, RY = 2.3;
+  const lobes = [[0, 0, 0, 1], [1.2, 0.5, 0.4, 0.75], [-1, 0.3, -0.8, 0.75], [0.2, 1.1, -0.2, 0.7], [-0.4, -0.4, 1.1, 0.7]];
+  const NB = lod ? 70 : 26;
+  for (let i = 0; i < NB; i++) {
+    const lb = lobes[i % lobes.length];
+    const d = unit(); d[1] = d[1] * 0.8 + 0.15;
+    const rr = (0.25 + R() * 0.7) * lb[3];
+    const P = [C[0] + lb[0] + d[0] * RX * rr, C[1] + lb[1] + d[1] * RY * rr, C[2] + lb[2] + d[2] * RX * rr];
+    const a = unit(), b0 = unit();
+    const bv = norm3(...cross(a, b0)), av = norm3(...cross(bv, a));
+    const sz = (1.05 + R() * 0.5) * (lod ? 1 : 1.45);
+    const W = a.map((c) => c * sz), L = av.map((c) => c * sz * 2);
+    const B = [P[0] - L[0] / 2, P[1] - L[1] / 2, P[2] - L[2] / 2];
+    const uv = R() < 0.5 ? [0, 0, 0.5, 0.5] : [0.5, 0, 1, 0.5];
+    card(bl, B, W, L, uv, (x, y, z) => norm3((x - C[0]) / RX, (y - C[1]) / RY + 0.35, (z - C[2]) / RX));
   }
-  broad.computeVertexNormals();
-  const broadTrunk = new THREE.CylinderGeometry(0.2, 0.32, 4, 6);
-  broadTrunk.translate(0, 2, 0);
-  // palm: curved trunk + frond fan
-  const palmTrunk = new THREE.CylinderGeometry(0.16, 0.28, 8, 6, 6);
+  const broad = bl.build(false);
+  const broadTrunk = mergeBark([
+    limb(0.32, 0.2, 4.6, 0, 0, 0, 0, 0, 0),
+    limb(0.14, 0.06, 2.6, 0, 3.2, 0, 0.9, 0, 0.3),
+    limb(0.13, 0.06, 2.4, 0, 3.6, 0, 0.85, 0, 2.4),
+    limb(0.12, 0.05, 2.2, 0, 3.9, 0, 0.8, 0, 4.3),
+    limb(0.1, 0.05, 1.8, 0, 4.4, 0, 0.5, 0, 5.6),
+  ]);
+
+  // ---- conifer: whorls of drooping branch cards around a tall stem ----
+  const pn = new GeoBuilder();
+  const whorls = lod ? 13 : 7;
+  for (let k = 0; k < whorls; k++) {
+    const f = k / whorls;
+    const y = 1.6 + f * 8.4;
+    const rad = 2.7 * Math.pow(1 - f, 0.95) + 0.35;
+    const nb = lod ? (k > whorls - 3 ? 3 : 5) : 4;
+    for (let j = 0; j < nb; j++) {
+      const a = j / nb * Math.PI * 2 + k * 2.4 + R() * 0.4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const droop = -0.35 - R() * 0.2;
+      const L = [ca * rad, droop * rad, sa * rad];
+      const tilt = (R() - 0.5) * 0.5;
+      const W = [-sa * rad * 0.5, tilt * rad * 0.3, ca * rad * 0.5];
+      card(pn, [0, y + 0.25, 0], W, L, [0, 0.5, 0.5, 1], (x, yy, z) => norm3(x, 0.55 + (yy - y) * 0.2, z));
+    }
+  }
+  // crossed tip
+  for (const a of [0, Math.PI / 2]) card(pn, [0, 11.2, 0], [Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45], [0, -1.9, 0], [0, 0.5, 0.5, 1], (x, y, z) => norm3(x, 1, z));
+  const pine = pn.build(false);
+  const pineTrunk = mergeBark([limb(0.3, 0.06, 10.6, 0, 0, 0, 0, 0, 0)]);
+
+  // ---- palm: curved ringed trunk and arching V-section fronds ----
+  const palmTrunk = new THREE.CylinderGeometry(0.17, 0.27, 8, 7, 8);
   const pt = palmTrunk.attributes.position;
   for (let k = 0; k < pt.count; k++) {
     const y = pt.getY(k) + 4;
     pt.setXYZ(k, pt.getX(k) + (y * y) * 0.012, y, pt.getZ(k));
   }
   palmTrunk.computeVertexNormals();
-  const fronds = new GeoBuilder();
-  for (let f = 0; f < 8; f++) {
-    const a = f / 8 * Math.PI * 2;
-    const dx = Math.cos(a), dz = Math.sin(a);
-    const base = fronds.count;
-    const tipX = 0.77 + dx * 3.6, tipZ = dz * 3.6;
-    const sideX = -dz * 0.6, sideZ = dx * 0.6;
-    fronds.vert(0.77, 8, 0, 0, 0);
-    fronds.vert(0.77 + dx * 1.8 + sideX, 8.6, dz * 1.8 + sideZ, 1, 0);
-    fronds.vert(tipX, 6.6, tipZ, 1, 1);
-    fronds.vert(0.77 + dx * 1.8 - sideX, 8.6, dz * 1.8 - sideZ, 0, 1);
-    fronds.quad(base, base + 1, base + 2, base + 3);
-    fronds.quad(base, base + 3, base + 2, base + 1);
+  const fr = new GeoBuilder();
+  const top = [0.77, 8.05, 0];
+  const NF = lod ? 12 : 8, SEG = lod ? 5 : 3;
+  for (let f = 0; f < NF; f++) {
+    const a = f / NF * Math.PI * 2 + R() * 0.3;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const len = 3.8 + R() * 1.0, lift = 0.5 + R() * 0.5 + (f % 3 === 0 ? 0.5 : 0);
+    const base = fr.count;
+    for (let k = 0; k <= SEG; k++) {
+      const t = k / SEG, s = t * len;
+      const y = top[1] + s * lift - s * s * (0.13 + R() * 0.02);
+      const hw = Math.sin(Math.min(1, t * 1.25 + 0.1) * Math.PI) * 1.05 + 0.15;
+      const cx = top[0] + ca * s, cz = top[2] + sa * s;
+      const sx = -sa * hw, sz = ca * hw, dropY = -hw * 0.45;
+      const v = 0.5 + t * 0.5;
+      const n = norm3(ca * 0.4, 1, sa * 0.4);
+      fr.vert(cx - sx, y + dropY, cz - sz, 0.5, v, n[0], n[1], n[2]);
+      fr.vert(cx, y, cz, 0.75, v, n[0], n[1], n[2]);
+      fr.vert(cx + sx, y + dropY, cz + sz, 1, v, n[0], n[1], n[2]);
+    }
+    for (let k = 0; k < SEG; k++) {
+      const i0 = base + k * 3, i1 = i0 + 3;
+      fr.quad(i0, i0 + 1, i1 + 1, i1);
+      fr.quad(i0 + 1, i0 + 2, i1 + 2, i1 + 1);
+    }
   }
-  const palmFol = fronds.build(true);
+  const palmFol = fr.build(false);
   return { pine, pineTrunk, broad, broadTrunk, palmTrunk, palmFol };
 }
 
@@ -354,25 +434,40 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
     const k = gx + ',' + gz; if (!lotGrid.has(k)) lotGrid.set(k, []); lotGrid.get(k).push(l);
   }
   const inLot = (x, z) => (lotGrid.get(Math.floor(x / LG) + ',' + Math.floor(z / LG)) || []).some((l) => Math.hypot(l[0] - x, l[1] - z) < l[2] + 3);
-  const geos = treeGeometries();
-  const folPine = new THREE.MeshStandardMaterial({ color: '#2f4f2a', roughness: 0.9, flatShading: true });
-  const folBroad = new THREE.MeshStandardMaterial({ color: '#4d6e2c', roughness: 0.9, flatShading: true });
-  const folPalm = new THREE.MeshStandardMaterial({ color: '#4f7a2a', roughness: 0.8, side: THREE.DoubleSide });
-  // leaves sway in the wind (shared clock, advanced by the game loop)
-  for (const [m, amt] of [[folPine, 0.035], [folBroad, 0.05], [folPalm, 0.09]]) {
+  const geos = treeGeometries(1), geosFar = treeGeometries(0);
+  const atlas = makeFoliageAtlas();
+  const leafMat = (amt, rough) => {
+    const m = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: rough, metalness: 0, envMapIntensity: 0.6 });
+    const uAmt = { value: amt };
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uWindT = WIND.uWindT;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindT;')
+      sh.uniforms.uSwayAmt = uAmt;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindT; uniform float uSwayAmt;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
   #ifdef USE_INSTANCING
   float sw = sin(uWindT * 1.3 + instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.05) + 0.4 * sin(uWindT * 2.7 + instanceMatrix[3].z * 0.11);
   float hk = max(position.y - 1.0, 0.0);
-  transformed.x += sw * ${amt} * hk; transformed.z += sw * ${amt * 0.6} * hk;
+  float flutter = sin(uWindT * 6.0 + position.x * 3.1 + position.z * 2.7 + instanceMatrix[3].x) * 0.025 * hk;
+  transformed.x += sw * uSwayAmt * hk + flutter; transformed.z += sw * uSwayAmt * 0.6 * hk; transformed.y += flutter * 0.5;
   #endif`);
+      sh.fragmentShader = sh.fragmentShader
+        // keep the crown-shaped normals on both faces of each card
+        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '').replace('normal = normal * faceDirection;', ''))
+        // keep cut-out coverage as mip levels average alpha away in the distance
+        .replace('#include <alphatest_fragment>', `
+  vec2 mdx = dFdx(vMapUv * 1024.0), mdy = dFdy(vMapUv * 1024.0);
+  float mlod = max(0.0, 0.5 * log2(max(dot(mdx, mdx), dot(mdy, mdy))));
+  diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + mlod * 0.3));
+  #include <alphatest_fragment>`);
     };
-  }
-  const bark = new THREE.MeshStandardMaterial({ color: '#4a3826', roughness: 1 });
-  const palmBark = new THREE.MeshStandardMaterial({ color: '#7d6a4f', roughness: 1 });
+    m.customProgramCacheKey = () => 'leaf';
+    return m;
+  };
+  const folPine = leafMat(0.03, 0.9);
+  const folBroad = leafMat(0.045, 0.8);
+  const folPalm = leafMat(0.07, 0.7);
+  const bark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(false), roughness: 1, color: '#d8d0c8' });
+  const palmBark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(true), roughness: 1 });
   const rockGeo = new THREE.IcosahedronGeometry(1, 1);
   const rp = rockGeo.attributes.position;
   for (let k = 0; k < rp.count; k++) {
@@ -381,9 +476,10 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
     rp.setXYZ(k, x * f * 1.3, y * f * 0.7, z * f);
   }
   rockGeo.computeVertexNormals();
-  const rockMat = new THREE.MeshStandardMaterial({ color: '#7a756d', roughness: 0.95, flatShading: true });
+  const rockTex = makeNoiseTexture(23, '#8a857c', ['#6f6a62', '#9c978d', '#5d5953', '#a8a296', '#7c7468'], 40000, 256);
+  const rockMat = new THREE.MeshStandardMaterial({ color: '#bdb6aa', map: rockTex, bumpMap: rockTex, bumpScale: 3, roughness: 0.92, flatShading: true });
 
-  const CH = 700;
+  const CH = 450;
   const buckets = new Map();
   const add = (type, x, y, z, s, rot) => {
     const key = `${Math.floor(x / CH)},${Math.floor(z / CH)}`;
@@ -431,9 +527,10 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
   }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
-  const mk = (geo, mat, list, shadow, sink = 0.2) => {
+  const mk = (geo, mat, list, shadow, sink = 0.2, far = null) => {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
+    if (far) im.userData.lod = [geo, far];
     list.forEach(([x, y, z, sc, rot], n) => {
       q.setFromAxisAngle(up, rot);
       s.set(sc, sc, sc);
@@ -452,13 +549,15 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
   for (const b of buckets.values()) {
     const g = new THREE.Group();
     const parts = [
-      mk(geos.pine, folPine, b.pine, true), mk(geos.pineTrunk, bark, b.pine, false),
-      mk(geos.broad, folBroad, b.broad, true), mk(geos.broadTrunk, bark, b.broad, false),
-      mk(geos.palmFol, folPalm, b.palm, true), mk(geos.palmTrunk, palmBark, b.palm, true),
+      mk(geos.pine, folPine, b.pine, true, 0.2, geosFar.pine), mk(geos.pineTrunk, bark, b.pine, false),
+      mk(geos.broad, folBroad, b.broad, true, 0.2, geosFar.broad), mk(geos.broadTrunk, bark, b.broad, false),
+      mk(geos.palmFol, folPalm, b.palm, true, 0.2, geosFar.palmFol), mk(geos.palmTrunk, palmBark, b.palm, true),
       mk(rockGeo, rockMat, b.rock, true, 1.2),
     ];
     for (const part of parts) if (part) g.add(part);
     g.userData.center = new THREE.Vector2(b.cx, b.cz);
+    g.userData.half = CH / 2;
+    g.userData.lods = parts.filter((m) => m && m.userData.lod);
     group.add(g);
     chunks.push(g);
   }
