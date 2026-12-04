@@ -26,7 +26,7 @@ const sharedMats = {};
 function getShared() {
   if (sharedMats.glass) return sharedMats;
   _tireTex = makeTireTexture();
-  sharedMats.glass = new THREE.MeshPhysicalMaterial({ color: '#0b1016', metalness: 0.2, roughness: 0.08, transparent: true, opacity: 0.7, envMapIntensity: 0.9 });
+  sharedMats.glass = new THREE.MeshPhysicalMaterial({ color: '#0b1016', metalness: 0.2, roughness: 0.08, transparent: true, opacity: 0.86, envMapIntensity: 1.2 });
   sharedMats.trim = new THREE.MeshStandardMaterial({ color: '#0c0d0f', roughness: 0.55, metalness: 0.2 });
   sharedMats.carbon = new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.3, metalness: 0.4 });
   sharedMats.chrome = new THREE.MeshStandardMaterial({ color: '#e8e8e8', roughness: 0.12, metalness: 1 });
@@ -51,7 +51,12 @@ export function makePaintMaterial(color, finish) {
   if (finish === 'satin') Object.assign(p, { metalness: 0.35, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35, envMapIntensity: 0.9 });
   if (finish === 'candy') Object.assign(p, { metalness: 0.75, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.02, sheen: 0.8, sheenColor: color, envMapIntensity: 1.5 });
   if (finish === 'chrome') Object.assign(p, { metalness: 1, roughness: 0.06, clearcoat: 1 });
-  return new THREE.MeshPhysicalMaterial(p);
+  const m = new THREE.MeshPhysicalMaterial(p);
+  // real paint never reflects all the light: cap the base colour's albedo so
+  // white cars don't blow out in the sun
+  const mx = Math.max(m.color.r, m.color.g, m.color.b);
+  if (mx > 0.72) m.color.multiplyScalar(0.72 / mx);
+  return m;
 }
 
 function bodyFunctions(s) {
@@ -72,7 +77,32 @@ function bodyFunctions(s) {
     return y;
   };
   const dipAt = (t) => (t < c0 ? s.dip * Math.min(1, t / 0.15) : t > c3 ? s.dip * 0.6 * Math.min(1, (1 - t) / 0.12) : 0);
-  return { top, wf, bot, zf, zr, Ra, zAt, arch, half, dipAt };
+  // fender flares: the body swells over each wheel (more at the rear), so the
+  // car reads as sitting on its wheels with a narrower waist between them
+  const sporty = Math.max(0, Math.min(1, (4.4 - s.n) / 1.6));
+  const flareF = 0.018 + 0.02 * sporty, flareR = 0.03 + 0.035 * sporty;
+  const flare = (z) => {
+    let f = 0;
+    for (const [az, amp] of [[zf, flareF], [zr, flareR]]) {
+      const d = Math.abs(z - az) / (Ra * 1.9);
+      if (d < 1) f = Math.max(f, amp * (0.5 + 0.5 * Math.cos(d * Math.PI)));
+    }
+    return f;
+  };
+  const outer = (t) => half * wf(t) + flare(zAt(t));
+  const rTop = Math.max(0.05, Math.min(0.15, 0.36 / s.n));
+  const tumble = 0.06 + 0.02 * sporty;
+  const shoulder = (t) => outer(t) - tumble - flare(zAt(t)) * 0.6;
+  const cabHalf = (t) => shoulder(t) - rTop * 0.75;
+  // plan-view corner rounding at the nose and tail (radius in metres)
+  const Rn = 0.42 + 0.12 * sporty, Rt = 0.34;
+  const planK = (t) => {
+    const e = Math.min(1, Math.min((t * s.L) / Rn, ((1 - t) * s.L) / Rt));
+    return 0.66 + 0.34 * Math.sqrt(Math.max(0, 1 - (1 - e) * (1 - e)));
+  };
+  const planHalf = (t) => outer(t) * planK(t);
+  const dipC = (t) => Math.min(0.045, dipAt(t));
+  return { top, wf, bot, zf, zr, Ra, zAt, arch, half, dipAt: dipC, flare, outer, shoulder, cabHalf, rTop, tumble, planHalf };
 }
 
 // Where the shut lines go (body-local z/x/y): doors, hood, boot lid, bumpers, fuel flap.
@@ -113,45 +143,97 @@ function makeGrilleTexture() {
   return t;
 }
 
-const smoothstepJS = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-
-function sectionPoint(a, b, c, n, theta, taper, dip, out) {
-  const ct = Math.cos(theta), st = Math.sin(theta);
-  // crisper shoulders above, a softer tuck-under toward the sills below
-  const ne = st > 0 ? n * 1.22 : n * 0.86;
-  let x = a * Math.sign(ct) * Math.pow(Math.abs(ct), 2 / ne);
-  let y = b * Math.sign(st) * Math.pow(Math.abs(st), 2 / ne);
-  // shoulder crease: the flank steps in slightly above mid-height
-  const hr = y / b;
-  x *= 1 - 0.016 * smoothstepJS(0.12, 0.3, hr) - 0.02 * smoothstepJS(-0.35, -0.85, hr);
-  if (y > 0) {
-    x *= 1 - taper * (y / b);
-    const q = 1 - (x / a) * (x / a);
-    y -= dip * q * q * st;
+// Half cross-section of the body (bottom centre -> top centre, x >= 0) as H+1
+// points: flat floor, small radius into the flank, flank bulging out to the
+// widest point and tucking in toward the shoulder, a shoulder radius, then a
+// hood/deck top whose fender peaks sit above a slight centre valley.
+const H_SEG = [3, 4, 7, 5, 7];
+const H = H_SEG.reduce((a, b) => a + b, 0);
+function bodyHalfSection(xMax, yB, yT, rTop, tumble, dip, out) {
+  const h = Math.max(0.06, yT - yB);
+  const rb = Math.min(0.09, h * 0.28), rt = Math.min(rTop, h * 0.42);
+  const xb = xMax - 0.045, xt = xMax - tumble;
+  const ym = yB + rb + (h - rb - rt) * 0.38;
+  out.length = 0;
+  const push = (x, y) => out.push([x, y]);
+  // floor
+  for (let i = 0; i < H_SEG[0]; i++) push((xb - rb) * (i / H_SEG[0]), yB);
+  // bottom radius
+  for (let i = 0; i < H_SEG[1]; i++) { const a = -Math.PI / 2 + (i / H_SEG[1]) * Math.PI / 2; push(xb - rb + Math.cos(a) * rb, yB + rb + Math.sin(a) * rb); }
+  // flank: quadratic bezier whose apex reaches xMax
+  const p0 = [xb, yB + rb], p2 = [xt, yT - rt];
+  const c = [2 * xMax - (p0[0] + p2[0]) / 2, 2 * ym - (p0[1] + p2[1]) / 2];
+  for (let i = 0; i < H_SEG[2]; i++) { const u = i / H_SEG[2], v = 1 - u; push(v * v * p0[0] + 2 * v * u * c[0] + u * u * p2[0], v * v * p0[1] + 2 * v * u * c[1] + u * u * p2[1]); }
+  // shoulder radius
+  for (let i = 0; i < H_SEG[3]; i++) { const a = (i / H_SEG[3]) * Math.PI / 2; push(xt - rt + Math.cos(a) * rt, yT - rt + Math.sin(a) * rt); }
+  // top surface: fender peak at the edge, valley toward the centre
+  const xe = xt - rt;
+  for (let i = 0; i <= H_SEG[4]; i++) {
+    const x = xe * (1 - i / H_SEG[4]);
+    const q = 1 - (x / Math.max(xe, 1e-3)) ** 2;
+    push(x, yT - dip * q * q);
   }
-  out[0] = x; out[1] = c + y;
+  return out;
+}
+
+function bodySectionAt(F, t, out) {
+  const topY = F.top(t);
+  let botY = F.bot(t);
+  const ar = F.arch(F.zAt(t));
+  if (ar > botY) botY = Math.min(ar, topY - 0.08);
+  return bodyHalfSection(F.planHalf(t), botY, topY, F.rTop, F.tumble, F.dipAt(t), out);
+}
+
+// A patch lying on the body surface (both sides), lifted by `off` along the
+// section normal: t0..t1 along the car, k0..k1 = fractional index along the
+// half section (0 bottom centre .. H top centre). Lamps built this way wrap
+// over the curved corners instead of poking out as boxes.
+function surfacePatch(F, t0, t1, k0, k1, off, nt = 6, nk = 8) {
+  const out = [], half = [];
+  for (const sx of [-1, 1]) {
+    const pos = [], idx = [];
+    for (let i = 0; i <= nt; i++) {
+      const t = t0 + (t1 - t0) * (i / nt);
+      bodySectionAt(F, t, half);
+      const z = F.zAt(t);
+      for (let j = 0; j <= nk; j++) {
+        const kf = Math.min(H - 0.001, k0 + (k1 - k0) * (j / nk));
+        const k = Math.floor(kf), u = kf - k;
+        const a = half[k], b = half[k + 1];
+        // the half section runs counter-clockwise, so (dy, -dx) points outward
+        let nx = b[1] - a[1], ny = -(b[0] - a[0]);
+        const l = Math.hypot(nx, ny) || 1;
+        const x = a[0] + (b[0] - a[0]) * u + (nx / l) * off, y = a[1] + (b[1] - a[1]) * u + (ny / l) * off;
+        pos.push(sx * x, y, z);
+      }
+    }
+    for (let i = 0; i < nt; i++) for (let j = 0; j < nk; j++) {
+      const a = i * (nk + 1) + j, b = a + 1, c = a + nk + 1, d = c + 1;
+      if (sx > 0) idx.push(a, d, b, a, c, d); else idx.push(a, b, d, a, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    out.push(g);
+  }
   return out;
 }
 
 function loftBody(s, F) {
-  const SL = 72, SR = 44;
+  const SL = 80, SR = H * 2;
   const pos = [];
   const idx = [];
-  const tmp = [0, 0];
+  const half = [];
   for (let i = 0; i <= SL; i++) {
-    const t = i / SL;
+    // denser near the nose and tail, where the profile turns fastest
+    const tl = i / SL;
+    const t = tl - Math.sin(tl * Math.PI * 2) * 0.045;
     const z = F.zAt(t);
-    const topY = F.top(t);
-    let botY = F.bot(t);
-    const ar = F.arch(z);
-    if (ar > botY) botY = Math.min(ar, topY - 0.1);
-    const a = F.half * F.wf(t);
-    const b = (topY - botY) / 2, c = (topY + botY) / 2;
-    for (let k = 0; k < SR; k++) {
-      const th = (k / SR) * Math.PI * 2 - Math.PI / 2;
-      sectionPoint(a, b, c, s.n, th, 0.07, F.dipAt(t), tmp);
-      pos.push(tmp[0], tmp[1], z);
-    }
+    bodySectionAt(F, t, half);
+    // ring: bottom centre -> right side -> top centre -> left side
+    for (let k = 0; k < H; k++) pos.push(half[k][0], half[k][1], z);
+    for (let k = H; k > 0; k--) pos.push(-half[k][0], half[k][1], z);
   }
   for (let i = 0; i < SL; i++) for (let k = 0; k < SR; k++) {
     const a = i * SR + k, b = i * SR + ((k + 1) % SR), c = a + SR, d = b + SR;
@@ -191,20 +273,33 @@ function cabinPatch(s, F, t0, t1, th0, th1, grow, segT = 18, segA = 16) {
     const z = F.zAt(t);
     const base = F.top(t) - 0.03;
     const rt = Math.max(base + 0.02, roof(t));
-    const hb = F.half * F.wf(t) * 0.93 - 0.02;
+    const hb = F.cabHalf(t);
     // pinch the ends so the greenhouse closes onto the body
     const endT = Math.min((t - c0) / 0.03, (c3 - t) / 0.03, 1);
     const halfB = hb * (0.75 + 0.25 * Math.max(0, endT));
     const halfT = halfB * s.roofW / 0.93;
+    const h = rt - base;
+    // section: flat side glass leaning in, roof-rail radius, gently crowned roof
+    const rr = Math.min(0.09, h * 0.35, halfT * 0.4);
+    const sideLen = Math.hypot(halfB - halfT, h - rr), arcLen = rr * Math.PI / 2, roofLen = halfT - rr;
+    const total = sideLen + arcLen + roofLen;
+    const sec = (f) => {
+      let d = f * total;
+      if (d <= sideLen) { const u = d / sideLen; return [halfB + (halfT - halfB) * u, base + (h - rr) * u]; }
+      d -= sideLen;
+      if (d <= arcLen) { const a = d / rr; return [halfT - rr + Math.cos(a) * rr, rt - rr + Math.sin(a) * rr]; }
+      d -= arcLen;
+      const x = halfT - rr - d;
+      const q = 1 - (x / Math.max(halfT - rr, 1e-3)) ** 2;
+      return [x, rt + 0.018 * q];
+    };
     for (let k = 0; k <= segA; k++) {
       const th = th0 + (th1 - th0) * (k / segA);
-      const ct = Math.cos(th), st = Math.sin(th);
-      const h = rt - base;
-      const yy = base + h * Math.pow(Math.max(st, 0), 0.35);
-      const frac = (yy - base) / Math.max(h, 1e-3);
-      const half = halfB + (halfT - halfB) * frac;
-      const xx = Math.sign(ct) * Math.pow(Math.abs(ct), 0.55) * half;
-      pos.push(xx * (1 + grow), yy + grow * 0.5, z);
+      // theta 0 = right base, PI/2 = roof centre, PI = left base
+      const right = th <= Math.PI / 2;
+      const q = right ? th / (Math.PI / 2) : (Math.PI - th) / (Math.PI / 2);
+      const [px, py] = sec(Math.pow(Math.max(0, Math.min(1, q)), 0.6));
+      pos.push((right ? px : -px) * (1 + grow), py + grow * 0.5, z);
     }
   }
   const W = segA + 1;
@@ -349,6 +444,18 @@ export function buildCar(shape, opts = {}) {
     for (const [a0, a1] of [[0.02, 0.45], [Math.PI - 0.45, Math.PI - 0.02]]) paintG.push(cabinPatch(s, F, c2 - 0.02, c3, a0, a1, 0.01, 8, 5));
   }
 
+  // painted arch lips following the flared fenders
+  for (const az of [F.zf, F.zr]) {
+    const tA = (s.L / 2 - az) / s.L;
+    if (F.top(tA) - (s.R + F.Ra) < 0.07) continue;
+    for (const sx of [-1, 1]) {
+      const lip = new THREE.TorusGeometry(F.Ra + 0.004, 0.024, 6, 22, Math.PI);
+      lip.scale(1, 1, 0.9);
+      lip.rotateY(Math.PI / 2);
+      lip.translate(sx * (F.outer(tA) - 0.03), s.R, az);
+      paintG.push(lip);
+    }
+  }
   // wheel well liners
   for (const az of [F.zf, F.zr]) {
     const lin = new THREE.CylinderGeometry(F.Ra - 0.01, F.Ra - 0.01, s.W * 0.92, 18, 1, true, 0, Math.PI);
@@ -359,8 +466,8 @@ export function buildCar(shape, opts = {}) {
 
   const tFront = 0.02, tRear = 0.985;
   const zF = F.zAt(tFront), zR = F.zAt(tRear);
-  const halfF = F.half * F.wf(0.05);
-  const halfR = F.half * F.wf(0.97);
+  const halfF = F.planHalf(0.05);
+  const halfR = F.planHalf(0.97);
   const topF = F.top(0.04), topR = F.top(0.97);
   // grille & lower intake
   trimG.push(box(s.W * 0.52, 0.18, 0.1, 0, s.sill + 0.14, zF - 0.04));
@@ -379,8 +486,8 @@ export function buildCar(shape, opts = {}) {
   // mirrors
   for (const sx of [-1, 1]) {
     const tz = F.zAt(c0 + 0.035);
-    paintG.push(box(0.18, 0.09, 0.12, sx * (F.half * F.wf(c0) + 0.05), F.top(c0) + 0.11, tz));
-    trimG.push(box(0.12, 0.03, 0.05, sx * (F.half * F.wf(c0) - 0.02), F.top(c0) + 0.08, tz));
+    paintG.push(box(0.18, 0.09, 0.12, sx * (F.shoulder(c0) + 0.08), F.top(c0) + 0.11, tz));
+    trimG.push(box(0.12, 0.03, 0.05, sx * (F.shoulder(c0) - 0.01), F.top(c0) + 0.08, tz));
   }
   // exhausts
   const nEx = s.exhaust || 1;
@@ -422,22 +529,26 @@ export function buildCar(shape, opts = {}) {
       headG.push(strip(cyl(0.085, 0.085, 0.06, 16, sx * halfF * 0.68, topF - 0.17, zF + 0.02)));
       headG.push(strip(cyl(0.065, 0.065, 0.06, 16, sx * halfF * 0.45, topF - 0.17, zF + 0.02)));
     } else {
-      const hx = sx * halfF * 0.66, hy = F.top(0.05) - 0.025, hz = F.zAt(0.05), ry = sx * -0.18;
-      trimG.push(obox(0.38, 0.05, 0.24, 0, -0.006, 0, hx, hy, hz, slope, ry, 0)); // housing
-      chromeG.push(obox(0.33, 0.02, 0.2, 0, 0.012, 0, hx, hy, hz, slope, ry, 0)); // reflector
-      headG.push(obox(0.33, 0.014, 0.025, 0, 0.022, 0.085, hx, hy, hz, slope, ry, 0)); // DRL strip
-      headG.push(obox(0.07, 0.03, 0.07, sx * -0.08, 0.02, 0, hx, hy, hz, slope, ry, 0)); // projector
-      headG.push(obox(0.07, 0.03, 0.07, sx * 0.04, 0.02, 0, hx, hy, hz, slope, ry, 0));
-      lensG.push(obox(0.37, 0.012, 0.23, 0, 0.034, 0, hx, hy, hz, slope, ry, 0)); // lens cover
+      indG.push(box(0.1, 0.035, 0.08, sx * halfF * 0.9, F.top(0.04) - 0.09, F.zAt(0.04)));
     }
-    indG.push(box(0.1, 0.035, 0.08, sx * halfF * 0.9, F.top(0.04) - 0.09, F.zAt(0.04)));
-    tailG.push(box(0.34, 0.065, 0.06, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0));
-    trimG.push(obox(0.37, 0.09, 0.05, 0, 0, 0.012, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0)); // tail surround
-    lensG.push(obox(0.35, 0.07, 0.02, 0, 0, -0.035, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0));
-    indG.push(box(0.1, 0.04, 0.05, sx * halfR * 0.9, topR - 0.17, F.zAt(0.98)));
-    revG.push(box(0.12, 0.04, 0.05, sx * halfR * 0.42, topR - 0.17, F.zAt(0.985)));
+    const tlx = sx * F.planHalf(0.99) * 0.6, tly = F.top(0.99) - 0.09, tlz = F.zAt(0.99), tly2 = sx * 0.3;
+    tailG.push(obox(0.46, 0.085, 0.06, 0, 0, 0, tlx, tly, tlz, 0, tly2, 0));
+    trimG.push(obox(0.49, 0.11, 0.05, 0, 0, 0.012, tlx, tly, tlz, 0, tly2, 0)); // tail surround
+    lensG.push(obox(0.47, 0.09, 0.02, 0, 0, -0.035, tlx, tly, tlz, 0, tly2, 0));
+    indG.push(box(0.1, 0.04, 0.05, sx * F.planHalf(0.99) * 0.6, F.top(0.99) - 0.17, F.zAt(0.995)));
+    revG.push(box(0.12, 0.04, 0.05, sx * F.planHalf(0.995) * 0.3, F.top(0.995) - 0.17, F.zAt(0.998)));
   }
-  if (s.lights === 'slim') tailG.push(box(s.W * 0.55, 0.025, 0.03, 0, topR - 0.08, F.zAt(0.99)));
+  if (s.lights !== 'round') {
+    // headlamp units wrapped over the front corners: dark housing, chrome
+    // reflector, main lamp + LED running-light strip, clear lens on top
+    trimG.push(...surfacePatch(F, 0.006, 0.084, 12.6, 21.3, 0.003, 6, 10));
+    chromeG.push(...surfacePatch(F, 0.013, 0.075, 13.4, 20.5, 0.005, 6, 10));
+    headG.push(...surfacePatch(F, 0.066, 0.076, 13.6, 20.3, 0.008, 1, 10));
+    headG.push(...surfacePatch(F, 0.026, 0.05, 15.6, 18.6, 0.008, 2, 5));
+    indG.push(...surfacePatch(F, 0.012, 0.028, 13.0, 14.8, 0.008, 2, 3));
+    lensG.push(...surfacePatch(F, 0.008, 0.082, 12.9, 21.1, 0.011, 6, 10));
+  }
+  if (s.lights === 'slim') tailG.push(box(F.planHalf(0.995) * 1.05, 0.022, 0.03, 0, F.top(0.995) - 0.05, F.zAt(0.997)));
 
   // rubber window seal along the glass base, door handles
   {
@@ -446,7 +557,7 @@ export function buildCar(shape, opts = {}) {
       let prev = null;
       for (let i = 0; i <= segs; i++) {
         const t = c0 + 0.01 + (c3 - c0 - 0.02) * (i / segs);
-        const hb = F.half * F.wf(t) * 0.93 - 0.02;
+        const hb = F.cabHalf(t);
         const endT = Math.min((t - c0) / 0.03, (c3 - t) / 0.03, 1);
         const pt = new THREE.Vector3(sx * (hb * (0.75 + 0.25 * Math.max(0, endT)) + 0.006), F.top(t) - 0.02, F.zAt(t));
         if (prev) {
@@ -463,7 +574,7 @@ export function buildCar(shape, opts = {}) {
   const handleG = [];
   for (const zH of bodyPanels(s, F).handles) {
     const t = (s.L / 2 - zH) / s.L;
-    for (const sx of [-1, 1]) handleG.push(box(0.03, 0.03, 0.17, sx * (F.half * F.wf(t) + 0.004), F.top(t) - 0.11, zH));
+    for (const sx of [-1, 1]) handleG.push(box(0.03, 0.03, 0.17, sx * (F.shoulder(t) + F.rTop * 0.35 + 0.012), F.top(t) - F.rTop * 0.9 - 0.04, zH));
   }
   const add = (geos, mat, cast = true) => {
     if (!geos.length) return null;
@@ -617,7 +728,7 @@ export function buildCar(shape, opts = {}) {
     m.needsUpdate = true;
   };
   patch(paint);
-  const TINT = { stock: ['#0b1016', 0.7], light: ['#17222c', 0.82], dark: ['#06090c', 0.92], limo: ['#000000', 0.985] };
+  const TINT = { stock: ['#0b1016', 0.86], light: ['#17222c', 0.78], dark: ['#06090c', 0.92], limo: ['#000000', 0.985] };
   let wingG = null, glowMesh = null;
   const wDeckT = F.top(0.95), wDeckZ = F.zAt(0.95); // body-local (body group already shifted by -cgZ)
   model.applyStyle = (st) => {
