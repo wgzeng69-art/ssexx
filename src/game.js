@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Renderer } from './render/renderer.js';
 import { Environment } from './render/environment.js';
+import { FrameGovernor } from './render/governor.js';
 import { CameraRig } from './render/cameraRig.js';
 import { World } from './world/world.js';
 import { Effects } from './fx/particles.js';
@@ -45,7 +46,9 @@ export class Game {
     this.session = null;
     this.mats = {};
     this.fpsSamples = [];
-    this.qualityStep = 0;
+    // touch devices (iPad) start one detail level lower; the governor raises it if there's room
+    this.qualityStep = TouchControls.isTouchDevice() ? 1 : 0;
+    this.gov = new FrameGovernor(this);
     this.onCarHit = (a, b, vn, x, y, z) => this._carHit(a, b, vn, x, y, z);
   }
 
@@ -149,6 +152,7 @@ export class Game {
 
   applySettings() {
     const s = this.save.settings;
+    this.gov.enabled = s.fps60 !== false;
     const q = s.quality === 'auto' ? (['high', 'medium', 'low'][this.qualityStep] || 'low') : s.quality;
     this.renderer.setQuality(q, this.env);
     this.world.drawDistance = this.renderer.drawDistance;
@@ -631,11 +635,11 @@ export class Game {
   // ------------------------------------------------------------------ loop
   frame(now) {
     requestAnimationFrame((t) => this.frame(t));
+    if (!this.gov.shouldRender(now)) return; // 60 fps cap on 120 Hz screens
     let dt = (now - this.last) / 1000;
     this.last = now;
     if (!(dt > 0)) dt = 1 / 60;
     dt = Math.min(dt, 1 / 20);
-    this._adaptQuality(dt);
     this.input.update(dt);
     this._handleGlobalKeys();
 
@@ -870,19 +874,4 @@ export class Game {
     }
   }
 
-  _adaptQuality(dt) {
-    if (this.save.settings.quality !== 'auto' || this.state === 'loading') return;
-    this.fpsSamples.push(dt);
-    if (this.fpsSamples.length < 180) return;
-    const avg = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
-    this.fpsSamples.length = 0;
-    const fps = 1 / avg;
-    if (fps < 42 && this.qualityStep < 2) {
-      this.qualityStep++;
-      this.applySettings();
-    } else if (fps < 42 && this.renderer.dprScale > 0.6) {
-      this.renderer.dprScale -= 0.15;
-      this.renderer.resize();
-    }
-  }
 }

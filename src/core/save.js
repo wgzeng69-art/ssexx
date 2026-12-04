@@ -4,6 +4,8 @@ const KEY = 'apex-horizon-save-v1';
 
 const DEFAULT_SETTINGS = {
   quality: 'auto',
+  fps60: true,
+  showFps: false,
   handling: 'arcade',
   transmission: 'auto',
   units: 'kmh',

@@ -426,6 +426,9 @@ export class UI {
         <div class="set-col">
           <h3>Graphics</h3>
           ${seg('Quality', 'quality', ['auto', 'low', 'medium', 'high', 'ultra'], cap)}
+          ${seg('Target 60 FPS', 'fps60', [true, false], onoff)}
+          ${seg('Show FPS', 'showFps', [true, false], onoff)}
+          <p class="muted small help">Target 60 FPS lowers the render resolution (and detail on Auto) whenever frames run slow, and raises it again when there's room.</p>
           ${seg('Motion Blur', 'blur', [true, false], onoff)}
           ${slider('Camera Shake', 'shake', 0, 1.5, 0.1)}
           <h3>Driving</h3>
