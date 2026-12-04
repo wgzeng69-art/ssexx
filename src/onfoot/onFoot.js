@@ -359,7 +359,7 @@ export class OnFoot {
     const r = this.char.root;
     r.position.set(this.x, this.y, this.z);
     r.rotation.y = this.heading;
-    this.char.animate(dt, sp, this.air && this.knock <= 0, performance.now() / 1000);
+    this.char.animate(dt, sp, this.air && this.knock <= 0, performance.now() / 1000, this.vy);
   }
 
   updateCamera(dt, cam, snap) {

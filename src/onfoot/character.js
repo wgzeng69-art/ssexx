@@ -13,6 +13,28 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const sstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Periodic Catmull-Rom through evenly spaced keys over one gait cycle (degrees).
+// Cycle 0 = this leg's heel strike. Hip: + flexed forward; knee: + bent;
+// foot: global pitch, + toes down.
+function gaitCurve(keys) {
+  const n = keys.length;
+  return (c) => {
+    const x = (((c % 1) + 1) % 1) * n, i = Math.floor(x), t = x - i;
+    const p0 = keys[(i - 1 + n) % n], p1 = keys[i % n], p2 = keys[(i + 1) % n], p3 = keys[(i + 2) % n];
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  };
+}
+// walking: stance 0-60 %, toe-off ~60 %, knee peak in swing ~70 %
+const WALK_HIP = gaitCurve([30, 25, 15, 5, -5, -10, -5, 10, 25, 32]);
+const WALK_KNEE = gaitCurve([5, 18, 15, 8, 5, 15, 38, 60, 45, 15]);
+const WALK_FOOT = gaitCurve([-15, 0, 0, 0, 2, 12, 32, 12, -2, -12]);
+// running: stance 0-30 %, then flight; high knee and heel recovery in swing
+const RUN_HIP = gaitCurve([35, 20, 5, -10, -15, -5, 20, 45, 55, 45]);
+const RUN_KNEE = gaitCurve([20, 40, 35, 25, 40, 80, 110, 105, 70, 30]);
+const RUN_FOOT = gaitCurve([-5, 2, 8, 28, 38, 25, 10, 0, -5, -8]);
 
 // Fill a [y, r] profile (y descending) with extra rings so bends deform smoothly.
 function densify(profile, step) {
@@ -448,14 +470,17 @@ export class Character {
 
     // ---- head: sculpted face with painted skin, eyes with lids, grown hair
     const HR = 0.1;
+    this.eyes = []; this.lids = [];
     mesh(sculptedHead(HR), face, head);
     for (const sx of [-1, 1]) {
       const ear = new THREE.SphereGeometry(0.026, 14, 10); ear.scale(0.32, 1.25, 0.78); ear.rotateY(sx * 0.3); ear.rotateX(-0.12);
       mesh(ear.translate(sx * 0.087, 0.0, -0.005), skin, head);
       const ex = sx * 0.031, ey = 0.011, ez = 0.071;
-      mesh(new THREE.SphereGeometry(0.0125, 24, 16).translate(ex, ey, ez), eyeM, head);
-      // upper lid with a lash line under its edge, lower lid
-      const up = (r, len, m) => mesh(new THREE.SphereGeometry(r, 20, 10, 0, TAU, 0, len).rotateX(0.62).translate(ex, ey, ez), m, head);
+      const eye = mesh(new THREE.SphereGeometry(0.0125, 24, 16), eyeM, head);
+      eye.position.set(ex, ey, ez); this.eyes.push(eye);
+      // upper lid (blinks) with a lash line under its edge, lower lid
+      const lid = new THREE.Group(); lid.position.set(ex, ey, ez); head.add(lid); this.lids.push(lid);
+      const up = (r, len, m) => mesh(new THREE.SphereGeometry(r, 20, 10, 0, TAU, 0, len).rotateX(0.62), m, lid);
       up(0.0136, Math.PI * 0.235, lash);
       up(0.014, Math.PI * 0.215, skin);
       mesh(new THREE.SphereGeometry(0.0136, 20, 8, 0, TAU, Math.PI * 0.82, Math.PI * 0.18).rotateX(-0.45).translate(ex, ey, ez), skin, head);
@@ -493,58 +518,139 @@ export class Character {
     this.phase = 0;
     this.tumble = 0;
     this.sit = 0; // 0 standing .. 1 seated in a car
+    this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
+    this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
   }
 
-  // speed m/s, airborne, dt; tumble 0..1 lying down
-  animate(dt, speed, air, t) {
-    const run = Math.min(1, Math.max(0, (speed - 2.5) / 3));
-    const moving = Math.min(1, speed / 1.2);
-    this.phase += dt * (speed > 0.2 ? 4 + speed * 1.45 : 0);
-    const ph = this.phase;
-    const amp = (0.42 + run * 0.5) * moving;
-    const s = Math.sin(ph), c = Math.cos(ph);
-    // legs (positive thigh value = swung forward)
-    let lT = s * amp, rT = -s * amp;
-    let lK = Math.max(0, -c) * (0.55 + run * 1.0) * moving + 0.06 + Math.max(0, s) * 0.12 * moving;
-    let rK = Math.max(0, c) * (0.55 + run * 1.0) * moving + 0.06 + Math.max(0, -s) * 0.12 * moving;
-    // arms swing opposite the legs, elbows bend more when running
-    let aL = -s * amp * (0.75 + run * 0.3), aR = s * amp * (0.75 + run * 0.3);
-    let elbowL = 0.18 + run * 1.25 + Math.max(0, aL) * 0.25, elbowR = 0.18 + run * 1.25 + Math.max(0, aR) * 0.25;
-    let lean = run * 0.2 * moving + 0.03 * moving;
-    // idle: breathing and a slow weight shift
-    const idle = 1 - moving;
-    const breathe = Math.sin(t * 1.7) * 0.008 * idle;
-    const shift = Math.sin(t * 0.45) * idle;
-    if (air) { lT = 0.5; rT = -0.25; lK = 1.1; rK = 0.5; aL = 1.0; aR = 0.8; elbowL = elbowR = 0.7; lean = 0.08; }
+  // speed m/s, airborne, t seconds, vy vertical speed; tumble 0..1 lying down, sit 0..1 seated
+  animate(dt, speed, air, t, vy = 0) {
+    dt = Math.min(Math.max(dt, 0), 0.05);
+    const D = DEG;
+    // ---- smoothed inputs: acceleration, turn rate, landing impact, airborne weight
+    const acc = dt > 0 ? (speed - this._sp) / dt : 0;
+    this._sp = speed;
+    this._acc += (clamp(acc, -15, 15) - this._acc) * Math.min(1, dt * 4);
+    const yaw = this.root.rotation.y;
+    let dyaw = this._yaw === null ? 0 : yaw - this._yaw;
+    while (dyaw > Math.PI) dyaw -= TAU;
+    while (dyaw < -Math.PI) dyaw += TAU;
+    this._yaw = yaw;
+    this._turn += ((dt > 0 ? dyaw / dt : 0) - this._turn) * Math.min(1, dt * 5);
+    if (this._wasAir && !air) this._land = clamp(-this._lastVy / 9, 0.3, 1);
+    this._wasAir = air;
+    if (air) this._lastVy = vy;
+    this._land = Math.max(0, this._land - dt * 2.6);
+    this._airW += ((air ? 1 : 0) - this._airW) * Math.min(1, dt * 10);
+    const airW = this._airW, land = this._land * this._land * (3 - 2 * this._land);
 
-    this.legL.up.rotation.x = -lT; this.legR.up.rotation.x = -rT;
-    this.legL.lo.rotation.x = lK; this.legR.lo.rotation.x = rK;
-    // ankles keep the sole roughly flat, with heel strike and toe-off
-    const ankle = (L, thighF, knee) => { L.end.rotation.x = (thighF - knee) * 0.9 + (air ? 0.3 : 0) + Math.max(0, -thighF) * 0.45 * moving - Math.max(0, thighF) * 0.18 * moving; };
-    ankle(this.legL, lT, lK); ankle(this.legR, rT, rK);
-    this.armL.up.rotation.x = -aL; this.armR.up.rotation.x = -aR;
-    this.armL.up.rotation.z = 0.1 + run * 0.08; this.armR.up.rotation.z = -0.1 - run * 0.08;
-    this.armL.lo.rotation.x = -elbowL; this.armR.lo.rotation.x = -elbowR;
-    this.armL.end.rotation.x = 0.1; this.armR.end.rotation.x = 0.1;
-    // hips twist and sway with the stride, shoulders counter-rotate, head stays steady
-    this.body.rotation.y = s * 0.09 * moving;
-    this.body.rotation.z = c * 0.035 * moving * (1 - run * 0.5) + shift * 0.02;
-    this.chest.rotation.y = -s * 0.16 * moving * (1 + run * 0.4);
-    this.chest.rotation.z = -c * 0.03 * moving - shift * 0.015;
-    this.chest.rotation.x = 0;
-    this.chest.scale.set(1 + breathe * 0.6, 1, 1 + breathe);
-    this.neck.rotation.y = -(this.body.rotation.y + this.chest.rotation.y) * 0.85;
-    this.neck.rotation.z = -(this.body.rotation.z + this.chest.rotation.z) * 0.8;
-    this.body.rotation.x = lean + this.tumble * -1.45;
-    this.body.position.x = shift * 0.012;
-    this.body.position.y = 0.95 - this.tumble * 0.75 + (Math.abs(c) - 0.6) * 0.035 * moving * (1 + run) + breathe * 0.5;
-    if (this.tumble > 0.01) { // sprawled
-      const k = this.tumble;
-      this.armL.up.rotation.z = 0.1 + k * 1.2; this.armR.up.rotation.z = -0.1 - k * 1.2;
-      this.legL.up.rotation.z = k * 0.3; this.legR.up.rotation.z = -k * 0.3;
-    } else { this.legL.up.rotation.z = 0; this.legR.up.rotation.z = 0; }
-    this.neck.rotation.x = -lean * 0.7;
-    // seated (getting in / out of the car): thighs forward, knees bent, hands on the wheel
+    // ---- gait: cadence and stride from speed, walk/run blend
+    const runW = sstep(2.6, 3.8, speed);
+    const move = sstep(0.05, 0.7, speed);
+    const idle = 1 - move;
+    const f = lerp(0.55 + 0.27 * speed, 1.15 + 0.075 * speed, runW); // cycles per second
+    if (!air && speed > 0.05) this.phase += TAU * f * dt;
+    const c = this.phase / TAU, ph = this.phase;
+    const stride = speed / f;
+    const sW = clamp((0.6 * stride) / 0.65, 0.3, 1.6), sR = clamp((0.3 * stride) / 0.69, 0.5, 1.5);
+    const leg = (cc) => {
+      const Fw = 10 + (WALK_HIP(cc) - 10) * sW, Kw = WALK_KNEE(cc) * (0.6 + 0.4 * Math.min(1, sW)), Pw = WALK_FOOT(cc) * Math.min(1, sW);
+      const Fr = 10 + (RUN_HIP(cc) - 10) * sR, Kr = RUN_KNEE(cc) * (0.85 + 0.15 * Math.min(1.2, sR)), Pr = RUN_FOOT(cc);
+      return [lerp(Fw, Fr, runW) * move * D, lerp(Kw, Kr, runW) * move * D, lerp(Pw, Pr, runW) * move * D];
+    };
+    let [FL, KL, PL] = leg(c), [FR, KR, PR] = leg(c + 0.5);
+    // relaxed stance: weight drifts from leg to leg, the free knee softens
+    const wsh = Math.sin(t * 0.31) * 0.7 + Math.sin(t * 0.13 + 1) * 0.3;
+    KL += idle * 8 * D * Math.max(0, -wsh); FL += idle * 3 * D * Math.max(0, -wsh);
+    KR += idle * 8 * D * Math.max(0, wsh); FR += idle * 3 * D * Math.max(0, wsh);
+    // airborne: reach on take-off, tuck at the top, legs reach down to land
+    if (airW > 0.001) {
+      const a = sstep(3, -3, vy);
+      const mixA = (v, target) => v + (target - v) * airW;
+      FL = mixA(FL, lerp(40, 28, a) * D); KL = mixA(KL, lerp(75, 30, a) * D); PL = mixA(PL, lerp(15, 0, a) * D);
+      FR = mixA(FR, lerp(-5, 12, a) * D); KR = mixA(KR, lerp(45, 22, a) * D); PR = mixA(PR, lerp(30, 5, a) * D);
+    }
+    // landing: knees and hips absorb the impact
+    FL += land * 32 * D; FR += land * 28 * D; KL += land * 55 * D; KR += land * 50 * D;
+    // ankles: keep the requested foot pitch (heel strike, roll, toe-off)
+    const legs = [[this.legL, FL, KL, PL], [this.legR, FR, KR, PR]];
+    for (const [L, F, K, P] of legs) {
+      L.up.rotation.set(-F, 0, 0);
+      L.lo.rotation.set(K, 0, 0);
+      L.end.rotation.set(P + F - K, 0, 0);
+    }
+    // hips sit as high as the longer leg allows, so the planted foot stays on the ground
+    const reach = (F, K, P) => 0.45 * Math.cos(F) + 0.35 * Math.cos(F - K) + (P > 0 ? 0.09 * Math.cos(P) + 0.17 * Math.sin(P) : 0.09 * Math.cos(P) + 0.07 * Math.sin(-P));
+    let h = Math.max(reach(FL, KL, PL), reach(FR, KR, PR));
+    h += runW * move * 0.055 * (0.5 - 0.5 * Math.cos(2 * TAU * (c - 0.175))); // flight phase
+    h = lerp(h, 0.89 - land * 0.0, airW);
+
+    // ---- pelvis and torso
+    const wk = move * (1 - runW) * Math.min(1, sW), rn = move * runW;
+    const breathe = Math.sin(t * 1.6) * (0.6 + 0.4 * runW * move + 0.6 * land);
+    const body = this.body, chest = this.chest, neck = this.neck;
+    body.rotation.y = -(0.1 * wk + 0.07 * rn) * Math.cos(ph);
+    let roll = (0.05 * wk + 0.03 * rn) * Math.sin(ph + 0.6) + idle * wsh * 0.035;
+    roll += clamp(-this._turn * speed * 0.025, -0.3, 0.3) * (1 - airW);
+    body.rotation.z = roll;
+    body.position.x = (0.018 * wk + 0.008 * rn) * Math.sin(ph + 0.6) + idle * wsh * 0.018;
+    body.position.z = 0;
+    let lean = 0.045 * wk + 0.17 * rn + clamp(this._acc * 0.02, -0.12, 0.16) * (1 - airW) + 0.28 * land + airW * lerp(0.15, 0.02, sstep(3, -3, vy));
+    body.rotation.x = lean;
+    body.position.y = h + 0.06 + breathe * 0.002;
+    chest.rotation.set(0.02 * idle + 0.03 * rn, (0.18 * wk + 0.22 * rn) * Math.cos(ph), -roll * 0.65);
+    chest.scale.set(1 + breathe * 0.004, 1, 1 + breathe * 0.007);
+    // head stays level and looks ahead; idle glances around
+    const look = idle * (0.38 * Math.sin(t * 0.17) * Math.sin(t * 0.071 + 2) + 0.12 * Math.sin(t * 0.53));
+    neck.rotation.set(-lean * 0.65 - chest.rotation.x + idle * 0.07 * Math.sin(t * 0.23) + land * 0.1,
+      -(body.rotation.y + chest.rotation.y) * 0.9 + look, -(roll + chest.rotation.z) * 0.85);
+    for (const e of this.eyes) { e.rotation.y = look * 0.6; e.rotation.x = 0; }
+    // blinks every few seconds
+    this._blink -= dt;
+    if (this._blink < -0.14) this._blink = 2 + Math.random() * 3.5;
+    const b = this._blink < 0 ? Math.sin((-this._blink / 0.14) * Math.PI) : 0;
+    for (const l of this.lids) l.rotation.x = 0.95 * b;
+
+    // ---- arms swing against the legs; elbows bend more when running
+    const aw = lerp(0.3 * Math.min(1.3, sW), 0.75, runW) * move;
+    // runners swing the arm further back than forward and keep the hand near the chest
+    const fwd = (a) => (a > 0 ? a * (1 - 0.4 * runW) : a);
+    let aL = fwd(-aw * Math.cos(ph - 0.35)), aR = fwd(aw * Math.cos(ph - 0.35));
+    let eL = lerp(0.2, 1.5, runW * move) + Math.max(0, aL) * lerp(0.45, 0.15, runW) - Math.max(0, -aL) * 0.25 * runW + idle * 0.12;
+    let eR = lerp(0.2, 1.5, runW * move) + Math.max(0, aR) * lerp(0.45, 0.15, runW) - Math.max(0, -aR) * 0.25 * runW + idle * 0.12;
+    let abL = 0.07 + rn * 0.06, abR = 0.07 + rn * 0.06;
+    let crossL = rn * 0.12 * Math.max(0, aL), crossR = rn * 0.12 * Math.max(0, aR);
+    if (airW > 0.001) {
+      const a = sstep(3, -3, vy);
+      // arms drive upward on take-off, then open out for balance on the way down
+      aL += (lerp(1.9, 0.3, a) - aL) * airW; aR += (lerp(1.7, 0.2, a) - aR) * airW;
+      eL += (lerp(0.45, 0.35, a) - eL) * airW; eR += (lerp(0.5, 0.35, a) - eR) * airW;
+      abL += lerp(0.15, 0.75, a) * airW; abR += lerp(0.15, 0.75, a) * airW;
+    }
+    aL += land * 0.45; aR += land * 0.4; eL += land * 0.4; eR += land * 0.4;
+    this.armL.up.rotation.set(-aL, crossL, abL);
+    this.armR.up.rotation.set(-aR, -crossR, -abR);
+    this.armL.lo.rotation.set(-eL, 0, 0);
+    this.armR.lo.rotation.set(-eR, 0, 0);
+    this.armL.end.rotation.set(0.1 + rn * 0.2, 0, 0);
+    this.armR.end.rotation.set(0.1 + rn * 0.2, 0, 0);
+
+    // ---- knocked over: thrown onto the back, limbs flailing on the way down
+    const k1 = this.tumble;
+    if (k1 > 0.01) {
+      const fl = Math.sin(Math.PI * k1) * 0.5;
+      body.rotation.x = lerp(body.rotation.x, -1.45, k1);
+      body.position.y = lerp(body.position.y, 0.2, k1);
+      this.armL.up.rotation.z = lerp(abL, 1.3, k1) + fl * Math.sin(t * 11);
+      this.armR.up.rotation.z = lerp(-abR, -1.3, k1) - fl * Math.sin(t * 9 + 1);
+      this.armL.up.rotation.x = lerp(this.armL.up.rotation.x, -0.4, k1); this.armR.up.rotation.x = lerp(this.armR.up.rotation.x, -0.2, k1);
+      this.legL.up.rotation.z = k1 * 0.3; this.legR.up.rotation.z = -k1 * 0.3;
+      this.legL.up.rotation.x = lerp(this.legL.up.rotation.x, -0.3, k1) + fl * Math.sin(t * 8);
+      this.legR.up.rotation.x = lerp(this.legR.up.rotation.x, -0.1, k1) - fl * Math.sin(t * 7);
+      this.legL.lo.rotation.x = lerp(this.legL.lo.rotation.x, 0.4, k1); this.legR.lo.rotation.x = lerp(this.legR.lo.rotation.x, 0.2, k1);
+      neck.rotation.x = lerp(neck.rotation.x, 0.4, k1);
+    }
+
+    // ---- seated (getting in / out of the car): thighs forward, knees bent, hands on the wheel
     const k = this.sit;
     if (k > 0.001) {
       const mix = (o, v) => { o.rotation.x += (v - o.rotation.x) * k; };
@@ -553,9 +659,11 @@ export class Character {
       mix(this.legL.end, 0); mix(this.legR.end, 0);
       mix(this.armL.up, -1.0); mix(this.armR.up, -1.0);
       mix(this.armL.lo, -0.7); mix(this.armR.lo, -0.7);
-      this.body.rotation.x += (-0.12 - this.body.rotation.x) * k;
-      this.body.rotation.y *= 1 - k; this.chest.rotation.y *= 1 - k; this.neck.rotation.y *= 1 - k;
-      this.body.position.y += (0.5 - this.body.position.y) * k;
+      for (const o of [this.armL.up, this.armR.up, this.legL.up, this.legR.up]) { o.rotation.y *= 1 - k; o.rotation.z *= 1 - k; }
+      body.rotation.x += (-0.12 - body.rotation.x) * k;
+      body.rotation.z *= 1 - k; body.position.x *= 1 - k;
+      body.rotation.y *= 1 - k; chest.rotation.y *= 1 - k; neck.rotation.y *= 1 - k;
+      body.position.y += (0.5 - body.position.y) * k;
     }
   }
 }
