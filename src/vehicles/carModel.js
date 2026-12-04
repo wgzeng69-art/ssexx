@@ -35,6 +35,9 @@ function getShared() {
   sharedMats.tire = new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: 0.92, map: _tireTex });
   sharedMats.disc = new THREE.MeshStandardMaterial({ color: '#6d6f73', roughness: 0.4, metalness: 0.9 });
   sharedMats.plate = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 });
+  sharedMats.lens = new THREE.MeshPhysicalMaterial({ color: '#ffffff', metalness: 0, roughness: 0.04, transparent: true, opacity: 0.18, envMapIntensity: 1.4, depthWrite: false });
+  sharedMats.grille = new THREE.MeshStandardMaterial({ map: makeGrilleTexture(), color: '#ffffff', roughness: 0.5, metalness: 0.35 });
+  sharedMats.handle = new THREE.MeshStandardMaterial({ color: '#2a2c30', roughness: 0.3, metalness: 0.7 });
   sharedMats.taxiSign = new THREE.MeshStandardMaterial({ color: '#fff7c2', emissive: '#ffd34d', emissiveIntensity: 0.6 });
   return sharedMats;
 }
@@ -72,10 +75,55 @@ function bodyFunctions(s) {
   return { top, wf, bot, zf, zr, Ra, zAt, arch, half, dipAt };
 }
 
+// Where the shut lines go (body-local z/x/y): doors, hood, boot lid, bumpers, fuel flap.
+function bodyPanels(s, F) {
+  const [c0, , , c3] = s.cab;
+  const cabLen = (c3 - c0) * s.L;
+  const zDF = F.zAt(c0 + 0.01);
+  const four = cabLen > 2.35 && !s.hatch;
+  const zMid = four ? F.zAt(c0 + (c3 - c0) * 0.47) : -99;
+  const zDR = four ? F.zAt(c0 + (c3 - c0) * 0.84) : F.zAt(c0 + (c3 - c0) * 0.5);
+  const handles = four ? [zMid + 0.2, zDR + 0.2] : [zDR + 0.2];
+  return {
+    handles,
+    door: new THREE.Vector4(zDF, zMid, zDR, s.sill + 0.1),
+    ht: new THREE.Vector4(F.zAt(c0 - 0.015), F.half * 0.7, F.zAt(Math.min(0.97, c3 + 0.02)), F.half * 0.66),
+    bmp: new THREE.Vector4(F.zAt(0.075), F.zAt(0.935), F.zAt(Math.min(0.93, c3 + 0.03)), F.top(Math.min(0.93, c3 + 0.03)) - 0.13),
+  };
+}
+
+function makeGrilleTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#050506'; ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = '#3a3c40'; ctx.lineWidth = 2.2;
+  const r = 8, h = r * Math.sqrt(3);
+  for (let row = -1; row < 6; row++) for (let col = -1; col < 10; col++) {
+    const cx = col * r * 1.5, cy = row * h + (col % 2 ? h / 2 : 0);
+    ctx.beginPath();
+    for (let k = 0; k <= 6; k++) { const a = k * Math.PI / 3; ctx[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(4.5, 1.2);
+  t.anisotropy = 4;
+  return t;
+}
+
+const smoothstepJS = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
 function sectionPoint(a, b, c, n, theta, taper, dip, out) {
   const ct = Math.cos(theta), st = Math.sin(theta);
-  let x = a * Math.sign(ct) * Math.pow(Math.abs(ct), 2 / n);
-  let y = b * Math.sign(st) * Math.pow(Math.abs(st), 2 / n);
+  // crisper shoulders above, a softer tuck-under toward the sills below
+  const ne = st > 0 ? n * 1.22 : n * 0.86;
+  let x = a * Math.sign(ct) * Math.pow(Math.abs(ct), 2 / ne);
+  let y = b * Math.sign(st) * Math.pow(Math.abs(st), 2 / ne);
+  // shoulder crease: the flank steps in slightly above mid-height
+  const hr = y / b;
+  x *= 1 - 0.016 * smoothstepJS(0.12, 0.3, hr) - 0.02 * smoothstepJS(-0.35, -0.85, hr);
   if (y > 0) {
     x *= 1 - taper * (y / b);
     const q = 1 - (x / a) * (x / a);
@@ -86,7 +134,7 @@ function sectionPoint(a, b, c, n, theta, taper, dip, out) {
 }
 
 function loftBody(s, F) {
-  const SL = 64, SR = 28;
+  const SL = 72, SR = 44;
   const pos = [];
   const idx = [];
   const tmp = [0, 0];
@@ -174,6 +222,14 @@ function cabinPatch(s, F, t0, t1, th0, th1, grow, segT = 18, segA = 16) {
 function box(w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
   const g = new THREE.BoxGeometry(w, h, d);
   if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+  g.translate(x, y, z);
+  return g;
+}
+// box offset in its own rotated frame (for parts nested inside a tilted housing)
+function obox(w, h, d, ox, oy, oz, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(ox, oy, oz);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
   g.translate(x, y, z);
   return g;
 }
@@ -307,7 +363,8 @@ export function buildCar(shape, opts = {}) {
   const halfR = F.half * F.wf(0.97);
   const topF = F.top(0.04), topR = F.top(0.97);
   // grille & lower intake
-  trimG.push(box(s.W * 0.5, 0.16, 0.12, 0, s.sill + 0.14, zF - 0.02));
+  trimG.push(box(s.W * 0.52, 0.18, 0.1, 0, s.sill + 0.14, zF - 0.04));
+  const grilleG = [box(s.W * 0.48, 0.14, 0.02, 0, s.sill + 0.14, zF + 0.012)];
   if (s.lights === 'round') {
     chromeG.push(box(s.W * 0.56, 0.035, 0.1, 0, s.sill + 0.24, zF));
     trimG.push(box(s.W * 0.56, 0.18, 0.1, 0, topF - 0.17, zF + 0.0));
@@ -358,22 +415,56 @@ export function buildCar(shape, opts = {}) {
   const tailMat = new THREE.MeshStandardMaterial({ color: '#5a0508', emissive: '#ff1a1a', emissiveIntensity: 0.6, roughness: 0.3 });
   const indMat = new THREE.MeshStandardMaterial({ color: '#5a3a05', emissive: '#ff9a1a', emissiveIntensity: 0, roughness: 0.3 });
   const revMat = new THREE.MeshStandardMaterial({ color: '#cfcfcf', emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.3 });
-  const headG = [], tailG = [], indG = [], revG = [];
+  const headG = [], tailG = [], indG = [], revG = [], lensG = [];
   const slope = Math.atan2(F.top(0.12) - F.top(0.02), s.L * 0.1);
   for (const sx of [-1, 1]) {
     if (s.lights === 'round') {
       headG.push(strip(cyl(0.085, 0.085, 0.06, 16, sx * halfF * 0.68, topF - 0.17, zF + 0.02)));
       headG.push(strip(cyl(0.065, 0.065, 0.06, 16, sx * halfF * 0.45, topF - 0.17, zF + 0.02)));
     } else {
-      headG.push(box(0.36, 0.05, 0.22, sx * halfF * 0.66, F.top(0.05) - 0.025, F.zAt(0.05), slope, sx * -0.18, 0));
+      const hx = sx * halfF * 0.66, hy = F.top(0.05) - 0.025, hz = F.zAt(0.05), ry = sx * -0.18;
+      trimG.push(obox(0.38, 0.05, 0.24, 0, -0.006, 0, hx, hy, hz, slope, ry, 0)); // housing
+      chromeG.push(obox(0.33, 0.02, 0.2, 0, 0.012, 0, hx, hy, hz, slope, ry, 0)); // reflector
+      headG.push(obox(0.33, 0.014, 0.025, 0, 0.022, 0.085, hx, hy, hz, slope, ry, 0)); // DRL strip
+      headG.push(obox(0.07, 0.03, 0.07, sx * -0.08, 0.02, 0, hx, hy, hz, slope, ry, 0)); // projector
+      headG.push(obox(0.07, 0.03, 0.07, sx * 0.04, 0.02, 0, hx, hy, hz, slope, ry, 0));
+      lensG.push(obox(0.37, 0.012, 0.23, 0, 0.034, 0, hx, hy, hz, slope, ry, 0)); // lens cover
     }
     indG.push(box(0.1, 0.035, 0.08, sx * halfF * 0.9, F.top(0.04) - 0.09, F.zAt(0.04)));
     tailG.push(box(0.34, 0.065, 0.06, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0));
+    trimG.push(obox(0.37, 0.09, 0.05, 0, 0, 0.012, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0)); // tail surround
+    lensG.push(obox(0.35, 0.07, 0.02, 0, 0, -0.035, sx * halfR * 0.68, topR - 0.1, F.zAt(0.985), 0, sx * 0.25, 0));
     indG.push(box(0.1, 0.04, 0.05, sx * halfR * 0.9, topR - 0.17, F.zAt(0.98)));
     revG.push(box(0.12, 0.04, 0.05, sx * halfR * 0.42, topR - 0.17, F.zAt(0.985)));
   }
   if (s.lights === 'slim') tailG.push(box(s.W * 0.55, 0.025, 0.03, 0, topR - 0.08, F.zAt(0.99)));
 
+  // rubber window seal along the glass base, door handles
+  {
+    const segs = 22;
+    for (const sx of [-1, 1]) {
+      let prev = null;
+      for (let i = 0; i <= segs; i++) {
+        const t = c0 + 0.01 + (c3 - c0 - 0.02) * (i / segs);
+        const hb = F.half * F.wf(t) * 0.93 - 0.02;
+        const endT = Math.min((t - c0) / 0.03, (c3 - t) / 0.03, 1);
+        const pt = new THREE.Vector3(sx * (hb * (0.75 + 0.25 * Math.max(0, endT)) + 0.006), F.top(t) - 0.02, F.zAt(t));
+        if (prev) {
+          const len = pt.distanceTo(prev);
+          const g = new THREE.BoxGeometry(0.022, 0.022, len + 0.004);
+          g.lookAt(new THREE.Vector3().subVectors(pt, prev));
+          g.translate((pt.x + prev.x) / 2, (pt.y + prev.y) / 2, (pt.z + prev.z) / 2);
+          trimG.push(g);
+        }
+        prev = pt;
+      }
+    }
+  }
+  const handleG = [];
+  for (const zH of bodyPanels(s, F).handles) {
+    const t = (s.L / 2 - zH) / s.L;
+    for (const sx of [-1, 1]) handleG.push(box(0.03, 0.03, 0.17, sx * (F.half * F.wf(t) + 0.004), F.top(t) - 0.11, zH));
+  }
   const add = (geos, mat, cast = true) => {
     if (!geos.length) return null;
     const m = new THREE.Mesh(merge(geos), mat);
@@ -387,6 +478,12 @@ export function buildCar(shape, opts = {}) {
   add(trimG, M.trim);
   add(chromeG, M.chrome);
   add(plates, M.plate, false);
+  add(lensG, M.lens, false);
+  add(handleG, M.handle, false);
+  {
+    const gm = new THREE.Mesh(grilleG[0], M.grille);
+    body.add(gm);
+  }
   add(headG, headMat, false);
   add(tailG, tailMat, false);
   add(indG, indMat, false);
@@ -470,26 +567,56 @@ export function buildCar(shape, opts = {}) {
   };
 
   // ---- cosmetic shop items (stripes, wing, tint, underglow, headlight colour)
-  const stripeU = { uSt: { value: 0 }, uStC: { value: new THREE.Color('#ffffff') }, uHalf: { value: s.W / 2 } };
+  const panelInfo = bodyPanels(s, F);
+  const stripeU = {
+    uSt: { value: 0 }, uStC: { value: new THREE.Color('#ffffff') }, uHalf: { value: s.W / 2 },
+    uDoorZ: { value: panelInfo.door }, uHT: { value: panelInfo.ht }, uBmp: { value: panelInfo.bmp },
+  };
   const patch = (m) => {
     if (m.userData.striped) return;
     m.userData.striped = true;
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, stripeU);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP; uniform int uSt; uniform vec3 uStC; uniform float uHalf;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjP; varying vec3 vObjN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjP = position; vObjN = objectNormal;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vObjP; varying vec3 vObjN; uniform int uSt; uniform vec3 uStC; uniform float uHalf;
+        uniform vec4 uDoorZ; uniform vec4 uHT; uniform vec4 uBmp;
+        float shut(float d, float w) { float fw = fwidth(d); return 1.0 - smoothstep(w, w + fw * 1.5, abs(d)); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         float ax = abs(vObjP.x) / uHalf; float sm = 0.0;
         if (uSt == 1) sm = step(ax, 0.15);
         else if (uSt == 2) sm = step(0.07, ax) * step(ax, 0.2);
         else if (uSt == 3) sm = step(0.14, ax) * step(ax, 0.5);
         else if (uSt == 4) sm = max(step(ax, 0.1), step(0.2, ax) * step(ax, 0.27));
-        diffuseColor.rgb = mix(diffuseColor.rgb, uStC, sm);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStC, sm);
+        // panel shut lines
+        {
+          vec3 on = normalize(vObjN);
+          float sideF = smoothstep(0.45, 0.7, abs(on.x)), topF = smoothstep(0.5, 0.75, on.y);
+          const float w = 0.0035;
+          float above = step(uDoorZ.w - 0.01, vObjP.y);
+          float pl = 0.0;
+          pl = max(pl, sideF * above * shut(vObjP.z - uDoorZ.x, w));
+          pl = max(pl, sideF * above * shut(vObjP.z - uDoorZ.y, w));
+          pl = max(pl, sideF * above * shut(vObjP.z - uDoorZ.z, w));
+          pl = max(pl, sideF * shut(vObjP.y - uDoorZ.w, w) * step(uDoorZ.z, vObjP.z) * step(vObjP.z, uDoorZ.x));
+          pl = max(pl, topF * shut(vObjP.z - uHT.x, w) * step(abs(vObjP.x), uHT.y));
+          pl = max(pl, topF * shut(abs(vObjP.x) - uHT.y, w) * step(uHT.x, vObjP.z));
+          pl = max(pl, topF * shut(vObjP.z - uHT.z, w) * step(abs(vObjP.x), uHT.w));
+          pl = max(pl, topF * shut(abs(vObjP.x) - uHT.w, w) * step(vObjP.z, uHT.z));
+          pl = max(pl, sideF * shut(vObjP.z - uBmp.x, w));
+          pl = max(pl, sideF * shut(vObjP.z - uBmp.y, w));
+          pl = max(pl, sideF * step(0.0, vObjP.x) * shut(length(vec2(vObjP.z - uBmp.z, vObjP.y - uBmp.w)) - 0.065, w * 0.8));
+          float px = length(fwidth(vObjP));
+          pl *= 1.0 - smoothstep(0.008, 0.035, px);
+          diffuseColor.rgb *= 1.0 - pl * 0.85;
+        }`);
     };
-    m.customProgramCacheKey = () => 'stripes1';
+    m.customProgramCacheKey = () => 'paint2';
     m.needsUpdate = true;
   };
+  patch(paint);
   const TINT = { stock: ['#0b1016', 0.7], light: ['#17222c', 0.82], dark: ['#06090c', 0.92], limo: ['#000000', 0.985] };
   let wingG = null, glowMesh = null;
   const wDeckT = F.top(0.95), wDeckZ = F.zAt(0.95); // body-local (body group already shifted by -cgZ)

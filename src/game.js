@@ -21,11 +21,12 @@ import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
 import { OnFoot } from './onfoot/onFoot.js';
 import { Grass } from './fx/grass.js';
+import { CarReflections } from './render/reflection.js';
 import { WIND } from './world/props.js';
 import { Collectibles, TOKEN_REWARD, TOKEN_BONUS } from './world/collectibles.js';
 
 const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 12, aether: 8, spectre: 8 };
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
+const _v = new THREE.Vector3(), _vr = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
 
 const _tp = { x: 0, y: 0, z: 0, heading: 0, index: 0 };
 export class Game {
@@ -64,6 +65,8 @@ export class Game {
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.grass = new Grass(this.scene, this.world);
+    this.carReflect = new CarReflections(this.renderer.r, this.scene);
+    this.carReflect.hide.push(this.grass.mesh);
     this.cam = new CameraRig(this.renderer.camera);
     this.onFoot = new OnFoot(this);
     this.tokens = new Collectibles(this.scene, this.world);
@@ -139,6 +142,7 @@ export class Game {
     this.renderer.setQuality(q, this.env);
     this.world.drawDistance = this.renderer.drawDistance;
     if (this.grass) this.grass.setDensity(this.renderer.grassDensity);
+    if (this.carReflect) this.carReflect.setEnabled(this.renderer.reflections);
     this.renderer.camera.far = Math.max(3000, this.renderer.drawDistance * 2.6);
     this.renderer.camera.updateProjectionMatrix();
     this.cam.shakeScale = s.shake;
@@ -717,6 +721,7 @@ export class Game {
     fin.uVignette.value = this.state === 'race' ? 0.35 + Math.min(0.3, sp / 300) : 0.5;
     fin.uFlash.value = env.lightning * 0.08;
     this.renderer.r.toneMappingExposure = 1.0 + env.darkness * 0.25;
+    this.carReflect.update(foot || !p ? null : p.model, _vr.set(p.x, p.y + 1.1, p.z));
     this.renderer.render();
 
     // audio

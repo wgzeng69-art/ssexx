@@ -56,10 +56,10 @@ const FinalShader = {
 };
 
 export const QUALITY = {
-  low: { dpr: 0.75, shadow: 1024, bloom: false, blur: false, draw: 1400, shadows: true, msaa: 0, grass: 0 },
-  medium: { dpr: 1, shadow: 2048, bloom: true, blur: true, draw: 2200, shadows: true, msaa: 2, grass: 0.55 },
-  high: { dpr: 1.25, shadow: 2048, bloom: true, blur: true, draw: 3200, shadows: true, msaa: 4, grass: 1 },
-  ultra: { dpr: 2, shadow: 4096, bloom: true, blur: true, draw: 4200, shadows: true, msaa: 4, grass: 1.4 },
+  low: { dpr: 0.75, shadow: 1024, bloom: false, blur: false, draw: 1400, shadows: true, msaa: 0, grass: 0, reflect: false },
+  medium: { dpr: 1, shadow: 2048, bloom: true, blur: true, draw: 2200, shadows: true, msaa: 2, grass: 0.55, reflect: false },
+  high: { dpr: 1.25, shadow: 2048, bloom: true, blur: true, draw: 3200, shadows: true, msaa: 4, grass: 1, reflect: true },
+  ultra: { dpr: 2, shadow: 4096, bloom: true, blur: true, draw: 4200, shadows: true, msaa: 4, grass: 1.4, reflect: true },
 };
 
 export class Renderer {
@@ -95,6 +95,7 @@ export class Renderer {
     this.blurEnabled = Q.blur;
     this.drawDistance = Q.draw;
     this.grassDensity = Q.grass;
+    this.reflections = Q.reflect;
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
       if (rt.samples !== Q.msaa) { rt.samples = Q.msaa; rt.dispose(); }
     }
