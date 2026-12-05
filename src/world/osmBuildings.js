@@ -289,10 +289,26 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   for (const p of P) { p.area = polyArea(p.pts); if (p.area < 0) { p.pts.reverse(); p.area = -p.area; } }
   P.sort((a, b) => b.area - a.area);
   const goodP = [];
+  let nFold = 0;
+  const cross = (a, b, c, d) => {
+    const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  const selfCross = (pts) => {
+    const n = pts.length;
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return true;
+    }
+    return false;
+  };
   for (const p of P) {
     if (skip(p.x, p.z)) { nDrop++; continue; }
     const r = res.fixPoly(p.pts);
     if (!r) { nDrop++; continue; }
+    // pushing corners off a street can fold the outline over itself: its
+    // walls would face inward (hollow from outside), so drop it
+    if (r === 2 && (polyArea(p.pts) <= p.area * 0.3 || selfCross(p.pts))) { nDrop++; nFold++; continue; }
     if (r === 2) nCut++;
     p.area = polyArea(p.pts);
     res.claimPoly(p.pts);
@@ -555,7 +571,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const signAnim = signPool(signs, group, mats);
   const shops = createGlassShops(glassList, { group, ATLAS, SHOP, boxGeo: box });
   const animate = (dt, cam) => { signAnim(dt, cam); shops.animate(dt, cam); };
-  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
+  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped (${nFold} folded), ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
   return { animate };
 }
 
@@ -708,7 +724,7 @@ function signPool(signs, group, mats) {
 }
 
 // ---------------------------------------------------------------- fitting
-function resolver(net, nearRoad) {
+export function resolver(net, nearRoad) {
   const Y = net.roadY, o = {};
   // how far (x, z) is inside a street + its pavement (> 0 = inside), and
   // the way out (o.nx, o.nz)

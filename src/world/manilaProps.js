@@ -1,3 +1,4 @@
+import { resolver } from './osmBuildings.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GeoBuilder } from './geomUtil.js';
@@ -63,9 +64,20 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   const B = {}; // GeoBuilders per material
   const P = {}; // primitive geometries per material (merged at the end)
   const gb = (k) => (B[k] ||= new GeoBuilder());
+  // big blocks are trimmed back off streets and pavements (dropped when
+  // mostly on one), like the mapped buildings
+  const fit = resolver(track.net, () => true);
+  let nTrim = 0, nGone = 0;
   const box = (k, x, y, z, w, h, d, yaw = 0, solid = true, tile = [4, 4]) => {
-    gb(k).box(x + OX, y + h / 2, z + OZ, w, h, d, yaw, tile);
-    if (solid) obstacles.push({ x: x + OX, z: z + OZ, w, d, yaw, h: y + h });
+    let X = x + OX, Z = z + OZ;
+    if (w * d >= 120) {
+      const b = { x: X, z: Z, w, d, yaw };
+      const r = fit.fixBox(b);
+      if (!r) { nGone++; return; }
+      if (r === 2) { nTrim++; X = b.x; Z = b.z; w = b.w; d = b.d; }
+    }
+    gb(k).box(X, y + h / 2, Z, w, h, d, yaw, tile);
+    if (solid) obstacles.push({ x: X, z: Z, w, d, yaw, h: y + h });
   };
   const prim = (k, geo, x, y, z, yaw = 0, sx = 1, sy = 1, sz = 1) => {
     geo.scale(sx, sy, sz);
@@ -91,6 +103,8 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   };
   const glowMats = [];
   const sign = (text, x, y, z, yaw, w = 14, bg = '#1c3f73', fg = '#ffffff') => {
+    // a building sign whose wall was trimmed back off a street would float over it
+    if (y > gy(x, z) + 4 && fit.corridor(x + OX, z + OZ) > 0) return;
     const tex = makeSignTexture(Array.isArray(text) ? text : [text], bg, fg);
     const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.15, roughness: 0.5 });
     glowMats.push([m, 0.15, 1.4]);
@@ -140,6 +154,10 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   };
   const tower = (x, z, w, d, h, yaw, fac = 1, crown = true) => {
     const y = gy(x, z) - 1;
+    const b = { x: x + OX, z: z + OZ, w, d, yaw };
+    const r = fit.fixBox(b);
+    if (!r) { nGone++; return; }
+    if (r === 2) { nTrim++; x = b.x - OX; z = b.z - OZ; w = b.w; d = b.d; }
     const f = mats.facades[fac % mats.facades.length];
     (B['fac' + fac] ||= new GeoBuilder()).box(x + OX, y + h / 2, z + OZ, w, h, d, yaw, FACADE_TILE[fac] || [18, 35]);
     B['fac' + fac].mat = f;
@@ -427,6 +445,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     group.add(mesh);
   }
   (mats.townGlow ||= []).push(...glowMats);
+  console.info(`landmarks: ${nTrim} blocks trimmed off streets, ${nGone} dropped`);
   return { animate };
 }
 
