@@ -61,6 +61,18 @@ export class World {
     progress(0.9, 'Final touches');
   }
 
+  addObstacle(o) {
+    this.obstacles.push(o);
+    const rad = o.r || Math.hypot(o.w, o.d) / 2, CELL = this._cell;
+    for (let gx = Math.floor((o.x - rad) / CELL); gx <= Math.floor((o.x + rad) / CELL); gx++) {
+      for (let gz = Math.floor((o.z - rad) / CELL); gz <= Math.floor((o.z + rad) / CELL); gz++) {
+        const k = gx + ',' + gz;
+        if (!this.obGrid.has(k)) this.obGrid.set(k, []);
+        this.obGrid.get(k).push(o);
+      }
+    }
+  }
+
   obstaclesNear(x, z) {
     return this.obGrid.get(Math.floor(x / this._cell) + ',' + Math.floor(z / this._cell)) || [];
   }

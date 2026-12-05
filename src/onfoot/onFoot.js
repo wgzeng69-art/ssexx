@@ -133,6 +133,10 @@ export class OnFoot {
     c.animate(dt, sp, false, performance.now() / 1000, 0);
   }
 
+  // eat something from a street stall: hand to mouth a few times, then a
+  // sprint boost for a while
+  eat(bites = 4) { this.eatT = bites * 0.75; this.boostT = 90; }
+
   get busy() { return !!this.seq; }
 
   _door(car) {
@@ -390,7 +394,8 @@ export class OnFoot {
     }
     const mag = Math.min(1, Math.hypot(mx, my));
     const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun || (this.touchRunAuto && Math.hypot(this.touchMove.x, this.touchMove.y) > 0.95);
-    const want = this.knock > 0 ? 0 : mag * (sprint ? RUN : WALK);
+    if (this.boostT > 0) this.boostT -= dt;
+    const want = this.knock > 0 || this.eatT > 0 ? 0 : mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
     // world direction: camera forward = (sin camYaw, cos camYaw); right = (-cos, sin)
     let dirX = 0, dirZ = 0;
     if (mag > 0.05) {
@@ -468,6 +473,14 @@ export class OnFoot {
     r.position.set(this.x, this.y, this.z);
     r.rotation.y = this.heading;
     this.char.animate(dt, sp, this.air && this.knock <= 0, performance.now() / 1000, this.vy);
+    if (this.eatT > 0) {
+      this.eatT -= dt;
+      const b = Math.max(0, Math.sin(this.eatT * Math.PI / 0.75));
+      this.char.armR.up.rotation.set(-0.5 - b * 0.75, -0.35 * b, -0.1);
+      this.char.armR.lo.rotation.set(-0.6 - b * 1.55, 0, 0);
+      this.char.armL.up.rotation.set(-0.55, 0.3, 0.1);
+      this.char.armL.lo.rotation.set(-1.3, 0, 0);
+    }
   }
 
   updateCamera(dt, cam, snap) {

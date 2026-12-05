@@ -22,6 +22,7 @@ import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { BigMap } from './ui/bigMap.js';
 import { GPS } from './race/gps.js';
+import { Vendors } from './world/vendors.js';
 import { damageCar, repairCar } from './vehicles/damage.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
@@ -74,6 +75,7 @@ export class Game {
     await progress(0.92, 'Preparing traffic');
     this.traffic = this._makeTraffic();
     this.peds = this._makePeds();
+    this.vendors = new Vendors(this);
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.grass = new Grass(this.scene, this.world);
@@ -145,6 +147,8 @@ export class Game {
     this.traffic = this._makeTraffic();
     this.peds?.dispose();
     this.peds = this._makePeds();
+    this.vendors?.dispose();
+    this.vendors = new Vendors(this);
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
     this.grass = new Grass(this.scene, this.world);
@@ -625,6 +629,9 @@ export class Game {
       this.audio.doorSound?.(true);
       this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
     } else {
+      // at a street food stall: buy something
+      const stall = this.vendors?.at(f.x, f.z);
+      if (stall && !f.busy && !(f.eatT > 0)) { this.vendors.buy(stall); return; }
       const tgt = this._carToEnter();
       if (!tgt) { this.hud.hint(`Walk to your car (${Math.round(f.distTo(p))} m) or any car on the street to take it · ${this.touchEnabled ? 'CALL' : 'R'} calls yours`, 1.8); return; }
       const car = tgt.car;
@@ -841,7 +848,7 @@ export class Game {
       if (!this.autopilot) { this.autopilot = new AIDriver(p, 0.85); }
       if (s.clock - s.finishClock > 2.6) { this.resultsShown = true; this._finishResults(); }
     }
-    if (this.state === 'race' && !s.attract) { if (s.cfg.mode === 'freeroam') { this.gps.update(dt); this.onFoot.updateVictim(dt); } this.hud.update(dt, s); }
+    if (this.state === 'race' && !s.attract) { if (s.cfg.mode === 'freeroam') { this.gps.update(dt); this.onFoot.updateVictim(dt); this.vendors?.update(dt, this.onFoot.active ? this.onFoot : s.player); } this.hud.update(dt, s); }
   }
 
   _updateWorldAndRender(dt, paused) {

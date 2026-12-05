@@ -242,6 +242,8 @@ export class HUD {
     const touch = this.game.touchEnabled;
     if (!f.active) return '';
     const d = f.distTo(car);
+    const stall = !f.busy && this.game.vendors ? this.game.vendors.at(f.x, f.z) : null;
+    if (stall) { return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Buy ${stall.label} ₱${stall.price}</div>`; }
     const t = !f.busy && this.game._carToEnter ? this.game._carToEnter() : null;
     if (t) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · ${t.jack ? 'Take this car' : 'Get in'}</div>`;
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
