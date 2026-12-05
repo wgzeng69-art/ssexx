@@ -157,7 +157,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     disc('paving', ax, az, 7);
     disc('pond', ax, az, 5.5, 1, 1, 0.12);
     cyl('white', ax, gy(ax, az), az, 0.5, 0.8, 2.6, 10, false);
-    sign('AYALA TRIANGLE', ax + 4, gy(ax, az) + 2.6, az + 16, faceRoad(ax + 4, az + 16), 9, '#245c3a');
+    sign('AYALO TRIANGLE', ax + 4, gy(ax, az) + 2.6, az + 16, faceRoad(ax + 4, az + 16), 9, '#245c3a');
     // Greenbelt: park with a pond and the domed chapel, mall wings to the south
     at(-640, 1335, -2559, 1896);
     const [gx, gz] = [-640, 1335];
@@ -169,7 +169,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     at(-690, 1398, -2655, 1870);
     let yA = faceRoad(-690, 1398) + Math.PI;
     box('white', -690, gy(-690, 1398) - 0.3, 1398, 52, 15, 22, yA);
-    faceSign('GREENBELT', -690, gy(-690, 1398) + 13, 1398, yA + Math.PI, 22, 16, '#2d5a3c');
+    faceSign('GREENBELTZ', -690, gy(-690, 1398) + 13, 1398, yA + Math.PI, 22, 16, '#2d5a3c');
     at(-615, 1408, -2575, 2000);
     yA = faceRoad(-615, 1408) + Math.PI;
     box('white', -615, gy(-615, 1408) - 0.3, 1408, 46, 15, 22, yA);
@@ -181,7 +181,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     box('white', lx, ly, lz, 105, 19, 62, yA);
     cyl('glass', lx - 20, ly, lz - 26, 22, 22, 24, 28);
     dome('white', lx - 20, ly + 24, lz - 26, 22.5, 0.3);
-    faceSign('GLORIETTA', lx + 10, ly + 15, lz, yA + Math.PI, 62, 18, '#7a1f3d');
+    faceSign('GLORIETA', lx + 10, ly + 15, lz, yA + Math.PI, 62, 18, '#7a1f3d');
     // Makati City Hall: the tall civic tower in Poblacion
     at(-890, 1045, -2027, -60);
     const [hx, hz] = [-890, 1045];
@@ -204,7 +204,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     box('glass', px, py + 22, pz, 30, 4, 70, pyw, false);
     const c = Math.cos(pyw), s = Math.sin(pyw);
     for (const k of [-1, 1]) cyl('brick', px + s * k * 30 + c * 10, py, pz + c * k * 30 - s * 10, 2.4, 3.2, 52, 14);
-    faceSign('POWER PLANT', px, py + 16, pz, pyw - Math.PI / 2, 44, 14, '#3a2a22');
+    faceSign('PAWER PLANT', px, py + 16, pz, pyw - Math.PI / 2, 44, 14, '#3a2a22');
   }
 
   // ---------------- Mandaluyong ----------------
@@ -217,16 +217,16 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     box('glass', 125, my + 12, 187, 20, 7, 32, 0, false);
     box('mrtBlue', 125, my + 26, 145, 132, 1.2, 57, 0, false);
     box('mrtBlue', 125, my + 26, 230, 132, 1.2, 57, 0, false);
-    faceSign('MEGAMALL', 125, my + 19, 230, 0, 55, 30, '#1f5fa8');
-    faceSign('MEGAMALL', 125, my + 19, 145, Math.PI, 55, 30, '#1f5fa8');
-    faceSign('MEGAMALL', 125, my + 19, 187, -Math.PI / 2, 130, 30, '#1f5fa8');
+    faceSign('MEGAMAL', 125, my + 19, 230, 0, 55, 30, '#1f5fa8');
+    faceSign('MEGAMAL', 125, my + 19, 145, Math.PI, 55, 30, '#1f5fa8');
+    faceSign('MEGAMAL', 125, my + 19, 187, -Math.PI / 2, 130, 30, '#1f5fa8');
     // Shangri-La Plaza: podium mall and twin towers
     at(215, 290, 1000, -1250);
     const sy = gy(215, 290) - 0.3;
     box('white', 215, sy, 290, 80, 18, 50, 0.08);
     tower(195, 288, 26, 26, 186, 0.08, 1);
     tower(242, 296, 26, 26, 168, 0.08, 1);
-    faceSign('SHANGRI-LA PLAZA', 215, sy + 13, 290, 0.08, 50, 20, '#8a6a2a');
+    faceSign('SHANGRA-LA PLAZA', 215, sy + 13, 290, 0.08, 50, 20, '#8a6a2a');
     // Mandaluyong City Hall, columns along its front, with a flag on the lawn
     at(-955, 470, -1325, -853);
     const [cx, cz] = [-955, 470];
@@ -252,7 +252,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     box('glass', gx - 25, gyy + 4, gz, 40, 14, 62, gyw, false);
     box('roofGreen', gx, gyy + 16, gz, 122, 1, 62, gyw, false);
     flat('asphalt', gx + Math.sin(gyw) * 62, gz + Math.cos(gyw) * 62, 110, 50, gyw);
-    faceSign('GREENHILLS', gx + 15, gyy + 11, gz, gyw, 60, 20, '#2b6b3a');
+    faceSign('GREENHILL', gx + 15, gyy + 11, gz, gyw, 60, 20, '#2b6b3a');
     // Pinaglabanan Shrine: a plaza with the tall white monument
     at(-690, -345, -1725, -3780, 12);
     const [sx, sz] = [-690, -345];
@@ -281,7 +281,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     cyl('glass', ax, ay + 4, az, 34.3, 34.3, 5, 36, false);
     dome('concrete', ax, ay + 15, az, 35, 0.28, 36);
     const arw = faceRoad(ax, az);
-    sign('FILOIL ECOOIL CENTRE', ax + Math.sin(arw) * 36, ay + 12, az + Math.cos(arw) * 36, arw, 18, '#8a1f2a');
+    sign('FILOEL ECO CENTRE', ax + Math.sin(arw) * 36, ay + 12, az + Math.cos(arw) * 36, arw, 18, '#8a1f2a');
   }
 
   // ---------------- Pasig ----------------
@@ -325,7 +325,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
       obstacles.push({ x: x + OX, z: z + OZ, w: 8, d: 8, yaw: tyw, h: y + 4 });
       cone('thatch', x, y + 4, z, 7.4, 3.6, 4, tyw + Math.PI / 4);
     }
-    sign('TIENDESITAS', tx - ts * 34, gy(tx, tz) + 4, tz - tc * 34, tyw + Math.PI, 14, '#b5462a');
+    sign('TIENDASITAS', tx - ts * 34, gy(tx, tz) + 4, tz - tc * 34, tyw + Math.PI, 14, '#b5462a');
     // Arcovia: a white lifestyle mall with a curved glass front
     at(1165, 60, 3180, -950);
     const [ox, oz] = [1165, 60];
@@ -333,7 +333,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     const oy = gy(ox, oz) - 0.3;
     box('white', ox, oy, oz, 64, 16, 36, oyw);
     cyl('glass', ox + Math.sin(oyw) * 16, oy, oz + Math.cos(oyw) * 16, 14, 14, 16, 24);
-    faceSign('ARCOVIA', ox + 18 * Math.cos(oyw), oy + 12, oz - 18 * Math.sin(oyw), oyw, 36, 12, '#555555');
+    faceSign('ARCAVIA', ox + 18 * Math.cos(oyw), oy + 12, oz - 18 * Math.sin(oyw), oyw, 36, 12, '#555555');
   }
 
   // ---------------- Taguig (BGC) ----------------
@@ -353,13 +353,13 @@ export function buildManila(track, terrain, group, mats, obstacles) {
       prim('mind', g, 760 + ox, my + h / 2 - 1, 1335 + oz, yw);
       obstacles.push({ x: 760 + ox + OX, z: 1335 + oz + OZ, w, d, yaw: yw, h: my + h });
     }
-    sign('THE MIND MUSEUM', 760 - 24, my + 3, 1335 - 22, faceRoad(736, 1313), 12, '#222222');
+    sign('THE MINDS MUSEUM', 760 - 24, my + 3, 1335 - 22, faceRoad(736, 1313), 12, '#222222');
     // Market! Market!
     at(990, 1220, 1110, 2240);
     const mky = faceRoad(990, 1220);
     box('white', 990, gy(990, 1220) - 0.3, 1220, 90, 20, 56, mky);
     box('glass', 990, gy(990, 1220) + 3, 1220, 64, 9, 56.6, mky, false);
-    faceSign('MARKET! MARKET!', 990, gy(990, 1220) + 16, 1220, mky, 56, 22, '#e2583a');
+    faceSign('MARKIT! MARKIT!', 990, gy(990, 1220) + 16, 1220, mky, 56, 22, '#e2583a');
     // Venice Grand Canal, McKinley Hill: pastel Italianate blocks, a canal, a campanile
     at(500, 1550, 590, 3990);
     const vy = faceRoad(500, 1550);
@@ -382,7 +382,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     const [cx2, cz2] = [500 + vs * 52, 1550 + vc * 52];
     box('stone', cx2, gy(cx2, cz2) - 0.3, cz2, 6, 30, 6, vy);
     cone('roofRed', cx2, gy(cx2, cz2) + 29.7, cz2, 4.8, 6, 4, vy + Math.PI / 4);
-    sign('VENICE GRAND CANAL', cx2 + vc * 6, gy(cx2, cz2) + 4, cz2 - vs * 6, vy, 11, '#8a5a2a');
+    sign('VENEZIA GRAND CANAL', cx2 + vc * 6, gy(cx2, cz2) + 4, cz2 - vs * 6, vy, 11, '#8a5a2a');
     // the American Cemetery: rows of white crosses on the lawn and a memorial
     at(760, 1680, 435, 3160);
     const crossGeo = mergeGeometries([new THREE.BoxGeometry(0.22, 1.1, 0.12).translate(0, 0.55, 0), new THREE.BoxGeometry(0.7, 0.18, 0.12).translate(0, 0.78, 0)]);

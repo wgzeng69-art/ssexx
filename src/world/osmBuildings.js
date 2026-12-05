@@ -1,0 +1,642 @@
+import * as THREE from 'three';
+import BLD from './maps/manilaBuildings.js';
+import { MAP } from './trackData.js';
+import { GeoBuilder } from './geomUtil.js';
+import { makeFacadeTextures, makeShopfrontTexture, makeRoofTexture } from '../render/textures.js';
+import { LOWRISE } from './manilaProps.js';
+import { FACADES } from './props.js';
+
+// The real buildings of the map, from OpenStreetMap footprints: near-
+// rectangular ones as instanced boxes, the rest extruded from their
+// outlines. Heights come from the building:levels / height tags where
+// mapped, else from the building type, its size and the district. Street-
+// facing ground floors get shop fronts and awnings, houses get corrugated
+// roofs, flat roofs get water tanks, and the named places (shops, banks,
+// restaurants, malls, towers) get signs, drawn only near the camera.
+
+const TILE = 800;
+const SINK = 0.8;
+
+// building kinds (see process_b.py)
+const K = { generic: 0, house: 1, apartments: 2, commercial: 3, office: 4, industrial: 5, civic: 6, church: 7, roof: 8, construction: 9, garage: 10 };
+
+const HOUSES = [
+  { wall: '#ecd9a8', wallNoise: ['#dfca95', '#f3e3b9'], glassA: '#2e3133', glassB: '#5b6164', cols: 2, rows: 2, mx: 0.28, my: 0.3, tile: [8, 6.2] },
+  { wall: '#eeb48c', wallNoise: ['#e3a57b', '#f4c29e'], glassA: '#2b2e30', glassB: '#565d61', cols: 2, rows: 2, mx: 0.3, my: 0.32, tile: [7, 6.2] },
+  { wall: '#a9d3b4', wallNoise: ['#98c6a4', '#b8dec2'], glassA: '#283033', glassB: '#4f5b60', cols: 3, rows: 2, mx: 0.3, my: 0.3, tile: [10, 6.2] },
+  { wall: '#a9c9e3', wallNoise: ['#98bbd7', '#b8d4eb'], glassA: '#262d33', glassB: '#4e5a63', cols: 2, rows: 2, mx: 0.27, my: 0.3, tile: [8, 6.2] },
+  { wall: '#eec2cf', wallNoise: ['#e2b2c1', '#f4d0da'], glassA: '#2d2f31', glassB: '#5a5f63', cols: 2, rows: 2, mx: 0.3, my: 0.32, tile: [7, 6.2] },
+  { wall: '#d9d4cc', wallNoise: ['#c9c3ba', '#e4dfd8'], glassA: '#2b2f31', glassB: '#555c60', cols: 3, rows: 2, mx: 0.25, my: 0.3, tile: [9, 6.2] },
+];
+const WAREHOUSE = { wall: '#a9adb0', wallNoise: ['#9a9ea1', '#b6babd'], glassA: '#3a4146', glassB: '#6b767d', cols: 6, rows: 1, mx: 0.1, my: 0.42, tile: [24, 8] };
+
+const hash = (i) => {
+  let x = (i * 2654435761) >>> 0;
+  x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; x ^= x >>> 13; x = Math.imul(x, 3266489917) >>> 0; x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+};
+
+function bytes(b64) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new DataView(u.buffer);
+}
+
+function heightOf(i, kind, lv, hd, area, x, z) {
+  if (hd) return hd / 10;
+  if (lv) return lv * 3.1 + (lv > 2 ? 1.5 : 0.4);
+  const r = hash(i), r2 = hash(i + 7919), b = MAP.towerBoost(x, z);
+  switch (kind) {
+    case K.house: return r < 0.5 ? 3.3 + r2 * 0.6 : 6.3 + r2 * 0.6;
+    case K.apartments: return (3 + Math.floor(r * 5 + b * 14)) * 3.0 + 0.6;
+    case K.commercial: return area > 3000 ? 12 + r * 14 + b * 10 : (1 + Math.floor(r * 3 + b * 4)) * 3.6;
+    case K.office: return (4 + Math.floor(r * 10 + b * 28)) * 3.5;
+    case K.industrial: return 6 + r * 5;
+    case K.civic: return (2 + Math.floor(r * 3)) * 3.6;
+    case K.church: return 10 + r * 6;
+    case K.roof: return 4.6;
+    case K.construction: return 3 + r * 5;
+    case K.garage: return (1 + Math.floor(r * 4)) * 3;
+    default: {
+      if (b > 0.3 && area > 450) return r < 0.25 + b * 0.6 ? 45 + r2 * 170 * b : 15 + r2 * 40 * b;
+      if (area > 1500) return 8 + r * 10 + b * 30;
+      if (area > 300) return (2 + Math.floor(r * 3.5 + b * 9)) * 3.1;
+      if (area > 90) return (1 + Math.floor(r * 2.6 + b * 5)) * 3.0 + 0.4;
+      return r < 0.6 ? 3.2 + r2 * 0.6 : 6.1 + r2 * 0.6;
+    }
+  }
+}
+
+// All facade styles packed in one 4 x 4 atlas so every tile draws its
+// buildings with one material: boxes carry their style per instance,
+// extruded walls per vertex; the shader wraps UVs inside the style's cell.
+function facadeAtlas(styles, mats) {
+  const CW = 256, CH = 512, N = 4;
+  const mk = () => { const c = document.createElement('canvas'); c.width = CW * N; c.height = CH * N; return c; };
+  const cm = mk(), ce = mk(), cr = mk();
+  styles.forEach((st, k) => {
+    const t = makeFacadeTextures(900 + k, st);
+    const x = (k % N) * CW, y = (N - 1 - Math.floor(k / N)) * CH;
+    cm.getContext('2d').drawImage(t.map.image, x, y);
+    ce.getContext('2d').drawImage(t.emissive.image, x, y);
+    cr.getContext('2d').drawImage(t.rm.image, x, y);
+    t.map.dispose(); t.emissive.dispose(); t.rm.dispose();
+  });
+  const tex = (c, srgb) => {
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    return t;
+  };
+  const map = tex(cm, true), emi = tex(ce, true), rm = tex(cr, false);
+  const tiles = styles.map((st) => new THREE.Vector2(st.tile[0], st.tile[1]));
+  while (tiles.length < 16) tiles.push(new THREE.Vector2(10, 10));
+  const make = (instanced) => {
+    const m = new THREE.MeshStandardMaterial({
+      map, emissiveMap: emi, emissive: '#ffffff', emissiveIntensity: 0,
+      roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1, envMapIntensity: 1.2,
+    });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uTiles = { value: tiles };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec2 uTiles[16];\nattribute float aStyle;\nvarying vec2 vFu;\nvarying float vStyle;')
+        .replace('#include <uv_vertex>', instanced ? `#include <uv_vertex>
+  {
+    vec3 isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vFu = uv * vec2(abs(normal.x) > 0.5 ? isc.z : isc.x, isc.y) / uTiles[int(aStyle)];
+    if (abs(normal.y) > 0.5) vFu = vec2(0.02);
+    vStyle = aStyle;
+  }` : `#include <uv_vertex>
+  vFu = uv; vStyle = aStyle;`);
+      const pre = `
+  vec2 aCell = vec2(mod(vStyle + 0.5, 4.0) - 0.5, floor((vStyle + 0.5) / 4.0));
+  vec2 aUv = (fract(vFu) * 0.97 + 0.015 + aCell) * 0.25;
+  vec2 aGx = dFdx(vFu) * 0.2425, aGy = dFdy(vFu) * 0.2425;`;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vFu;\nvarying float vStyle;')
+        .replace('#include <map_fragment>', pre + '\n  diffuseColor *= textureGrad(map, aUv, aGx, aGy);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= textureGrad(emissiveMap, aUv, aGx, aGy).rgb;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * textureGrad(roughnessMap, aUv, aGx, aGy).g;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * textureGrad(metalnessMap, aUv, aGx, aGy).b;');
+    };
+    m.customProgramCacheKey = () => (instanced ? 'atlasI' : 'atlasW');
+    mats.facades.push(m);
+    return m;
+  };
+  return { inst: make(true), plain: make(false), tiles: styles.map((st) => st.tile) };
+}
+function instanced(m, tile, key) {
+  const uTile = { value: new THREE.Vector2(tile[0], tile[1]) };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTile = uTile;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTile;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+  #ifdef USE_INSTANCING
+  {
+    vec3 isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vec2 fu = uv * vec2(abs(normal.x) > 0.5 ? isc.z : isc.x, isc.y) / uTile;
+    if (abs(normal.y) > 0.5) fu = vec2(0.01);
+    #ifdef USE_MAP
+    vMapUv = fu;
+    #endif
+    #ifdef USE_EMISSIVEMAP
+    vEmissiveMapUv = fu;
+    #endif
+  }
+  #endif`);
+  };
+  m.customProgramCacheKey = () => key;
+}
+
+// gable roof: ridge along local x, eaves at y = 0, ridge at y = 1
+function gableGeo() {
+  const g = new GeoBuilder();
+  const S = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, u) => {
+    const e1 = [bx - ax, by - ay, bz - az], e2 = [dx - ax, dy - ay, dz - az];
+    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const l = Math.hypot(...n); n = n.map((v) => v / l);
+    const b = g.count;
+    g.vert(ax, ay, az, 0, 0, ...n); g.vert(bx, by, bz, u, 0, ...n); g.vert(cx, cy, cz, u, 1, ...n); g.vert(dx, dy, dz, 0, 1, ...n);
+    g.quad(b, b + 1, b + 2, b + 3);
+  };
+  // two slopes (normals up and out), two gable ends
+  S(-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0, 1);
+  S(0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, 0, 0.5, 1, 0, 1);
+  for (const sx of [-1, 1]) {
+    const b = g.count;
+    g.vert(0.5 * sx, 0, -0.5, 0.01, 0.01, sx, 0, 0); g.vert(0.5 * sx, 0, 0.5, 0.01, 0.01, sx, 0, 0); g.vert(0.5 * sx, 1, 0, 0.01, 0.01, sx, 0, 0);
+    if (sx > 0) g.tri(b + 2, b + 1, b); else g.tri(b, b + 1, b + 2);
+  }
+  return g.build();
+}
+
+export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks, skip, stamp }) {
+  const t0 = performance.now();
+  const r = (() => { let s = 1234567; return () => ((s = Math.imul(s, 1103515245) + 12345 >>> 0) / 4294967296); })();
+
+  // ------------------------------------------------------------ materials
+  const OFFICE = [0, 1, 3, 4].map((k) => FACADES[k]);
+  const MID = LOWRISE;
+  const HOUSE = HOUSES;
+  const STYLES = [...OFFICE, ...MID, ...HOUSE, WAREHOUSE];
+  const S_OFF = 0, S_MID = OFFICE.length, S_HOUSE = S_MID + MID.length, S_WARE = S_HOUSE + HOUSE.length;
+  const ATLAS = facadeAtlas(STYLES, mats);
+  const shopTex = makeShopfrontTexture(31);
+  const SHOP = new THREE.MeshStandardMaterial({ map: shopTex.map, emissiveMap: shopTex.emissive, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.75 });
+  instanced(SHOP, [12, 3.6], 'shopInst');
+  mats.facades.push(SHOP);
+  const roofTex = makeRoofTexture();
+  roofTex.repeat.set(1, 1);
+  const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.55, metalness: 0.35 });
+  const flatMat = new THREE.MeshStandardMaterial({ color: '#8f8b84', roughness: 0.95 });
+  const awnMat = new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide });
+  const tankMat = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+  const ROOFC = ['#9c3b2c', '#3f6e9a', '#5b7f4a', '#8b8f93', '#a8552f', '#6c6f74', '#b5b1a8', '#2f5c7c'].map((c) => new THREE.Color(c));
+  const AWNC = ['#a63a33', '#2f5d8c', '#3f7a52', '#c99a3e', '#d9d4c7', '#5f6a74', '#8a4a3a', '#3a3f45'].map((c) => new THREE.Color(c));
+  const TANKC = ['#2f6fb5', '#eceae4', '#2a8fbf', '#d8d4ca'].map((c) => new THREE.Color(c));
+
+  // ------------------------------------------------------------ tiles
+  const tiles = new Map();
+  const tileOf = (x, z) => {
+    const k = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+    let t = tiles.get(k);
+    if (!t) {
+      tiles.set(k, (t = {
+        cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE,
+        box: [], tall: [], walls: null, wallsTall: null, wst: [], wstTall: [],
+        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [],
+      }));
+    }
+    return t;
+  };
+
+  // ------------------------------------------------------------ helpers
+  const nTmp = {};
+  const inRoad = (x, z) => !!net.roadNear(x, z, -0.9, -1, false);
+  // share of a footprint's outline (sampled every ~4 m, just inside the
+  // walls) that lies on a street
+  const onRoads = (pts) => {
+    let n = 0, bad = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % pts.length];
+      const m = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 4));
+      for (let q = 0; q < m; q++) { n++; if (inRoad(ax + (bx - ax) * q / m, az + (bz - az) * q / m)) bad++; }
+    }
+    return bad / Math.max(1, n);
+  };
+  // nearest street (ground) and the direction to it
+  const toRoad = (x, z) => {
+    const n = net.nearest(x, z, 1, -1, nTmp, true);
+    if (!n) return null;
+    return { d: n.dist, dx: (n.x - x) / (n.dist || 1), dz: (n.z - z) / (n.dist || 1), cls: n.road.cls, edge: n.edge };
+  };
+  const pickStyle = (i, kind, h, area) => {
+    const q = hash(i + 31);
+    if (kind === K.industrial || kind === K.garage && h < 8) return S_WARE;
+    if (h > 40 || kind === K.office && h > 20) return S_OFF + Math.floor(q * OFFICE.length);
+    if (kind === K.house || h < 8 && area < 220) return S_HOUSE + Math.floor(q * HOUSE.length);
+    if (h > 22 && q < 0.4) return S_OFF + Math.floor(hash(i + 3) * OFFICE.length);
+    return S_MID + Math.floor(q * MID.length);
+  };
+  // shop front + awning along a wall (x0,z0)-(x1,z1) whose outward normal is (nx,nz)
+  const shopFront = (t, i, x0, z0, x1, z1, nx, nz, base) => {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 3.5) return;
+    const L = len - 0.5, cx = (x0 + x1) / 2 + nx * 0.14, cz = (z0 + z1) / 2 + nz * 0.14;
+    const yaw = Math.atan2(nx, nz);
+    t.shop.push([cx, base + SINK, cz, L, 3.5, 0.24, yaw]);
+    if (hash(i + 9) < 0.75) t.awn.push([cx + nx * 0.7, base + SINK + 3.05, cz + nz * 0.7, L, 0.08, 1.4, yaw, AWNC[Math.floor(hash(i + 11) * AWNC.length)]]);
+  };
+
+  // ------------------------------------------------------------ decode
+  const placed = []; // [x, z, hw, hd, yaw, base, h, faces...] for signs
+  const grid = new Map(); // 24 m cells -> building indices (for signs)
+  const gkey = (x, z) => Math.floor(x / 24) * 100003 + Math.floor(z / 24);
+  const remember = (rec) => {
+    const k = gkey(rec.x, rec.z);
+    let a = grid.get(k); if (!a) grid.set(k, (a = []));
+    a.push(placed.length); placed.push(rec);
+  };
+  let nBox = 0, nPoly = 0, nDrop = 0, nShop = 0;
+  const kept = { boxes: new Int32Array(BLD.nBoxes).fill(-1), polys: new Int32Array(BLD.nPolys).fill(-1) };
+
+  // boxes
+  {
+    const dv = bytes(BLD.boxes), n = BLD.nBoxes;
+    for (let i = 0; i < n; i++) {
+      const o = i * 14;
+      const x = dv.getInt16(o, true) / 4, z = dv.getInt16(o + 2, true) / 4;
+      let w = dv.getUint16(o + 4, true) / 20, d = dv.getUint16(o + 6, true) / 20;
+      const ang = dv.getUint16(o + 8, true) / 65535 * Math.PI;
+      const hd = dv.getUint16(o + 10, true), lv = dv.getUint8(o + 12), kind = dv.getUint8(o + 13);
+      // OSM angle is the long edge's direction in (x, z); our yaw rotates local x
+      const yaw = -ang;
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const corner = (a, b) => [x + a * c + b * s, z - a * s + b * c];
+      if (skip(x, z) || inRoad(x, z)) { nDrop++; continue; }
+      if (onRoads([corner(-0.45 * w, -0.45 * d), corner(0.45 * w, -0.45 * d), corner(0.45 * w, 0.45 * d), corner(-0.45 * w, 0.45 * d)]) > 0.1) { nDrop++; continue; }
+      const area = w * d;
+      let h = heightOf(i, kind, lv, hd, area, x, z);
+      const base = terrain.heightAt(x, z) - SINK;
+      const t = tileOf(x, z);
+      if (kind === K.roof) {
+        // canopy (petrol stations, covered courts): a slab on posts
+        t.flat = t.flat || new GeoBuilder();
+        t.flat.box(x, base + SINK + 4.6, z, w, 0.5, d, yaw);
+        for (const [a, b] of [[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]]) {
+          const [px, pz] = corner(a * w, b * d);
+          t.flat.box(px, base + SINK + 2.2, pz, 0.4, 4.6, 0.4, yaw);
+        }
+        kept.boxes[i] = placed.length;
+        remember({ x, z, w, d, yaw, base, h: 5, poly: null });
+        nBox++;
+        continue;
+      }
+      const st = pickStyle(i, kind, h, area);
+      (h > 40 ? t.tall : t.box).push([x, base, z, w, h + SINK, d, yaw, st]);
+      obstacles.push({ x, z, w, d, yaw, h: base + SINK + h });
+      stamp(x, z, w, d, yaw);
+      // roof
+      const top = base + SINK + h;
+      const houseLike = st >= S_HOUSE && st < S_WARE;
+      if (houseLike && hash(i + 13) < 0.7) {
+        const long = w >= d;
+        const span = long ? d : w;
+        t.gable.push([x, top, z, (long ? w : d) + 0.6, Math.min(2.6, span * 0.28), span + 0.6, yaw + (long ? 0 : Math.PI / 2), ROOFC[Math.floor(hash(i + 17) * ROOFC.length)]]);
+      } else if (h < 40) {
+        if (area > 40 && hash(i + 19) < 0.55) {
+          const q1 = hash(i + 23) - 0.5, q2 = hash(i + 29) - 0.5;
+          const [tx, tz] = corner(q1 * w * 0.6, q2 * d * 0.6);
+          t.tank.push([tx, top, tz, 0.85, 1.7, 0.85, 0, TANKC[Math.floor(hash(i + 37) * TANKC.length)]]);
+        }
+        if (area > 300 && hash(i + 41) < 0.6) t.cap.push([x, top, z, w * 0.3, 2.4, d * 0.3, yaw]);
+      } else {
+        t.cap.push([x, top, z, w * 0.45, 3, d * 0.45, yaw]);
+        if (h > 100) t.cap.push([x, top + 3, z, 0.6, 12, 0.6, yaw]);
+      }
+      // shop front on the face toward the street
+      const rd = toRoad(x, z);
+      let shop = false;
+      if (rd && rd.edge < Math.max(w, d) * 0.5 + 9 && rd.cls <= 5 && h < 120 && kind !== K.church && kind !== K.civic && kind !== K.construction) {
+        const p = kind === K.commercial ? 1 : kind === K.house ? 0.12 : kind === K.apartments ? 0.45 : kind === K.office ? 0.35 : kind === K.industrial ? 0.05 : rd.cls <= 3 ? 0.6 : 0.35;
+        if (hash(i + 43) < p) {
+          // which face: local axes (c, -s) is +x, (s, c) is +z
+          const faces = [[1, 0, w, d], [-1, 0, w, d], [0, 1, d, w], [0, -1, d, w]];
+          let best = null, bd = -2;
+          for (const [a, b] of faces) {
+            const nx = a * c + b * s, nz = -a * s + b * c;
+            const dot = nx * rd.dx + nz * rd.dz;
+            if (dot > bd) { bd = dot; best = [a, b, nx, nz]; }
+          }
+          const [a, b, nx, nz] = best;
+          const half = a ? w / 2 : d / 2, along = a ? d / 2 : w / 2;
+          const fx = x + nx * half, fz = z + nz * half;
+          const tx = -nz, tz = nx;
+          shopFront(t, i, fx - tx * along, fz - tz * along, fx + tx * along, fz + tz * along, nx, nz, base);
+          shop = true; nShop++;
+        }
+      }
+      kept.boxes[i] = placed.length;
+      remember({ x, z, w, d, yaw, base, h, shop, poly: null });
+      nBox++;
+    }
+  }
+
+  // outlines
+  {
+    const dv = bytes(BLD.polys);
+    let o = 0;
+    for (let i = 0; i < BLD.nPolys; i++) {
+      const x = dv.getInt16(o, true) / 4, z = dv.getInt16(o + 2, true) / 4;
+      const nv = dv.getUint8(o + 4), lv = dv.getUint8(o + 5), kind = dv.getUint8(o + 6), hd = dv.getUint16(o + 8, true);
+      o += 10;
+      const pts = [];
+      for (let k = 0; k < nv; k++) { pts.push([x + dv.getInt16(o, true) / 20, z + dv.getInt16(o + 2, true) / 20]); o += 4; }
+      let area = 0;
+      for (let k = 0; k < nv; k++) { const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % nv]; area += ax * bz - bx * az; }
+      area /= 2;
+      if (area < 0) { pts.reverse(); area = -area; }
+      if (skip(x, z)) { nDrop++; continue; }
+      if (onRoads(pts) > 0.06) { nDrop++; continue; }
+      const h = heightOf(100000 + i, kind, lv, hd, area, x, z);
+      const base = terrain.heightAt(x, z) - SINK;
+      const top = base + SINK + h;
+      const t = tileOf(x, z);
+      const st = kind === K.roof ? -1 : pickStyle(100000 + i, kind, h, area);
+      const tall = h > 40;
+      let gb = null, tw = null, ws = null;
+      if (st >= 0) {
+        if (tall) { gb = t.wallsTall || (t.wallsTall = new GeoBuilder()); ws = t.wstTall; } else { gb = t.walls || (t.walls = new GeoBuilder()); ws = t.wst; }
+        tw = STYLES[st].tile;
+      }
+      t.flat = t.flat || new GeoBuilder();
+      const y0 = kind === K.roof ? base + SINK + 4.1 : base, y1 = kind === K.roof ? base + SINK + 4.6 : top;
+      // walls, with UVs in metres / facade tile
+      let u = 0;
+      const rd = toRoad(x, z);
+      const shopP = kind === K.commercial ? 1 : kind === K.church || kind === K.civic || kind === K.roof ? 0 : 0.5;
+      for (let k = 0; k < nv; k++) {
+        const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % nv];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.05) continue;
+        const nx = (bz - az) / len, nz = -(bx - ax) / len;
+        const target = gb || t.flat;
+        const tile = tw || [10, 10];
+        const b0 = target.count;
+        target.vert(ax, y0, az, u / tile[0], 0, nx, 0, nz);
+        target.vert(bx, y0, bz, (u + len) / tile[0], 0, nx, 0, nz);
+        target.vert(bx, y1, bz, (u + len) / tile[0], (y1 - y0) / tile[1], nx, 0, nz);
+        target.vert(ax, y1, az, u / tile[0], (y1 - y0) / tile[1], nx, 0, nz);
+        target.quad(b0, b0 + 3, b0 + 2, b0 + 1);
+        if (ws) ws.push(st, st, st, st);
+        u += len;
+        obstacles.push({ x: (ax + bx) / 2, z: (az + bz) / 2, w: len, d: 0.8, yaw: Math.atan2(nx, nz), h: y1 });
+        // shop fronts along street-facing walls of low and mid-rise blocks
+        if (rd && h < 120 && shopP && len > 4 && (nx * rd.dx + nz * rd.dz) > 0.6 && hash(100000 + i * 31 + k) < shopP) {
+          // the street must actually be in front of this wall
+          const mx = (ax + bx) / 2 + nx * 8, mz = (az + bz) / 2 + nz * 8;
+          if (net.roadNear(mx, mz, 4, -1, true)) { shopFront(t, 100000 + i * 31 + k, ax, az, bx, bz, nx, nz, base); nShop++; }
+        }
+      }
+      // roof cap
+      const contour = pts.map(([px, pz]) => new THREE.Vector2(px, pz));
+      const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+      const b0 = t.flat.count;
+      for (const [px, pz] of pts) t.flat.vert(px, y1, pz, 0.02, 0.02, 0, 1, 0);
+      for (const [a, b, c] of tris) {
+        // keep the cap facing up
+        const [ax, az] = pts[a], [bx, bz] = pts[b], [cx, cz] = pts[c];
+        const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        if (ny > 0) t.flat.tri(b0 + a, b0 + b, b0 + c); else t.flat.tri(b0 + a, b0 + c, b0 + b);
+      }
+      if (kind === K.roof) {
+        const b1 = t.flat.count;
+        for (const [px, pz] of pts) t.flat.vert(px, y0, pz, 0.02, 0.02, 0, -1, 0);
+        for (const [a, b, c] of tris) t.flat.tri(b1 + a, b1 + c, b1 + b);
+      }
+      if (h < 40 && area > 200) {
+        for (let q = 0; q < Math.min(4, area / 400); q++) {
+          const [px, pz] = pts[Math.floor(hash(i * 7 + q) * nv)];
+          const tx = x + (px - x) * 0.5, tz = z + (pz - z) * 0.5;
+          t.tank.push([tx, top, tz, 0.9, 1.8, 0.9, 0, TANKC[Math.floor(hash(i * 5 + q) * TANKC.length)]]);
+        }
+      }
+      stampPoly(stamp, pts);
+      kept.polys[i] = placed.length;
+      let mnx = Infinity, mxx = -Infinity, mnz = Infinity, mxz = -Infinity;
+      for (const [px, pz] of pts) { mnx = Math.min(mnx, px); mxx = Math.max(mxx, px); mnz = Math.min(mnz, pz); mxz = Math.max(mxz, pz); }
+      remember({ x, z, w: mxx - mnx, d: mxz - mnz, yaw: 0, base, h, poly: pts });
+      nPoly++;
+    }
+  }
+
+  // ------------------------------------------------------------ meshes
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  box.translate(0, 0.5, 0);
+  const gable = gableGeo();
+  const tank = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+  tank.translate(0, 0.5, 0);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
+  const inst = (geo, mat, list, tilt = 0, shadow = true, colors = true) => {
+    if (!list.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    const colored = colors && list[0].length > 7;
+    list.forEach((e, n) => {
+      p.set(e[0], e[1], e[2]); q.setFromAxisAngle(up, e[6]);
+      if (tilt) q.multiply(qt.setFromAxisAngle(ax, tilt));
+      sc.set(e[3], e[4], e[5]); m4.compose(p, q, sc); im.setMatrixAt(n, m4);
+      if (colored) im.setColorAt(n, e[7]);
+    });
+    im.castShadow = shadow; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    return im;
+  };
+  let nMesh = 0;
+  for (const t of tiles.values()) {
+    const near = new THREE.Group(), far = new THREE.Group(), detail = new THREE.Group();
+    for (const g of [near, far, detail]) { g.userData.center = new THREE.Vector2(t.cx, t.cz); g.userData.half = TILE / 2; }
+    near.userData.range = 1600;
+    far.userData.range = 4200;
+    detail.userData.range = 650;
+    const add = (g, m) => { if (m) { g.add(m); nMesh++; } };
+    const boxes = (list) => {
+      if (!list.length) return null;
+      const geo = box.clone();
+      geo.setAttribute('aStyle', new THREE.InstancedBufferAttribute(Float32Array.from(list, (e) => e[7]), 1));
+      return inst(geo, ATLAS.inst, list, 0, true, false);
+    };
+    const walls = (gb, st) => {
+      if (!gb) return null;
+      const geo = gb.build();
+      geo.setAttribute('aStyle', new THREE.Float32BufferAttribute(st, 1));
+      const m = new THREE.Mesh(geo, ATLAS.plain); m.castShadow = m.receiveShadow = true;
+      return m;
+    };
+    add(near, boxes(t.box));
+    add(far, boxes(t.tall));
+    add(near, walls(t.walls, t.wst));
+    add(far, walls(t.wallsTall, t.wstTall));
+    if (t.flat) { const m = new THREE.Mesh(t.flat.build(), flatMat); m.castShadow = m.receiveShadow = true; add(near, m); }
+    add(near, inst(gable, roofMat, t.gable));
+    add(near, inst(box, flatMat, t.cap));
+    add(detail, inst(box, SHOP, t.shop, 0, false));
+    add(detail, inst(box, awnMat, t.awn, 0.22, false));
+    add(detail, inst(tank, tankMat, t.tank, 0, false));
+    for (const g of [near, far, detail]) if (g.children.length) { group.add(g); chunks.push(g); }
+  }
+
+  // ------------------------------------------------------------ signs
+  const signs = buildSignList(placed, grid, gkey, kept, net, toRoad);
+  const animate = signPool(signs, group, mats);
+  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nShop} shop fronts, ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
+  return { animate };
+}
+
+function stampPoly(stamp, pts) {
+  // stamp the bounding box of each edge's inner strip (cheap, good enough)
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  stamp((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0, pts);
+}
+
+// ---------------------------------------------------------------- signs
+const CATC = {
+  1: [['#c8312b', '#fff'], ['#f2c230', '#222'], ['#1d5fa8', '#fff'], ['#2d8a4b', '#fff'], ['#e8732a', '#fff'], ['#f4f1ea', '#c8312b']],
+  2: [['#c8312b', '#ffd23a'], ['#ffd23a', '#c8312b'], ['#2b2b2b', '#f7e7c3'], ['#6b3a1f', '#fff'], ['#e8732a', '#fff']],
+  3: [['#16324f', '#fff'], ['#0f5aa6', '#ffd23a'], ['#b31b1b', '#fff'], ['#f4f1ea', '#16324f']],
+  4: [['#2d8a4b', '#fff'], ['#f4f1ea', '#2d8a4b'], ['#c8312b', '#fff']],
+  5: [['#2b2b2b', '#e8d7a8']], 6: [['#d32f2f', '#fff'], ['#f2c230', '#1d5fa8']], 7: [['#3a3a3a', '#fff']], 8: [['#2f3b45', '#fff']],
+};
+function buildSignList(placed, grid, gkey, kept, net, toRoad) {
+  const signs = [];
+  const faceOf = (b, px, pz) => {
+    // the wall of building b nearest the street in front of the place
+    const rd = toRoad(px, pz) || toRoad(b.x, b.z);
+    const dx = rd ? rd.dx : 1, dz = rd ? rd.dz : 0;
+    if (b.poly) {
+      const pts = b.poly; let best = null, bs = -Infinity;
+      for (let k = 0; k < pts.length; k++) {
+        const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % pts.length];
+        const len = Math.hypot(bx - ax, bz - az); if (len < 3) continue;
+        const nx = (bz - az) / len, nz = -(bx - ax) / len;
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        const sc = (nx * dx + nz * dz) * 2 - Math.hypot(mx - px, mz - pz) / 30;
+        if (sc > bs) { bs = sc; best = [mx, mz, nx, nz, len]; }
+      }
+      return best;
+    }
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    let best = null, bd = -2;
+    for (const [a, bb] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = a * c + bb * s, nz = -a * s + bb * c, dot = nx * dx + nz * dz;
+      if (dot > bd) { bd = dot; const half = a ? b.w / 2 : b.d / 2; best = [b.x + nx * half, b.z + nz * half, nx, nz, a ? b.d : b.w]; }
+    }
+    return best;
+  };
+  // shops, cafes, banks...: a board over the shop front of the building they're in
+  const used = new Map();
+  for (const [x, z, cat, name] of BLD.pois) {
+    let bi = -1, bd = 32;
+    const gx = Math.floor(x / 24), gz = Math.floor(z / 24);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const a = grid.get((gx + ix) * 100003 + gz + iz); if (!a) continue;
+      for (const k of a) { const b = placed[k]; const d = Math.hypot(b.x - x, b.z - z) - Math.min(b.w, b.d) * 0.4; if (d < bd) { bd = d; bi = k; } }
+    }
+    if (bi < 0) continue;
+    const b = placed[bi];
+    const f = faceOf(b, x, z); if (!f) continue;
+    const key = bi + ':' + f[0].toFixed(1);
+    const slot = used.get(key) || 0; used.set(key, slot + 1);
+    const w = Math.min(4.6, Math.max(2.4, f[4] - 0.6));
+    const off = (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * (w + 0.4);
+    if (Math.abs(off) > f[4] / 2 + 1) continue;
+    const tx = -f[3], tz = f[2];
+    const pal = CATC[cat] || CATC[1];
+    const [bg, fg] = pal[Math.floor(hash(signs.length + 3) * pal.length)];
+    const y = b.base + SINK + (b.h > 5 ? 3.95 : b.h - 0.6);
+    signs.push({ x: f[0] + f[2] * 0.3 + tx * off, y, z: f[1] + f[3] * 0.3 + tz * off, nx: f[2], nz: f[3], w, h: 0.95, text: name, bg, fg, big: false });
+  }
+  // named buildings (malls, towers, churches, schools): a big sign near the top
+  for (const [type, idx, name] of BLD.names) {
+    const k = type ? kept.polys[idx] : kept.boxes[idx];
+    if (k < 0) continue;
+    const b = placed[k];
+    if (b.h < 9 && b.w * b.d < 500) continue;
+    const f = faceOf(b, b.x, b.z); if (!f) continue;
+    const w = Math.min(f[4] * 0.75, Math.max(6, Math.min(22, name.length * 1.1)));
+    const y = b.base + SINK + Math.max(5, b.h - (b.h > 30 ? 4 : 2.2));
+    signs.push({ x: f[0] + f[2] * 0.3, y, z: f[1] + f[3] * 0.3, nx: f[2], nz: f[3], w, h: w * 0.2, text: name, bg: 'rgba(0,0,0,0)', fg: '#ffffff', big: true });
+  }
+  return signs;
+}
+
+// Only the signs near the camera exist as meshes; each gets its own small
+// canvas texture when it comes into range.
+function signPool(signs, group, mats) {
+  const SMALL = 140, BIG = 650, MAX = 44;
+  const cell = 120, idx = new Map();
+  signs.forEach((s, i) => {
+    const k = Math.floor(s.x / cell) * 100003 + Math.floor(s.z / cell);
+    let a = idx.get(k); if (!a) idx.set(k, (a = [])); a.push(i);
+  });
+  const bigs = signs.map((s, i) => (s.big ? i : -1)).filter((i) => i >= 0);
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const pool = [];
+  const active = new Map(); // sign index -> pool entry
+  const free = [];
+  const mk = () => {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0, transparent: true, roughness: 0.6 });
+    mats.facades.push(mat);
+    const m = new THREE.Mesh(plane, mat); m.visible = false; group.add(m);
+    const e = { c, ctx: c.getContext('2d'), tex, m };
+    pool.push(e); free.push(e);
+  };
+  for (let i = 0; i < MAX; i++) mk();
+  const draw = (e, s) => {
+    const { c, ctx } = e;
+    const W = s.big ? 512 : 256, H = Math.max(48, Math.round(W * s.h / s.w));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; e.tex.dispose(); }
+    ctx.clearRect(0, 0, W, H);
+    if (!s.big) { ctx.fillStyle = s.bg; ctx.fillRect(0, 0, W, H); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, H - 4, W, 4); }
+    ctx.fillStyle = s.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    let fs = H * 0.62;
+    const font = (z) => `${s.big ? 800 : 700} ${z}px "Segoe UI", Arial, sans-serif`;
+    ctx.font = font(fs);
+    const tw = ctx.measureText(s.text).width;
+    if (tw > W * 0.92) { fs *= W * 0.92 / tw; ctx.font = font(fs); }
+    if (s.big) { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 6; }
+    ctx.fillText(s.text, W / 2, H / 2 + 1);
+    ctx.shadowBlur = 0;
+    e.tex.needsUpdate = true;
+    e.m.position.set(s.x, s.y, s.z);
+    e.m.rotation.set(0, Math.atan2(s.nx, s.nz), 0);
+    e.m.scale.set(s.w, s.h, 1);
+    e.m.visible = true;
+  };
+  let acc = 1;
+  const want = [];
+  return (dt, cam) => {
+    if (!cam || (acc += dt) < 0.3) return;
+    acc = 0;
+    want.length = 0;
+    const cx = Math.floor(cam.x / cell), cz = Math.floor(cam.z / cell);
+    const R = Math.ceil(SMALL / cell);
+    for (let ix = -R; ix <= R; ix++) for (let iz = -R; iz <= R; iz++) {
+      const a = idx.get((cx + ix) * 100003 + cz + iz); if (!a) continue;
+      for (const i of a) { const s = signs[i]; if (s.big) continue; const d = Math.hypot(s.x - cam.x, s.z - cam.z); if (d < SMALL) want.push([d, i]); }
+    }
+    for (const i of bigs) { const s = signs[i]; const d = Math.hypot(s.x - cam.x, s.z - cam.z); if (d < BIG) want.push([d * 0.35, i]); }
+    want.sort((a, b) => a[0] - b[0]);
+    const keep = new Set();
+    for (let k = 0; k < Math.min(MAX, want.length); k++) keep.add(want[k][1]);
+    for (const [i, e] of active) if (!keep.has(i)) { e.m.visible = false; active.delete(i); free.push(e); }
+    let budget = 6;
+    for (const i of keep) {
+      if (active.has(i) || !free.length || budget-- <= 0) continue;
+      const e = free.pop(); draw(e, signs[i]); active.set(i, e);
+    }
+  };
+}

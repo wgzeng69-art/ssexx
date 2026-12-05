@@ -390,6 +390,74 @@ export function makeLightPoolTexture() {
   return makeRadialSprite('rgba(255,220,160,0.55)', 'rgba(255,200,120,0)', 128);
 }
 
+
+// Street-level shop fronts, 3 bays per tile (12 m x 3.6 m): roll-up
+// shutters half open over lit interiors, glass doors, a sign band.
+export function makeShopfrontTexture(seed) {
+  const W = 512, H = 160;
+  const [c, ctx] = canvas(W, H);
+  const [e, ectx] = canvas(W, H);
+  const r = rng(seed);
+  ectx.fillStyle = '#000'; ectx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#8d8a84'; ctx.fillRect(0, 0, W, H);
+  const bays = 3, bw = W / bays;
+  const bands = ['#c8312b', '#f2c230', '#1d5fa8', '#2d8a4b', '#e8732a', '#f4f1ea', '#7a2f8c', '#16324f', '#d94f8a'];
+  for (let k = 0; k < bays; k++) {
+    const x0 = k * bw;
+    // pillar
+    ctx.fillStyle = '#b7b1a6'; ctx.fillRect(x0, 0, 10, H);
+    // sign band (top 26 %) with blocky "lettering"
+    const band = bands[Math.floor(r() * bands.length)];
+    ctx.fillStyle = band; ctx.fillRect(x0 + 10, 0, bw - 10, H * 0.26);
+    ctx.fillStyle = band === '#f4f1ea' || band === '#f2c230' ? '#2a2a2a' : '#ffffff';
+    let lx = x0 + 22 + r() * 20;
+    const ly = H * 0.08, lh = H * 0.1;
+    while (lx < x0 + bw - 30) { const lw = 6 + r() * 12; ctx.fillRect(lx, ly, lw, lh); lx += lw + 3 + (r() < 0.2 ? 10 : 0); }
+    ectx.fillStyle = 'rgba(255,240,210,0.55)'; ectx.fillRect(x0 + 10, 0, bw - 10, H * 0.26);
+    // opening
+    const oy = H * 0.3, oh = H - oy;
+    const open = r();
+    const g = ctx.createLinearGradient(0, oy, 0, H);
+    g.addColorStop(0, '#d9d2c2'); g.addColorStop(1, '#6d6658');
+    ctx.fillStyle = g; ctx.fillRect(x0 + 16, oy, bw - 22, oh);
+    // shelves / goods inside
+    // shelves with goods, counter, a person-shaped shadow now and then
+    ctx.fillStyle = 'rgba(60,50,40,0.35)';
+    for (let y = oy + 14; y < H - 10; y += 18) ctx.fillRect(x0 + 18, y + 8, bw - 26, 2);
+    for (let y = oy + 12; y < H - 12; y += 18) {
+      for (let x = x0 + 20; x < x0 + bw - 12; x += 4 + r() * 4) {
+        ctx.fillStyle = `hsla(${r() * 360},${20 + r() * 30}%,${40 + r() * 25}%,0.8)`;
+        ctx.fillRect(x, y, 2 + r() * 3, 5 + r() * 3);
+      }
+    }
+    ctx.fillStyle = 'rgba(70,60,50,0.55)'; ctx.fillRect(x0 + 18, H - 22, bw - 26, 22);
+    ectx.fillStyle = 'rgba(255,225,170,0.85)'; ectx.fillRect(x0 + 16, oy, bw - 22, oh);
+    // roll-up shutter pulled part way down (or all the way: closed shop)
+    const sh = open < 0.15 ? oh : oh * (0.05 + r() * 0.3);
+    ctx.fillStyle = '#9ea3a6'; ctx.fillRect(x0 + 14, oy, bw - 18, sh);
+    ectx.fillStyle = '#000'; ectx.fillRect(x0 + 14, oy, bw - 18, sh);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let y = oy; y < oy + sh; y += 4) ctx.fillRect(x0 + 14, y, bw - 18, 1.2);
+    // glass door frame
+    if (open > 0.5) { ctx.strokeStyle = 'rgba(40,40,40,0.8)'; ctx.lineWidth = 3; ctx.strokeRect(x0 + bw * 0.35, oy + sh, bw * 0.3, oh - sh); }
+  }
+  speckle(ctx, W, H, 1200, ['rgba(0,0,0,0.12)', 'rgba(255,255,255,0.08)'], 1, 3, r);
+  return { map: toTex(c), emissive: toTex(e) };
+}
+
+// Corrugated galvanised-iron roofing (greyscale: tinted per roof)
+export function makeRoofTexture() {
+  const W = 128, H = 128;
+  const [c, ctx] = canvas(W, H);
+  const r = rng(91);
+  for (let x = 0; x < W; x++) {
+    const v = 175 + Math.sin(x / W * Math.PI * 2 * 16) * 45;
+    ctx.fillStyle = `rgb(${v | 0},${v | 0},${v | 0})`; ctx.fillRect(x, 0, 1, H);
+  }
+  speckle(ctx, W, H, 500, ['rgba(90,60,40,0.25)', 'rgba(0,0,0,0.15)', 'rgba(255,255,255,0.15)'], 1, 4, r);
+  return toTex(c);
+}
+
 export { rng };
 
 // Foliage atlas (1024²), RGBA with leaf colour bled into transparent texels so

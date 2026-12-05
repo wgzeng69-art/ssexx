@@ -147,7 +147,7 @@ export class World {
   update(dt, camPos) {
     this.terrain.update(dt);
     for (const t of this.turbines) t.rotation.z += dt * 0.6;
-    for (const a of this.animators) a(dt);
+    for (const a of this.animators) a(dt, camPos);
     const dd = this.drawDistance;
     for (const c of this.chunks) {
       const d = Math.hypot(c.userData.center.x - camPos.x, c.userData.center.y - camPos.z);

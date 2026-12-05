@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MAP } from './trackData.js';
 import { buildManila, LOWRISE, FACADE_TILE } from './manilaProps.js';
 import { FACADES, buildVegetation } from './props.js';
+import { buildOSMBuildings } from './osmBuildings.js';
 import { makeFacadeTextures, makeLightPoolTexture, makeSignTexture, rng } from '../render/textures.js';
 
 // Everything that stands along a real city's streets: buildings on every
@@ -50,7 +51,9 @@ export function buildCity(track, terrain, mats) {
   const padMat = new THREE.MeshStandardMaterial({ color: '#9d9a92', roughness: 0.95 });
 
   // ---------------------------------------------------------------- landmarks
+  const lmFrom = obstacles.length;
   const lm = buildManila(track, terrain, group, mats, obstacles);
+  const lmObs = obstacles.slice(lmFrom);
 
   // ---------------------------------------------------------------- occupancy
   const [BX0, BZ0, BX1, BZ1] = MAP.bounds;
@@ -92,6 +95,34 @@ export function buildCity(track, terrain, mats) {
     if (o.r) { for (let a = 0; a < 6.28; a += 0.5) mark(o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r); mark(o.x, o.z); }
     else rect(o.x, o.z, o.w + 4, o.d + 4, o.yaw || 0, (px, pz) => { mark(px, pz); });
   }
+
+  // ---------------------------------------------------------------- real buildings (OSM)
+  // where a hand-made landmark stands, it replaces the plain footprint
+  const onLandmark = (x, z) => {
+    for (const o of lmObs) {
+      if (o.r) { if (Math.hypot(x - o.x, z - o.z) < o.r + 4) return true; continue; }
+      if (o.w < 3 && o.d < 3) continue;
+      const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx * c - dz * s) < o.w / 2 + 4 && Math.abs(dx * s + dz * c) < o.d / 2 + 4) return true;
+    }
+    return false;
+  };
+  const osmCells = new Set();
+  const ok = (x, z) => Math.floor(x / 40) * 100003 + Math.floor(z / 40);
+  const osm = buildOSMBuildings({
+    net, terrain, mats, obstacles, group, chunks,
+    skip: onLandmark,
+    stamp: (x, z, w, d, yaw) => {
+      rect(x, z, w + 0.6, d + 0.6, yaw, (px, pz) => { mark(px, pz); });
+      osmCells.add(ok(x, z));
+    },
+  });
+  // generated buildings only fill the gaps OSM hasn't mapped
+  const osmNear = (x, z) => {
+    const cx = Math.floor(x / 40), cz = Math.floor(z / 40);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) if (osmCells.has((cx + ix) * 100003 + cz + iz)) return true;
+    return false;
+  };
 
   // ---------------------------------------------------------------- buildings
   const tiles = new Map();
@@ -151,7 +182,7 @@ export function buildCity(track, terrain, mats) {
           const lat = (off + dd / 2) * side;
           const x = px + rd.rx[i] * lat, z = pz + rd.rz[i] * lat;
           if (MAP.isWaterAt(x, z) || MAP.inPark(x, z) || MAP.riverEdge(x, z) < dd * 0.5 + 6) break;
-          if (free(x, z, dd, f, yaw)) { place(x, z, dd, f, yaw, kind, boost); ok = true; break; }
+          if (!osmNear(x, z) && free(x, z, dd, f, yaw)) { place(x, z, dd, f, yaw, kind, boost); ok = true; break; }
         }
         s += ok ? f + 0.6 + r() * (kind === 'low' ? 1.2 : 3) : 2.5;
       }
@@ -166,7 +197,7 @@ export function buildCity(track, terrain, mats) {
       for (let z = BZ0 + 20; z < BZ1 - 20; z += FS) {
         const jx = x + (r() - 0.5) * 6, jz = z + (r() - 0.5) * 6;
         const c0 = cellOf(jx, jz);
-        if (c0 < 0 || occ[c0]) continue;
+        if (c0 < 0 || occ[c0] || osmNear(jx, jz)) continue;
         if (MAP.inPark(jx, jz, 4) || MAP.riverEdge(jx, jz) < 14 || r() < 0.12) continue;
         const n = net.nearest(jx, jz, 1, -1, tmp, true);
         if (!n || n.edge > 75) continue;
@@ -263,7 +294,7 @@ export function buildCity(track, terrain, mats) {
   void padMat;
 
   // ---------------------------------------------------------------- MRT-3
-  const animate = [...lm.animate];
+  const animate = [...lm.animate, osm.animate];
   buildMRT(net, terrain, group, obstacles, animate, chunks);
   buildFerry(group, animate);
 
