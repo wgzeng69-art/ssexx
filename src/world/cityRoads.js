@@ -44,8 +44,16 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     // ---- sides: parapets on decks (with a retaining wall down to the
     // ground on low ramps), kerbed pavement on ground streets
     const deckAt = (i) => rd.waterBridge || (rd.elevated && !rd.approach) || rd.py[i] > net.roadY + 0.3;
+    // low deck samples with a street running underneath: no retaining wall
+    // there (it would box in the street below), just the deck edge
+    const over = new Uint8Array(N);
+    if (rd.elevated && !rd.waterBridge) for (let i = 0; i < N; i++) {
+      const h = rd.py[i] - net.roadY;
+      if (h > 0.3 && h < 5 && net.roadBelow(rd.px[i], rd.pz[i], rd.width[i] * 0.5 + 1, rd.id, rd.py[i] - 1.5)) over[i] = 1;
+    }
+    for (let i = 0; i < N; i++) if (over[i]) { if (i > 0) over[i - 1] |= 2; if (i < N - 1) over[i + 1] |= 2; }
     const deckProf = (i) => {
-      const h = rd.py[i] - net.roadY, bot = h < 5 && !rd.waterBridge ? -(h + 0.4) : -1.3;
+      const h = rd.py[i] - net.roadY, bot = h < 5 && !rd.waterBridge && !over[i] ? -(h + 0.4) : -1.3;
       return [[0, 0], [0, 1.05], [0.35, 1.05], [0.35, bot]];
     };
     const walkProf = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
@@ -96,7 +104,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     if (deck || rd.approach) {
       for (let q = 0; q < ks.length - 1; q++) {
         const i = ks[q], j = ks[q + 1];
-        if (!rd.waterBridge && rd.py[i] - net.roadY < 5 && rd.py[j] - net.roadY < 5) continue;
+        if (!rd.waterBridge && rd.py[i] - net.roadY < 5 && rd.py[j] - net.roadY < 5 && !over[i] && !over[j]) continue;
         const t = T(rd.px[i], rd.pz[i]), b = t.conc, base = b.count;
         for (const k of [i, j]) {
           const hw = rd.width[k] * 0.5 + 0.35, y = rd.py[k] - 1.3;
