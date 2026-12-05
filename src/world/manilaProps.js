@@ -183,7 +183,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     dome('white', lx - 20, ly + 24, lz - 26, 22.5, 0.3);
     faceSign('GLORIETA', lx + 10, ly + 15, lz, yA + Math.PI, 62, 18, '#7a1f3d');
     // Makati City Hall: the tall civic tower in Poblacion
-    at(-890, 1045, -2027, -60);
+    at(-890, 1045, -2027, -60, 18);
     const [hx, hz] = [-890, 1045];
     const hy = faceRoad(hx, hz);
     tower(hx, hz, 30, 24, 92, hy, 3);

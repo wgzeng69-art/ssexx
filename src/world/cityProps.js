@@ -112,6 +112,14 @@ export function buildCity(track, terrain, mats) {
   const osm = buildOSMBuildings({
     net, terrain, mats, obstacles, group, chunks,
     skip: onLandmark,
+    nearRoad: (x, z) => {
+      const i = Math.floor((x - OX0) / G), j = Math.floor((z - OZ0) / G);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const ii = i + a, jj = j + b;
+        if (ii >= 0 && jj >= 0 && ii < OW && jj < OH && occ[jj * OW + ii] === 2) return true;
+      }
+      return false;
+    },
     stamp: (x, z, w, d, yaw) => {
       rect(x, z, w + 0.6, d + 0.6, yaw, (px, pz) => { mark(px, pz); });
       osmCells.add(ok(x, z));
