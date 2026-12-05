@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildCarParks } from './carParks.js';
 import BLD from './maps/manilaBuildings.js';
 import { MAP } from './trackData.js';
 import { GeoBuilder } from './geomUtil.js';
@@ -483,6 +484,53 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     remember({ x, z, w, d, yaw, base, h, shop, poly: null });
     nBox++;
   };
+  // multi-storey car parks become drivable (see carParks.js) instead of solid blocks
+  {
+    const parks = [];
+    const want = (r) => r && r.w * r.d > 600 && Math.min(r.w, r.d) > 17.5 && Math.max(r.w, r.d) > 29;
+    for (let k = goodB.length - 1; k >= 0; k--) {
+      const b = goodB[k];
+      if (b.kind !== K.garage || !want(b)) continue;
+      parks.push({ x: b.x, z: b.z, w: b.w, d: b.d, yaw: b.yaw, h: heightOf(b.i, b.kind, b.lv, b.hd, b.w * b.d, b.x, b.z), src: ['b', k] });
+    }
+    for (let k = goodP.length - 1; k >= 0; k--) {
+      const p = goodP[k];
+      if (p.kind !== K.garage || p.area < 600) continue;
+      const r = rectOf(p);
+      if (!want(r)) continue;
+      parks.push({ x: r.x, z: r.z, w: r.w, d: r.d, yaw: r.yaw, h: heightOf(100000 + p.i, p.kind, p.lv, p.hd, p.area, p.x, p.z), src: ['p', k] });
+    }
+    // a garage overlapped by another mapped building (a mall deck, a tower
+    // on a podium) stays a solid block
+    const inBox = (b, x, z) => { const c = Math.cos(b.yaw || 0), s = Math.sin(b.yaw || 0), dx = x - b.x, dz = z - b.z; return Math.abs(dx * c - dz * s) < b.w / 2 && Math.abs(dx * s + dz * c) < b.d / 2; };
+    const inPoly = (pts, x, z) => { let o = false; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) { const [xa, za] = pts[a], [xb, zb] = pts[b]; if ((za > z) !== (zb > z) && x < xa + (z - za) * (xb - xa) / (zb - za)) o = !o; } return o; };
+    for (let q = parks.length - 1; q >= 0; q--) {
+      const pk = parks[q], self = pk.src[0] === 'b' ? goodB[pk.src[1]] : goodP[pk.src[1]];
+      const c = Math.cos(pk.yaw), sn = Math.sin(pk.yaw);
+      let hit = false;
+      for (let a = 0; a <= 6 && !hit; a++) for (let b = 0; b <= 6 && !hit; b++) {
+        const lx = (a / 6 - 0.5) * (pk.w - 2), lz = (b / 6 - 0.5) * (pk.d - 2);
+        const x = pk.x + lx * c + lz * sn, z = pk.z - lx * sn + lz * c;
+        for (const o of goodB) if (o !== self && Math.abs(o.x - x) < 120 && Math.abs(o.z - z) < 120 && inBox(o, x, z)) { hit = true; break; }
+        if (!hit) for (const o of obstacles) if (!o.r && o.w > 3 && o.d > 3 && Math.abs(o.x - x) < 150 && Math.abs(o.z - z) < 150 && inBox(o, x, z)) { hit = true; break; }
+        if (!hit) for (const o of goodP) if (o !== self && Math.abs(o.x - x) < 150 && Math.abs(o.z - z) < 150 && inPoly(o.pts, x, z)) { hit = true; break; }
+      }
+      if (hit) parks.splice(q, 1);
+    }
+    const blocked = (x, z, self) => {
+      for (const o of goodB) if (o !== self && Math.abs(o.x - x) < 120 && Math.abs(o.z - z) < 120 && inBox(o, x, z)) return true;
+      for (const o of obstacles) if (!o.r && Math.abs(o.x - x) < 150 && Math.abs(o.z - z) < 150 && inBox(o, x, z)) return true;
+      for (const o of goodP) if (o !== self && Math.abs(o.x - x) < 150 && Math.abs(o.z - z) < 150 && inPoly(o.pts, x, z)) return true;
+      const sf = net.surface(x, z, net.roadY + 6, {}, 0);
+      return !!(sf && sf.edge < 1 && (sf.y > net.roadY + 0.5 || (sf.road.par && sf.road.par[sf.i]))); // a flyover or a walled deck
+    };
+    for (const pk of parks) { const self = pk.src[0] === 'b' ? goodB[pk.src[1]] : goodP[pk.src[1]]; pk.blocked = (x, z) => blocked(x, z, self); }
+    buildCarParks(parks, { net, terrain, group, chunks, obstacles });
+    const dropB = new Set(), dropP = new Set();
+    for (const pk of parks) if (pk.built) { (pk.src[0] === 'b' ? dropB : dropP).add(pk.src[1]); stamp(pk.x, pk.z, pk.w, pk.d, pk.yaw); }
+    for (let k = goodB.length - 1; k >= 0; k--) if (dropB.has(k)) goodB.splice(k, 1);
+    for (let k = goodP.length - 1; k >= 0; k--) if (dropP.has(k)) goodP.splice(k, 1);
+  }
   for (const b of goodB) emitBox(b);
 
   // outlines

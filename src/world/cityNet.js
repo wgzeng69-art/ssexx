@@ -311,6 +311,30 @@ export class CityNet {
     }
   }
 
+  // An extra drivable strip (car park deck or ramp) from a to b, linearly
+  // graded: it only takes part in surface lookups, nothing drives it on its own.
+  // par: 1 / 2 = solid wall on the left / right edge
+  addStrip(ax, az, ay, bx, bz, by, width, par = 0) {
+    const len = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.ceil(len / 2) + 1);
+    const tx = (bx - ax) / len, tz = (bz - az) / len;
+    const r = {
+      id: this.roads.length, name: null, cls: 6, oneway: true, elevated: 1, carpark: true, waterBridge: false, closed: false, N: n, vtx: [],
+      px: new Float32Array(n), pz: new Float32Array(n), py: new Float32Array(n),
+      tx: new Float32Array(n).fill(tx), tz: new Float32Array(n).fill(tz), rx: new Float32Array(n).fill(-tz), rz: new Float32Array(n).fill(tx),
+      s: new Float32Array(n), width: new Float32Array(n).fill(width), junction: new Uint8Array(n), links: [], walk: 0,
+      par: new Uint8Array(n).fill(typeof par === 'function' ? 0 : par), keep: new Uint8Array(n),
+    };
+    for (let i = 0; i < n; i++) {
+      const f = i / (n - 1);
+      if (typeof par === 'function') r.par[i] = par(f);
+      r.px[i] = ax + (bx - ax) * f; r.pz[i] = az + (bz - az) * f; r.py[i] = ay + (by - ay) * f; r.s[i] = len * f;
+    }
+    r.length = len; r.step = len / (n - 1);
+    this.roads.push(r);
+    this._index(r);
+    return r;
+  }
+
   // 0 green, 1 amber, 2 red for phase ph of signal id
   sigState(id, ph) {
     const g = this.signals[id];
@@ -353,7 +377,7 @@ export class CityNet {
       for (let k = 0; k < arr.length; k += 2) {
         if (arr[k] === skip) continue;
         const rd = this.roads[arr[k]];
-        if (ground && rd.elevated) continue;
+        if (ground && rd.elevated || rd.carpark) continue;
         const i = arr[k + 1];
         const dx = rd.px[i] - x, dz = rd.pz[i] - z, d = dx * dx + dz * dz;
         if (d < bd) { bd = d; br = arr[k]; bi = i; }
@@ -385,7 +409,7 @@ export class CityNet {
         const y = rd.py[i];
         if (y <= yRef + step && y > yRef - 1.5) out.deep = Math.min(out.deep, Math.abs(lat) - rd.width[i] * 0.5);
         if (y <= yRef + step) { if (y > by) { by = y; best = [rd, i]; } }
-        else if (rd.elevated && (y - 1.4 < yRef + 1.6 || y - this.roadY < 5.2)) out.block = true;
+        else if (rd.elevated && !rd.carpark && (y - 1.4 < yRef + 1.6 || y - this.roadY < 5.2)) out.block = true;
       }
     }
     if (!best) return null;

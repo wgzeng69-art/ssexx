@@ -385,7 +385,7 @@ export class HUD {
       g.strokeStyle = style[cls][0];
       g.beginPath();
       for (const r of net.roads) {
-        if (r.cls !== cls) continue;
+        if (r.cls !== cls || r.carpark) continue;
         g.moveTo(r.px[0], r.pz[0]);
         for (let i = 1; i < r.N; i++) if (r.keep[i]) g.lineTo(r.px[i], r.pz[i]);
       }

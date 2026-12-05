@@ -200,6 +200,7 @@ export class NetTraffic {
       const n = net.nearest(focus.x + Math.cos(a) * r, focus.z + Math.sin(a) * r, 2);
       if (!n || n.dist > 40) continue;
       const rd = n.road;
+      if (rd.carpark) continue;
       if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
       if (net.city && tries < 55 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;

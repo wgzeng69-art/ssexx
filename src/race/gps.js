@@ -30,6 +30,7 @@ export class GPS {
     const adj = new Map(), pos = new Map();
     const add = (a, b, w) => { let l = adj.get(a); if (!l) adj.set(a, (l = [])); l.push(b, w); };
     for (const rd of net.roads) {
+      if (rd.carpark) continue;
       const pts = new Set([0, rd.N - 1]);
       for (const l of rd.links) pts.add(l.i);
       const s = [...pts].sort((a, b) => a - b);

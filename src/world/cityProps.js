@@ -226,7 +226,7 @@ export function buildCity(track, terrain, mats) {
 
   // ---------------------------------------------------------------- street lamps
   for (const rd of net.roads) {
-    if (rd.cls > 3 || rd.cls === 6 && !rd.elevated) continue;
+    if (rd.cls > 3 || rd.cls === 6 && !rd.elevated || rd.carpark) continue;
     const every = rd.cls <= 1 ? 42 : 55;
     let n = 0;
     for (let s = every * 0.5; s < rd.length - 8; s += every, n++) {
