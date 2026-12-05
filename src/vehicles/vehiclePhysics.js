@@ -115,7 +115,10 @@ export class VehicleDynamics {
 
   // inp: {throttle, brake, steer, handbrake}; grade: dy/dx along heading
   step(dt, inp, grade = 0, gripScale = 1) {
-    const arcade = this.handling === 'arcade';
+    // 'casual' (Regular): arcade assists plus planted grip driving, the car
+    // goes where it is steered and only the handbrake breaks traction
+    const casual = this.handling === 'casual';
+    const arcade = this.handling === 'arcade' || casual;
     const s = this.spec;
     let throttle = inp.throttle, brake = inp.brake;
     const speed = Math.abs(this.u);
@@ -197,7 +200,7 @@ export class VehicleDynamics {
     let Fzf = (this.m * G * this.b) / this.L - dFz + down * 0.45;
     let Fzr = (this.m * G * this.a) / this.L + dFz + down * 0.55;
     Fzf = Math.max(Fzf, Wtot * 0.12); Fzr = Math.max(Fzr, Wtot * 0.12);
-    const muBase = this.mu * gripScale * (arcade ? 1.12 : 1.0);
+    const muBase = this.mu * gripScale * (casual ? 1.3 : arcade ? 1.12 : 1.0);
     // lateral load transfer reduces axle grip slightly (tyre load sensitivity)
     const latT = Math.min(0.35, Math.abs(this.ay) * this.h / (G * this.trackW));
     const muF = muBase * (1 - latT * 0.18), muR = muBase * (1 - latT * 0.18);
@@ -246,7 +249,7 @@ export class VehicleDynamics {
     }
     if (Math.abs(FxR) > capRL) {
       const over = Math.abs(FxR) / capRL;
-      const powerSlide = arcade && throttle > 0.9 && Math.abs(beta) > 0.18 && speed > 8;
+      const powerSlide = arcade && !casual && throttle > 0.9 && Math.abs(beta) > 0.18 && speed > 8;
       const drv = Fdrive * FxR > 0, on = drv ? tcOn : absOn;
       if (!on || powerSlide) {
         if (drv) this.spinR = Math.min(1, (over - 1) * 2 + 0.3); else this.lockR = Math.min(1, (over - 1) * 2 + 0.3);
@@ -278,10 +281,10 @@ export class VehicleDynamics {
 
     // arcade stability: damp excessive yaw unless drifting deliberately
     if (stabOn) {
-      const drifting = inp.handbrake || Math.abs(beta) > 0.25;
+      const drifting = inp.handbrake || (!casual && Math.abs(beta) > 0.25);
       const rLim = (muBase * G * 0.92) / Math.max(4, Math.abs(this.u));
       const rTarget = Math.max(-rLim, Math.min(rLim, this.u * Math.tan(delta) / this.L));
-      const damp = drifting ? 0.6 : 2.2;
+      const damp = drifting ? 0.6 : casual ? 3.5 : 2.2;
       Mz -= (this.r - rTarget) * this.Izz * damp * Math.min(1, speed / 10);
       // keep drift angles controllable
       if (Math.abs(beta) > 0.6) Mz += Math.sign(beta) * (Math.abs(beta) - 0.6) * this.Izz * 6;
@@ -294,8 +297,15 @@ export class VehicleDynamics {
     this.v += (Fy / this.m - this.r * this.u) * dt;
     this.r += (Mz / this.Izz) * dt;
 
+    // Regular: pull yaw toward the steered path and bleed off sideways slip
+    if (casual && !inp.handbrake && speed > 1.5) {
+      const rLim = (muBase * G) / Math.max(4, Math.abs(this.u));
+      const rT = Math.max(-rLim, Math.min(rLim, this.u * Math.tan(delta) / this.L));
+      this.r += (rT - this.r) * Math.min(1, dt * 7);
+      this.v *= 1 - Math.min(1, dt * 5);
+    }
     // drift sustain in arcade: sliding doesn't scrub as much speed
-    if (arcade && Math.abs(beta) > 0.2 && throttle > 0.5 && this.u > 8) this.u += Math.abs(this.v) * 0.25 * dt;
+    if (arcade && !casual && Math.abs(beta) > 0.2 && throttle > 0.5 && this.u > 8) this.u += Math.abs(this.v) * 0.25 * dt;
 
     // standstill clamp
     if (speed < 0.3 && throttle < 0.05 && (brake > 0 || inp.handbrake)) { this.u *= 0.8; }

@@ -29,7 +29,7 @@ export class LineHint {
     const s0 = car.track.s;
     const speed = Math.max(0, car.dyn.u);
     const spec = car.dyn.spec;
-    const grip = spec.mu * (car.dyn.handling === 'arcade' ? 1.12 : 1) * (car.gripScale || 1);
+    const grip = spec.mu * (car.dyn.handling === 'casual' ? 1.3 : car.dyn.handling === 'arcade' ? 1.12 : 1) * (car.gripScale || 1);
     const scale = Math.sqrt(grip * (1 + spec.cl * 0.25)) * 0.95;
     const decel = 8.5 * grip * 0.95;
     for (let i = 0; i < N; i++) {

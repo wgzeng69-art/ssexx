@@ -25,6 +25,7 @@ import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
 import { OnFoot } from './onfoot/onFoot.js';
+import { Pedestrians } from './world/pedestrians.js';
 import { Grass } from './fx/grass.js';
 import { CarReflections } from './render/reflection.js';
 import { WIND } from './world/props.js';
@@ -70,6 +71,7 @@ export class Game {
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     await progress(0.92, 'Preparing traffic');
     this.traffic = this._makeTraffic();
+    this.peds = this._makePeds();
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.grass = new Grass(this.scene, this.world);
@@ -137,6 +139,8 @@ export class Game {
     this.traffic.dispose?.();
     if (!this.traffic.dispose) for (const c of this.traffic.pool) this.scene.remove(c.root);
     this.traffic = this._makeTraffic();
+    this.peds?.dispose();
+    this.peds = this._makePeds();
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
     this.grass = new Grass(this.scene, this.world);
@@ -250,12 +254,19 @@ export class Game {
     this.disposeVehicle(this.session.player);
     this.session = null;
     this.traffic.stop();
+    this.peds?.stop();
     this.effects.clear();
   }
 
   // cities with a street map get traffic (and jeepneys) on every street
   _makeTraffic() {
     return this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
+  }
+
+  // people on the pavements of city maps
+  _makePeds() {
+    if (!this.world.net) return null;
+    return new Pedestrians(this.scene, this.world.net, 150);
   }
 
   startAttract() {
@@ -292,7 +303,8 @@ export class Game {
     const mode = MODES[cfg.mode];
     this.session = new RaceSession(this, cfg);
     const p = this.session.player;
-    p.dyn.handling = this.save.settings.handling;
+    // drift events need the sliding model even when Regular handling is chosen
+    p.dyn.handling = cfg.mode === 'drift' && this.save.settings.handling === 'casual' ? 'arcade' : this.save.settings.handling;
     // free roam on a city map: leave the race loop and drive any street
     p.free = cfg.mode === 'freeroam' && !!this.world.net;
     if (this.world.city) this._citySpawn(p);
@@ -308,6 +320,7 @@ export class Game {
     // free roam in a city: busy streets, mostly as lightweight far cars
     const farN = p.free ? ({ low: 45, medium: 75, high: 100, ultra: 130 }[this.renderer.quality] ?? 60) : 0;
     if (trafficN) this.traffic.start(p.free ? 26 : trafficN, p.track.s, p.free ? p : null, farN);
+    if (p.free && this.peds) this.peds.start(p, { low: 50, medium: 80, high: 120, ultra: 150 }[this.renderer.quality] ?? 80);
     this.cam.mode = this.save.settings.camera || 'chase';
     this.cam.snap = true;
     this.state = 'race';
@@ -769,6 +782,10 @@ export class Game {
     }
     this._heldActions(dt);
     s.update(dt, controls);
+    if (this.peds?.active) {
+      const foot = this.onFoot.active ? this.onFoot : null;
+      this.peds.update(dt, foot || p, foot ? this.traffic.cars : [p, ...this.traffic.cars], foot);
+    }
     if (!s.attract && this.state === 'race') {
       if (p.wallHit > 3) this.input.rumble(1, 0.7, 220);
       else if (p.dyn.nitroOn) this.input.rumble(0.25, 0.5, 100);

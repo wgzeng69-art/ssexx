@@ -308,20 +308,7 @@ export class HUD {
       c.fillStyle = '#111';
       c.beginPath(); c.arc(fp.x, fp.z, 22, 0, Math.PI * 2); c.fill();
     }
-    // cars
-    for (const t of session.game.traffic.cars) {
-      c.fillStyle = 'rgba(255,200,80,0.8)';
-      c.beginPath(); c.arc(t.x, t.z, 16, 0, Math.PI * 2); c.fill();
-    }
-    c.fillStyle = 'rgba(255,200,80,0.55)';
-    for (const t of session.game.traffic.liteCars || []) { c.beginPath(); c.arc(t.x, t.z, 13, 0, Math.PI * 2); c.fill(); }
-    if (session.cfg.mode === 'freeroam' && !session.attract) {
-      c.fillStyle = '#ffd23f';
-      for (const it of session.game.tokens.items) {
-        if (!it.g.visible) continue;
-        c.save(); c.translate(it.x, it.z); c.rotate(Math.PI / 4); c.fillRect(-20, -20, 40, 40); c.restore();
-      }
-    }
+    // only you (and your parked car when on foot) on the minimap
     if (foot) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }
     for (const o of session.cars) {
       if (o === p || o === car) continue;

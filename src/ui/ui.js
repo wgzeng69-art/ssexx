@@ -468,7 +468,7 @@ export class UI {
           ${seg('Motion Blur', 'blur', [true, false], onoff)}
           ${slider('Camera Shake', 'shake', 0, 1.5, 0.1)}
           <h3>Driving</h3>
-          ${seg('Handling', 'handling', ['arcade', 'sim'], (v) => (v === 'sim' ? 'Simulation' : 'Arcade'))}
+          ${seg('Handling', 'handling', ['casual', 'arcade', 'sim'], (v) => (v === 'sim' ? 'Simulation' : v === 'arcade' ? 'Drift' : 'Regular'))}
           ${seg('Transmission', 'transmission', ['auto', 'manual'], cap)}
           ${seg('Units', 'units', ['kmh', 'mph'], (v) => (v === 'kmh' ? 'km/h' : 'mph'))}
           ${seg('Racing line hint', 'lineHint', [true, false], onoff)}
@@ -476,7 +476,7 @@ export class UI {
           ${seg('Traction control', 'tc', ['auto', 'on', 'off'], onoff)}
           ${seg('Anti-lock brakes', 'abs', ['auto', 'on', 'off'], onoff)}
           ${seg('Stability assist', 'stability', ['auto', 'on', 'off'], onoff)}
-          <p class="muted small help">Auto follows the handling mode: on in Arcade, off in Simulation.</p>
+          <p class="muted small help">Auto follows the handling mode: on in Regular and Drift, off in Simulation. Regular keeps the car gripped where you steer; Drift lets the tail slide.</p>
         </div>
         <div class="set-col">
           <h3>Input</h3>

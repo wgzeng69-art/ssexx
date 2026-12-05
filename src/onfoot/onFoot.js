@@ -212,6 +212,7 @@ export class OnFoot {
       const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
       const dx = this.x - o.x, dz = this.z - o.z;
       const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (o.hollow && this.y < o.hollow.top && this._hollow(o, lx, lz, c, s)) continue;
       const hx = o.w / 2 + RADIUS, hz = o.d / 2 + RADIUS;
       if (Math.abs(lx) < hx && Math.abs(lz) < hz) {
         const px = hx - Math.abs(lx), pz = hz - Math.abs(lz);
@@ -221,6 +222,32 @@ export class OnFoot {
         this.z = o.z - nlx * s + nlz * c;
       }
     }
+  }
+
+  // A walk-in shop: its ground-floor room is open through the door in the
+  // glass front. (t, n): along the front / outward from the building centre.
+  // Returns true when this handled the building (inside the room or in the
+  // doorway); false lets the solid-box push apply.
+  _hollow(o, lx, lz, c, s) {
+    const H = o.hollow, R = RADIUS;
+    const tn = (x, z) => H.a ? [z, x * H.a] : [x, z * H.b];
+    const [t, n] = tn(lx, lz);
+    const pdx = (this._px ?? this.x) - o.x, pdz = (this._pz ?? this.z) - o.z;
+    const [pt, pn] = tn(pdx * c - pdz * s, pdx * s + pdz * c);
+    if (Math.abs(t) > H.along + R || n > H.half + R || n < H.nB - R) return false;
+    const inDoor = Math.abs(t - H.doorT) < H.doorW / 2 - R * 0.6;
+    const wasIn = pn < H.half - 0.15 && pn > H.nB && Math.abs(pt) < H.along - 0.1; // was in the room last frame
+    if (!inDoor && !wasIn) return false; // outside: the building is solid except at the door
+    // inside (or walking through the door): keep within the room's walls
+    let T = Math.max(-H.along + 0.25 + R, Math.min(H.along - 0.25 - R, t));
+    let N = Math.max(H.nB + 0.25 + R, n);
+    if (!inDoor) N = Math.min(H.half - 0.15 - R, N);
+    else T = t;
+    if (N > H.half && !inDoor) return false;
+    const [nlx, nlz] = H.a ? [N * H.a, T] : [T, N * H.b];
+    this.x = o.x + nlx * c + nlz * s;
+    this.z = o.z - nlx * s + nlz * c;
+    return true;
   }
 
   // cars: solid boxes; a fast car knocks you over
@@ -322,6 +349,7 @@ export class OnFoot {
     }
     this._collideStatic();
     this._collideCars(cars);
+    this._px = this.x; this._pz = this.z;
     const gy = this.game.world.groundAt(this.x, this.z, _info, this.y);
     // too steep a step up (cliff / building roof edge from below): block
     if (!this.air && gy > this.y + 1.2) { this.x = ox; this.z = oz; }
@@ -399,6 +427,11 @@ export class OnFoot {
     for (const o of w.obstaclesNear(x, z)) {
       if (o.r || !o.h || y > o.h) continue;
       const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = x - o.x, dz = z - o.z;
+      if (o.hollow && y < o.hollow.top - 0.1) {
+        const H = o.hollow, lx = dx * c - dz * s, lz = dx * s + dz * c;
+        const t = H.a ? lz : lx, n = H.a ? lx * H.a : lz * H.b;
+        if (Math.abs(t) < H.along - 0.3 && n > H.nB + 0.3 && n < H.half - 0.2) continue; // inside the shop
+      }
       if (Math.abs(dx * c - dz * s) < o.w / 2 + 0.2 && Math.abs(dx * s + dz * c) < o.d / 2 + 0.2) return true;
     }
     return false;

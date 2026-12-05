@@ -7,7 +7,7 @@ const DEFAULT_SETTINGS = {
   quality: 'auto',
   fps60: true,
   showFps: false,
-  handling: 'arcade',
+  handling: 'casual',
   transmission: 'auto',
   units: 'kmh',
   master: 0.8,
@@ -74,6 +74,8 @@ export class SaveSystem {
       const d = JSON.parse(raw);
       const base = defaults();
       this.data = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) }, stats: { ...base.stats, ...(d.stats || {}) } };
+      // regular grip driving replaced the drifty arcade model as the default
+      if (!this.data.settings.handlingV2) { if (this.data.settings.handling === 'arcade') this.data.settings.handling = 'casual'; this.data.settings.handlingV2 = true; }
       // make sure new cars appear for old saves
       for (const c of CARS) if (!this.data.cars[c.id]) this.data.cars[c.id] = base.cars[c.id];
       for (const c of CARS) this.data.cars[c.id].style = { ...STYLE_DEFAULT, ...(this.data.cars[c.id].style || {}) };

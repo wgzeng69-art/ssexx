@@ -158,7 +158,7 @@ export class AIDriver {
 
     // --- speed planning ---
     const spec = car.dyn.spec;
-    const grip = spec.mu * (car.dyn.handling === 'arcade' ? 1.12 : 1) * car.gripScale;
+    const grip = spec.mu * (car.dyn.handling === 'casual' ? 1.3 : car.dyn.handling === 'arcade' ? 1.12 : 1) * car.gripScale;
     const aero = 1 + spec.cl * 0.25;
     const scale = Math.sqrt(grip * aero) * this.skill * this.rubber * this.conf * (this.mistake > 0 ? 0.9 : 1);
     let vt = 1e9;

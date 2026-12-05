@@ -5,6 +5,7 @@ import { GeoBuilder } from './geomUtil.js';
 import { makeFacadeTextures, makeShopfrontTexture, makeRoofTexture } from '../render/textures.js';
 import { LOWRISE } from './manilaProps.js';
 import { FACADES } from './props.js';
+import { createGlassShops, shopLayout, FLOOR } from './glassShops.js';
 
 // The real buildings of the map, from OpenStreetMap footprints: near-
 // rectangular ones as instanced boxes, the rest extruded from their
@@ -246,6 +247,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     a.push(placed.length); placed.push(rec);
   };
   let nBox = 0, nPoly = 0, nDrop = 0, nShop = 0;
+  const glassList = [];
   const kept = { boxes: new Int32Array(BLD.nBoxes).fill(-1), polys: new Int32Array(BLD.nPolys).fill(-1) };
 
   // ------------------------------------------------------------ decode
@@ -331,8 +333,57 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       return;
     }
     const st = pickStyle(i, kind, h, area);
-    (h > 40 ? t.tall : t.box).push([x, base, z, w, h + SINK, d, yaw, st]);
-    obstacles.push({ x, z, w, d, yaw, h: base + SINK + h });
+    // shop front on the face toward the street
+    const rd = toRoad(x, z);
+    let shop = false, face = null;
+    if (rd && rd.edge < Math.max(w, d) * 0.5 + 9 && rd.cls <= 5 && h < 120 && kind !== K.church && kind !== K.civic && kind !== K.construction) {
+      const p = kind === K.commercial ? 1 : kind === K.house ? 0.12 : kind === K.apartments ? 0.45 : kind === K.office ? 0.35 : kind === K.industrial ? 0.05 : rd.cls <= 3 ? 0.6 : 0.35;
+      if (hash(i + 43) < p) {
+        // which face: local axes (c, -s) is +x, (s, c) is +z
+        const faces = [[1, 0, w, d], [-1, 0, w, d], [0, 1, d, w], [0, -1, d, w]];
+        let bd = -2;
+        for (const [a, b] of faces) {
+          const nx = a * c + b * s, nz = -a * s + b * c;
+          const dot = nx * rd.dx + nz * rd.dz;
+          if (dot > bd) { bd = dot; face = [a, b, nx, nz]; }
+        }
+        shop = true; nShop++;
+      }
+    }
+    // some shops on the avenues are walk-in rooms behind glass
+    let glass = null;
+    if (shop) {
+      const [a, b, nx, nz] = face;
+      const half = a ? w / 2 : d / 2, along = a ? d / 2 : w / 2;
+      if (rd.cls <= 3 && kind !== K.house && kind !== K.industrial && h >= 3.8 && h < 80 && along * 2 >= 6 && along * 2 <= 30 && half * 2 >= 6 && hash(i + 97) < 0.3) {
+        const fl = h < FLOOR + 0.3 ? h : FLOOR;
+        const din = Math.min(half * 2 - 0.3, 10);
+        glass = { x, z, yaw, w, d, a, b, nx, nz, half, along, din, fl, y0: base + SINK, st, seed: i, wall: '#e6e1d6', roof: fl === h };
+        glass.layout = shopLayout(glass);
+      }
+    }
+    if (!glass) (h > 40 ? t.tall : t.box).push([x, base, z, w, h + SINK, d, yaw, st]);
+    else {
+      const g = glass;
+      if (!g.roof) (h > 40 ? t.tall : t.box).push([x, g.y0 + g.fl, z, w, h - g.fl, d, yaw, st]);
+      // the solid ground floor behind the room
+      const back = g.half * 2 - g.din;
+      if (back > 0.3) {
+        const nc = (-g.half + (g.half - g.din)) / 2;
+        t.box.push([x + g.nx * nc, base, z + g.nz * nc, g.a ? back : w, g.fl + SINK, g.a ? d : back, yaw, st]);
+      }
+      glassList.push(g);
+    }
+    obstacles.push(glass ? { x, z, w, d, yaw, h: base + SINK + h, hollow: { a: glass.a, b: glass.b, half: glass.half, along: glass.along, nB: glass.layout.nB, doorT: glass.layout.doorT, doorW: glass.layout.doorW, top: glass.y0 + 3.4 } } : { x, z, w, d, yaw, h: base + SINK + h });
+    if (glass) {
+      // the fittings you bump into inside
+      for (const it of glass.layout.items) {
+        if (!it[7]) continue;
+        const [lx, lz] = glass.a ? [it[1] * glass.a, it[0]] : [it[0], it[1] * glass.b];
+        const [sx, sz] = glass.a ? [it[4], it[3]] : [it[3], it[4]];
+        obstacles.push({ x: x + lx * c + lz * s, z: z - lx * s + lz * c, w: sx, d: sz, yaw, h: glass.y0 + it[2] + it[5] });
+      }
+    }
     stamp(x, z, w, d, yaw);
     // roof
     const top = base + SINK + h;
@@ -352,27 +403,15 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       t.cap.push([x, top, z, w * 0.45, 3, d * 0.45, yaw]);
       if (h > 100) t.cap.push([x, top + 3, z, 0.6, 12, 0.6, yaw]);
     }
-    // shop front on the face toward the street
-    const rd = toRoad(x, z);
-    let shop = false;
-    if (rd && rd.edge < Math.max(w, d) * 0.5 + 9 && rd.cls <= 5 && h < 120 && kind !== K.church && kind !== K.civic && kind !== K.construction) {
-      const p = kind === K.commercial ? 1 : kind === K.house ? 0.12 : kind === K.apartments ? 0.45 : kind === K.office ? 0.35 : kind === K.industrial ? 0.05 : rd.cls <= 3 ? 0.6 : 0.35;
-      if (hash(i + 43) < p) {
-        // which face: local axes (c, -s) is +x, (s, c) is +z
-        const faces = [[1, 0, w, d], [-1, 0, w, d], [0, 1, d, w], [0, -1, d, w]];
-        let best = null, bd = -2;
-        for (const [a, b] of faces) {
-          const nx = a * c + b * s, nz = -a * s + b * c;
-          const dot = nx * rd.dx + nz * rd.dz;
-          if (dot > bd) { bd = dot; best = [a, b, nx, nz]; }
-        }
-        const [a, b, nx, nz] = best;
-        const half = a ? w / 2 : d / 2, along = a ? d / 2 : w / 2;
-        const fx = x + nx * half, fz = z + nz * half;
-        const tx = -nz, tz = nx;
-        shopFront(t, i, fx - tx * along, fz - tz * along, fx + tx * along, fz + tz * along, nx, nz, base);
-        shop = true; nShop++;
-      }
+    if (shop) {
+      const [a, b, nx, nz] = face;
+      const half = a ? w / 2 : d / 2, along = a ? d / 2 : w / 2;
+      const fx = x + nx * half, fz = z + nz * half;
+      const tx = -nz, tz = nx;
+      if (glass) {
+        // awning only: the glass front is built with the room
+        if (hash(i + 9) < 0.75) t.awn.push([fx + nx * 0.84, base + SINK + 3.3, fz + nz * 0.84, along * 2 - 0.5, 0.08, 1.4, Math.atan2(nx, nz), AWNC[Math.floor(hash(i + 11) * AWNC.length)]]);
+      } else shopFront(t, i, fx - tx * along, fz - tz * along, fx + tx * along, fz + tz * along, nx, nz, base);
     }
     kept.boxes[i] = placed.length;
     remember({ x, z, w, d, yaw, base, h, shop, poly: null });
@@ -513,8 +552,10 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
 
   // ------------------------------------------------------------ signs
   const signs = buildSignList(placed, grid, gkey, kept, net, toRoad);
-  const animate = signPool(signs, group, mats);
-  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nCut} trimmed, ${nShop} shop fronts, ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
+  const signAnim = signPool(signs, group, mats);
+  const shops = createGlassShops(glassList, { group, ATLAS, SHOP, boxGeo: box });
+  const animate = (dt, cam) => { signAnim(dt, cam); shops.animate(dt, cam); };
+  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
   return { animate };
 }
 
