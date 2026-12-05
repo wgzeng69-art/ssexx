@@ -65,9 +65,9 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   const disc = (k, x, z, r, sx = 1, sz = 1, lift = 0.07) => prim(k, new THREE.CylinderGeometry(r, r, 0.1, 28), x, gy(x, z) + lift, z, 0, sx, 1, sz);
   // facing: yaw that turns a box's local +z toward the nearest road
   const faceRoad = (x, z) => {
-    const n = track.nearestIndex(x, z, 8);
-    if (n.index < 0) return 0;
-    return Math.atan2(track.px[n.index] - x, track.pz[n.index] - z);
+    const n = track.net.nearest(x, z, 4);
+    if (!n) return 0;
+    return Math.atan2(n.x - x, n.z - z);
   };
   const glowMats = [];
   const sign = (text, x, y, z, yaw, w = 14, bg = '#1c3f73', fg = '#ffffff') => {
@@ -130,13 +130,13 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   // ---------------- Macati ----------------
   {
     // Ayala Triangle Gardens: paths, a fountain and a sign
-    const [ax, az] = [-770, 1095];
-    flat('paving', ax, az, 4, 100, 0.4);
-    flat('paving', ax, az, 90, 4, 0.4);
-    disc('paving', ax, az, 9);
-    disc('pond', ax, az, 7, 1, 1, 0.12);
-    cyl('white', ax, gy(ax, az), az, 0.6, 1, 3, 10, false);
-    sign('AYALA TRIANGLE', ax + 40, gy(ax, az) + 3, az + 50, faceRoad(ax + 40, az + 50), 12, '#245c3a');
+    const [ax, az] = [-672, 1196];
+    flat('paving', ax, az, 3, 40, 0.4);
+    flat('paving', ax, az, 36, 3, 0.4);
+    disc('paving', ax, az, 7);
+    disc('pond', ax, az, 5.5, 1, 1, 0.12);
+    cyl('white', ax, gy(ax, az), az, 0.5, 0.8, 2.6, 10, false);
+    sign('AYALA TRIANGLE', ax + 4, gy(ax, az) + 2.6, az + 16, faceRoad(ax + 4, az + 16), 9, '#245c3a');
     // Greenbelt: park with a pond and the domed chapel, mall wings to the south
     const [gx, gz] = [-640, 1335];
     disc('pond', gx + 8, gz + 6, 16, 1.3, 1);
@@ -188,14 +188,15 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   // ---------------- Mandaloya ----------------
   {
     // Megamall: two huge blocks joined by a sky bridge
-    const my = gy(50, 170) - 0.3;
-    box('white', 50, my, 128, 150, 26, 55);
-    box('white', 50, my, 214, 150, 26, 55);
-    box('glass', 50, my + 12, 171, 20, 7, 32, 0, false);
-    box('mrtBlue', 50, my + 26, 128, 152, 1.2, 57, 0, false);
-    box('mrtBlue', 50, my + 26, 214, 152, 1.2, 57, 0, false);
-    faceSign('MEGAMALL', 50, my + 19, 214, 0, 55, 30, '#1f5fa8');
-    faceSign('MEGAMALL', 50, my + 19, 128, Math.PI, 55, 30, '#1f5fa8');
+    const my = gy(125, 187) - 0.3;
+    box('white', 125, my, 145, 130, 26, 55);
+    box('white', 125, my, 230, 130, 26, 55);
+    box('glass', 125, my + 12, 187, 20, 7, 32, 0, false);
+    box('mrtBlue', 125, my + 26, 145, 132, 1.2, 57, 0, false);
+    box('mrtBlue', 125, my + 26, 230, 132, 1.2, 57, 0, false);
+    faceSign('MEGAMALL', 125, my + 19, 230, 0, 55, 30, '#1f5fa8');
+    faceSign('MEGAMALL', 125, my + 19, 145, Math.PI, 55, 30, '#1f5fa8');
+    faceSign('MEGAMALL', 125, my + 19, 187, -Math.PI / 2, 130, 30, '#1f5fa8');
     // Shangri-La Plaza: podium mall and twin towers
     const sy = gy(215, 290) - 0.3;
     box('white', 215, sy, 290, 80, 18, 50, 0.08);
@@ -321,14 +322,12 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   // ---------------- Taguera ----------------
   {
     // Bonifacio High Street: a park strip lined with low shops
-    const yH = faceRoad(620, 1265);
-    const hc = Math.cos(yH), hs = Math.sin(yH);
     for (const side of [-1, 1]) for (let k = -2; k <= 2; k++) {
-      const x = 620 + hc * side * 38 + hs * k * 16, z = 1265 - hs * side * 38 + hc * k * 16;
-      box(k % 2 ? 'white' : 'stone', x, gy(x, z) - 0.3, z, 12, 7 + (k & 1) * 3, 14, yH);
-      box('glass', x - hc * side * 6.2, gy(x, z) + 0.6, z + hs * side * 6.2, 0.3, 3.6, 12, yH, false);
+      const x = 660 + k * 15, z = 1265 + side * 34;
+      box(k % 2 ? 'white' : 'stone', x, gy(x, z) - 0.3, z, 13, 7 + (k & 1) * 3, 12, 0);
+      box('glass', x, gy(x, z) + 0.6, z - side * 6.1, 12, 3.6, 0.3, 0, false);
     }
-    flat('paving', 620, 1265, 6, 90, yH);
+    flat('paving', 660, 1265, 80, 6, 0);
     // Burgos Circle: a fountain in the middle of the roundabout park
     disc('pond', 470, 1300, 7, 1, 1, 0.12);
     cyl('white', 470, gy(470, 1300), 1300, 0.7, 1.2, 3.4, 10, false);
@@ -344,10 +343,10 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     }
     sign('THE MIND MUSEUM', 760 - 24, my + 3, 1335 - 22, faceRoad(736, 1313), 12, '#222222');
     // Market! Market!
-    const mky = faceRoad(900, 1205);
-    box('white', 900, gy(900, 1205) - 0.3, 1205, 100, 20, 60, mky);
-    box('glass', 900, gy(900, 1205) + 3, 1205, 70, 9, 60.6, mky, false);
-    faceSign('MARKET! MARKET!', 900, gy(900, 1205) + 16, 1205, mky, 60, 22, '#e2583a');
+    const mky = faceRoad(990, 1220);
+    box('white', 990, gy(990, 1220) - 0.3, 1220, 90, 20, 56, mky);
+    box('glass', 990, gy(990, 1220) + 3, 1220, 64, 9, 56.6, mky, false);
+    faceSign('MARKET! MARKET!', 990, gy(990, 1220) + 16, 1220, mky, 56, 22, '#e2583a');
     // Venice Grand Canal, McKinley Hill: pastel Italianate blocks, a canal, a campanile
     const vy = faceRoad(500, 1550);
     const vc = Math.cos(vy), vs = Math.sin(vy);
@@ -421,7 +420,11 @@ export function buildManila(track, terrain, group, mats, obstacles) {
       box('mrt', x - Math.cos(yaw) * 4.3, y + DECK + 1.5, z + Math.sin(yaw) * 4.3, 0.35, 1, len, yaw, false);
     }
     // portal frames over the road every ~30 m (columns stand clear of the kerbs)
+    const jn = track.net.roads[0].junction;
     for (let i = start; i < end; i += 15) {
+      let clear = true;
+      for (let k = -5; k <= 5; k++) if (jn[i + k]) clear = false;
+      if (!clear) continue;
       const yaw = Math.atan2(track.tx[i], track.tz[i]);
       const hw = track.width[i] * 0.5 + 1.6;
       const y = track.py[i];
@@ -579,19 +582,20 @@ export function buildInfill(track, terrain, group, mats, r, obstacles, lots) {
   for (let x = T.x0 + 100; x < T.x0 + T.size - 100; x += STEP) {
     for (let z = T.z0 + 100; z < T.z0 + T.size - 100; z += STEP) {
       const jx = x + (r() - 0.5) * 12, jz = z + (r() - 0.5) * 12;
-      const near = track.nearestIndex(jx, jz, 11);
-      if (near.index < 0 || near.dist > 430) continue;
+      const nn = track.net.nearest(jx, jz, 11);
+      if (!nn || nn.dist > 430) continue;
+      const near = { dist: nn.dist, w: nn.road.width[nn.i], tx: nn.road.tx[nn.i], tz: nn.road.tz[nn.i] };
       const boost = MAP.towerBoost(jx, jz);
       const big = boost > 0.35 && r() < 0.75;
       const w = big ? 22 + r() * 14 : 14 + r() * 12, d = big ? 20 + r() * 12 : 13 + r() * 11;
       const rad = Math.hypot(w, d) / 2;
-      if (near.dist < track.width[near.index] * 0.5 + rad + 9) continue;
+      if (near.dist < near.w * 0.5 + rad + 9 || track.net.edgeDist(jx, jz) < rad + 7) continue;
       if (MAP.inPark(jx, jz, rad + 6) || MAP.riverDist(jx, jz)[0] < rad + 8 || isWaterAt(jx, jz)) continue;
       const h0 = terrain.heightAt(jx, jz);
       if (Math.abs(h0 - 2) > 2.2 || terrain.slopeAt(jx, jz) > 0.12) continue;
       if (!free(jx, jz, rad)) continue;
       if (r() < 0.08) continue; // the odd empty lot
-      const yaw = Math.atan2(track.tx[near.index], track.tz[near.index]);
+      const yaw = Math.atan2(near.tx, near.tz);
       const base = h0 - 1;
       if (big) {
         const h = MAP.buildingHeight(boost, r, 2);

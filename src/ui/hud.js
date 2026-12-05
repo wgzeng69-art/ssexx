@@ -140,11 +140,13 @@ export class HUD {
     // zone toast
     const foot = this.game.onFoot.active ? this.game.onFoot : null;
     const trk = session.game.world.track;
-    const z = trk.label[(foot || p).track.index];
+    // on a side street: its name; elsewhere the loop's place name
+    const street = !foot && p.free && p.ground.name;
+    const z = street || trk.label[(foot || p).track.index];
     if (z !== this.lastZone || trk !== this.lastTrack) {
       this.lastZone = z; this.lastTrack = trk;
       const zn = this.q('.zone-name');
-      zn.textContent = trk.placeName((foot || p).track.index);
+      zn.textContent = street || trk.placeName((foot || p).track.index);
       zn.classList.remove('show'); void zn.offsetWidth; zn.classList.add('show');
     }
 
@@ -259,6 +261,20 @@ export class HUD {
     }
     // track
     c.lineCap = 'round'; c.lineJoin = 'round';
+    if (tr.net) {
+      if (this._netFor !== tr.net) {
+        this._netFor = tr.net;
+        this._netPath = new Path2D();
+        for (const r of tr.net.roads) {
+          if (r.loop) continue;
+          for (let i = 0; i < r.N; i += 3) (i ? this._netPath.lineTo(r.px[i], r.pz[i]) : this._netPath.moveTo(r.px[i], r.pz[i]));
+          this._netPath.lineTo(r.px[r.N - 1], r.pz[r.N - 1]);
+        }
+      }
+      c.strokeStyle = 'rgba(200,206,216,0.55)';
+      c.lineWidth = 13;
+      c.stroke(this._netPath);
+    }
     const path = this._path(tr);
     c.strokeStyle = 'rgba(255,255,255,0.18)';
     c.lineWidth = 40;

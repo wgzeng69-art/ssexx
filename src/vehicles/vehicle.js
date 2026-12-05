@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { buildCar } from './carModel.js';
 import { VehicleDynamics } from './vehiclePhysics.js';
+import { buildJeepney } from './jeepney.js';
+import { ZONES, isWaterAt, MAP } from '../world/trackData.js';
 
 const _v = new THREE.Vector3();
 
@@ -12,7 +14,7 @@ export class Vehicle {
     this.def = def;
     this.isPlayer = isPlayer;
     this.shape = shape;
-    this.model = buildCar(shape, { paint, finish, wheel, rim, style, detail, frontW: spec.frontW });
+    this.model = shape.jeepney ? buildJeepney(shape, { paint, detail }) : buildCar(shape, { paint, finish, wheel, rim, style, detail, frontW: spec.frontW });
     this.root = this.model.root;
     this.dims = this.model.dims;
     this.dyn = new VehicleDynamics(spec, this.dims, handling);
@@ -31,6 +33,13 @@ export class Vehicle {
     this.mass = spec.mass;
     this.frozen = false;
     this.gripScale = 1;
+    // free = drive anywhere (city streets, lawns) instead of between the
+    // race loop's walls; nav = { road, i } for traffic following the street map
+    this.free = false;
+    this.nav = null;
+    this.ground = { road: null, name: null };
+    this._nn = {};
+    this._reacq = 0;
   }
 
   setSpec(spec) {
@@ -45,6 +54,16 @@ export class Vehicle {
     this.dyn.reset();
     this.track.index = p.index;
     trackObj.project(this.x, this.z, p.index, this.track);
+    this.pitch = this.roll = this.pitchV = this.rollV = 0;
+    this.syncVisual(0);
+  }
+
+  // drop the car at a world position (free-driving cars only)
+  placeFree(trackObj, x, z, y, heading) {
+    this.x = x; this.z = z; this.y = y; this.heading = heading;
+    this.dyn.reset();
+    const r = trackObj.nearestIndex(x, z, 3);
+    if (r.index >= 0) trackObj.project(x, z, r.index, this.track);
     this.pitch = this.roll = this.pitchV = this.rollV = 0;
     this.syncVisual(0);
   }
@@ -79,9 +98,130 @@ export class Vehicle {
     this.x += (fx * this.dyn.u + lx * this.dyn.v) * h;
     this.z += (fz * this.dyn.u + lz * this.dyn.v) * h;
     this.heading += this.dyn.r * h;
+    if (this.nav) return this._navStep(trackObj);
+    const ox = this.x - (fx * this.dyn.u + lx * this.dyn.v) * h, oz = this.z - (fz * this.dyn.u + lz * this.dyn.v) * h;
     trackObj.project(this.x, this.z, t.index, t);
+    if (this.free && trackObj.net) return this._freeStep(h, trackObj, ox, oz);
     this.y = t.y;
     this._walls(h);
+  }
+
+  // traffic on the street map: height and heading from the road it follows
+  _navStep(tr) {
+    const t = this.track, n = this.nav;
+    if (n.road.loop) {
+      tr.project(this.x, this.z, n.i, t);
+      n.i = t.index;
+      this.y = t.y;
+    } else {
+      const q = tr.net.local(n.road, n.i, this.x, this.z, this._nn, 3);
+      n.i = q.i;
+      this.y = q.y;
+      t.lat = 1e3; t.grade = 0;
+      t.tx = n.road.tx[q.i]; t.tz = n.road.tz[q.i];
+    }
+  }
+
+  // Free driving: ride whichever road is under the car, else the terrain;
+  // the loop's walls only apply on bridge decks; buildings, posts and the
+  // river edge stop the car.
+  _freeStep(h, tr, ox, oz) {
+    const t = this.track, g = this.ground;
+    // drifted far from the loop: find the nearest loop sample again
+    if (Math.abs(t.lat) > 45 && ++this._reacq % 8 === 0) {
+      const r = tr.nearestIndex(this.x, this.z, 3);
+      if (r.index >= 0) tr.project(this.x, this.z, r.index, t);
+    }
+    const zone = tr.zone[t.index];
+    const deck = zone === ZONES.bridge.id || zone === ZONES.tunnel.id;
+    if (deck && Math.abs(t.lat) < t.halfW + 14) {
+      this.y = t.y; g.road = tr.net.roads[0]; g.name = null;
+      this._walls(h);
+      return;
+    }
+    let y, onRoad = false;
+    g.road = null; g.name = null;
+    if (Math.abs(t.lat) < t.halfW + 0.8) { y = t.y; onRoad = true; g.road = tr.net.roads[0]; }
+    const n = tr.net.nearest(this.x, this.z, 1, -1, this._nn);
+    if (n && n.edge < 0.8 && (!onRoad || n.road.id)) {
+      if (!onRoad) y = n.y;
+      onRoad = true;
+      if (n.road.id) { g.road = n.road; g.name = n.road.name; }
+    }
+    if (!onRoad) {
+      t.grade = 0;
+      if (isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
+      y = tr.world ? tr.world.terrain.heightAt(this.x, this.z) : t.y;
+    } else if (g.road && !g.road.loop) t.grade = 0;
+    // stay inside the map
+    const T = MAP.terrain;
+    if (this.x < T.x0 + 30 || this.x > T.x0 + T.size - 30 || this.z < T.z0 + 30 || this.z > T.z0 + T.size - 30) { this._bounce(ox, oz, h); return; }
+    this.y += (y - this.y) * (onRoad ? 1 : Math.min(1, h * 14));
+    if (tr.world) this._obstacles(tr.world);
+  }
+
+  _bounce(ox, oz, h) {
+    const dx = this.x - ox, dz = this.z - oz, l = Math.hypot(dx, dz) || 1;
+    this.x = ox; this.z = oz;
+    const vn = this.dyn.speed;
+    this._hit(dx / l, dz / l, 0, vn, 0.3);
+    void h;
+  }
+
+  // push the car out of anything solid near it (3 circles along the body)
+  _obstacles(world) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const r = this.dims.W * 0.5;
+    const stamp = (this._stamp = (this._stamp || 0) + 1);
+    for (const off of OFFS) {
+      const cx = this.x + fx * off * this.dims.L, cz = this.z + fz * off * this.dims.L;
+      for (const o of world.obstaclesNear(cx, cz)) {
+        if (o._s === stamp && o._o === off) continue;
+        o._s = stamp; o._o = off;
+        if (o.h !== undefined && o.y0 !== undefined && o.y0 > this.y + 3) continue;
+        let nx, nz, pen;
+        if (o.r) {
+          const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz);
+          pen = o.r + r - d;
+          if (pen <= 0) continue;
+          nx = dx / (d || 1); nz = dz / (d || 1);
+        } else {
+          const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0);
+          const dx = cx - o.x, dz = cz - o.z;
+          const lx = dx * c - dz * s, lz = dx * s + dz * c;
+          const hw = o.w * 0.5, hd = o.d * 0.5;
+          const qx = Math.max(-hw, Math.min(hw, lx)), qz = Math.max(-hd, Math.min(hd, lz));
+          let ux = lx - qx, uz = lz - qz;
+          const d = Math.hypot(ux, uz);
+          if (d > 0) { pen = r - d; if (pen <= 0) continue; ux /= d; uz /= d; }
+          else {
+            // centre inside the box: leave by the nearest face
+            const ex = hw - Math.abs(lx), ez = hd - Math.abs(lz);
+            if (ex < ez) { ux = Math.sign(lx) || 1; uz = 0; pen = ex + r; } else { ux = 0; uz = Math.sign(lz) || 1; pen = ez + r; }
+          }
+          nx = ux * c + uz * s; nz = -ux * s + uz * c;
+        }
+        // nx,nz point away from the obstacle: the wall normal points into it
+        this.x += nx * pen; this.z += nz * pen;
+        this.worldVel(_v);
+        const vn = -(_v.x * nx + _v.z * nz);
+        if (vn > 0) this._hit(-nx, -nz, 0, vn, 0.25);
+      }
+    }
+  }
+
+  // reflect velocity off a surface whose outward normal (into the obstacle)
+  // is (nx, nz); vn = closing speed
+  _hit(nx, nz, _u, vn, rest) {
+    this.worldVel(_v);
+    const along = _v.x * nx + _v.z * nz;
+    let vx = _v.x, vz = _v.z;
+    if (along > 0) { vx -= nx * along * (1 + rest); vz -= nz * along * (1 + rest); }
+    const fr = Math.max(0.5, 1 - vn * 0.03);
+    this.setWorldVel(vx * fr, vz * fr);
+    this.dyn.r *= 0.5;
+    if (vn > this.wallHit) this.wallHit = vn;
+    this.wallPoint.set(this.x + nx * this.dims.L * 0.4, this.y + 0.5, this.z + nz * this.dims.L * 0.4);
   }
 
   _walls(h) {
@@ -179,3 +319,4 @@ export class Vehicle {
   }
 }
 const _up = new THREE.Vector3(0, 1, 0);
+const OFFS = [-0.32, 0, 0.32];

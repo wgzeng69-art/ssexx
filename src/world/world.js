@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Track } from './track.js';
+import { RoadNet } from './roadNet.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
@@ -13,12 +14,16 @@ export class World {
     this.mats = mats;
     progress(0.1, MAP.loading);
     this.track = new Track();
+    this.track.world = this;
+    // a city's other streets (the loop stays the race route)
+    this.net = MAP.roads ? new RoadNet(this.track, MAP.roads, MAP.roadY) : null;
+    this.track.net = this.net;
     progress(0.3, 'Sculpting terrain');
     this.terrain = new Terrain(this.track);
     scene.add(this.terrain.mesh, this.terrain.water);
     this.objects = [this.terrain.mesh, this.terrain.water];
     progress(0.55, 'Paving roads');
-    const road = buildRoad(this.track, mats);
+    const road = buildRoad(this.track, mats, this.net);
     scene.add(road.group);
     this.objects.push(road.group);
     this.tunnelRanges = road.tunnelInfo.ranges;
@@ -47,6 +52,7 @@ export class World {
       }
     }
     this._near = { index: -1, dist: 0 };
+    this._nn = {};
     this._proj = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1 };
     this.drawDistance = 3200;
     progress(0.9, 'Final touches');
@@ -74,8 +80,25 @@ export class World {
       if (!above && al < p.halfW + (deck ? 0.9 : 1.2)) { y = p.y; info.road = true; }
       else if (!above && deck && al < p.halfW + 14 && (zone === ZONES.tunnel.id || y < p.y - 1.5)) info.wall = true;
     }
+    if (!info.road && this.net) {
+      const n = this.net.nearest(x, z, 1, 0, this._nn);
+      if (n && n.edge < 1.2) { y = n.y; info.road = true; info.net = n.road; }
+    }
     if (!info.road && isWaterAt(x, z) && y < 0.4) { info.water = true; info.wall = true; }
     return y;
+  }
+
+  // A place to put a car back on the street map near (x, z): on the
+  // nearest road, in the right-hand lane of the direction closest to
+  // `heading`. Null when no road is within `maxD`.
+  nearestRoadPose(x, z, heading = 0, maxD = 80) {
+    if (!this.net) return null;
+    const n = this.net.nearest(x, z, 3);
+    if (!n || n.dist > maxD) return null;
+    const rd = n.road, i = n.i;
+    const dir = Math.sin(heading) * rd.tx[i] + Math.cos(heading) * rd.tz[i] >= 0 ? 1 : -1;
+    const lat = rd.width[i] * 0.25 * dir;
+    return { x: rd.px[i] + rd.rx[i] * lat, z: rd.pz[i] + rd.rz[i] * lat, y: rd.py[i], heading: Math.atan2(rd.tx[i] * dir, rd.tz[i] * dir), road: rd, i, dir };
   }
 
   // Take everything this world added out of the scene and free GPU memory.

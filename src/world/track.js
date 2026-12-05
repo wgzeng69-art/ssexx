@@ -184,6 +184,14 @@ export class Track {
     return { index: best, dist: Math.sqrt(bd) };
   }
 
+  // Distance from (x,z) to the nearest road edge, counting a city's other
+  // streets too (for world building). Negative = on a road.
+  edgeDist(x, z) {
+    if (this.net) return this.net.edgeDist(x, z, 3);
+    const r = this.nearestIndex(x, z, 3);
+    return r.index < 0 ? 1e9 : r.dist - this.width[r.index] * 0.5;
+  }
+
   // Distance from (x,z) to the road centreline (for world building).
   distToRoad(x, z) {
     const r = this.nearestIndex(x, z, 3);

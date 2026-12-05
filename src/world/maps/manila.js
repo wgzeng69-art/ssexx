@@ -103,6 +103,36 @@ const POINTS = [
   [-985, 2, 1100, 'city', 'Macati · Ayala Avenue'],
 ];
 
+// The city's other streets (the loop above is the race route through them).
+// Roads are listed so each one's ends can snap onto roads listed before it
+// (or onto the loop). w = width: 19 expressway, 15/13 avenue, 10-11 street.
+const ROADS = [
+  { name: 'Mandaloya · EDSA', w: 19, pts: [[-72, 430], [-40, 250], [-15, 80], [5, -30], [30, -250], [55, -520]] },
+  { name: 'Mandaloya · Shaw Boulevard', w: 15, pts: [[-72, 432], [-250, 470], [-480, 495], [-700, 505], [-808, 505]] },
+  { name: 'Mandaloya · Boni Avenue', w: 13, pts: [[-160, 640], [-400, 690], [-620, 700], [-782, 655]] },
+  { name: 'Mandaloya · Pioneer Street', w: 10, pts: [[-400, 690], [-425, 495]] },
+  { name: 'Mandaloya · Julia Vargas Avenue', w: 13, pts: [[-15, 60], [200, 68], [450, 85], [700, 98], [900, 95], [1043, 100]] },
+  { name: 'Pasigro · Meralco Avenue', w: 13, pts: [[605, -45], [600, 100], [590, 300], [580, 545]] },
+  { name: 'Pasigro · ADB Avenue', w: 13, pts: [[330, -28], [330, 90], [320, 300], [295, 452]] },
+  { name: 'Pasigro · Caruncho Avenue', w: 13, pts: [[862, 632], [875, 450], [890, 250], [915, 98]] },
+  { name: 'Pasigro · Amang Rodriguez Avenue', w: 13, pts: [[955, -32], [980, -250], [1010, -540]] },
+  { name: 'Pasigro · C-5 Road', w: 19, pts: [[1030, 40], [1068, -200], [1110, -520]] },
+  { name: 'Pasigro · Kapitolyo Road', w: 10, pts: [[360, 470], [372, 640], [520, 700], [650, 590]] },
+  { name: 'San Juanito · Wilson Street', w: 10, pts: [[-455, -112], [-480, -300], [-500, -540]] },
+  { name: 'San Juanito · N. Domingo Street', w: 13, pts: [[30, -250], [-200, -330], [-490, -420], [-700, -470], [-900, -490], [-1120, -440]] },
+  { name: 'San Juanito · Santolan Road', w: 10, pts: [[-1000, -270], [-1010, -380], [-1000, -450]] },
+  { name: 'Macati · Makati Avenue', w: 13, pts: [[-725, 1213], [-705, 1120], [-712, 1010], [-760, 930]] },
+  { name: 'Macati · Paseo de Roxas', w: 13, pts: [[-598, 1262], [-640, 1165], [-706, 1112]] },
+  { name: 'Macati · Kalayaan Avenue', w: 13, pts: [[-712, 1012], [-560, 1018], [-420, 1028], [-290, 1045], [-150, 1062], [50, 1082], [250, 1110], [425, 1185]] },
+  { name: 'Macati · McKinley Road', w: 11, pts: [[-372, 1252], [-200, 1292], [0, 1330], [200, 1368], [397, 1398]] },
+  { name: 'Macati · J.P. Rizal Avenue', w: 11, pts: [[-748, 882], [-900, 848], [-1100, 792], [-1380, 700]] },
+  { name: 'Macati · Gil Puyat Avenue', w: 15, pts: [[-1040, 1005], [-1250, 1062], [-1520, 1100]] },
+  { name: 'Taguera · 5th Avenue', w: 11, pts: [[560, 1165], [575, 1300], [585, 1466]] },
+  { name: 'Taguera · 26th Street', w: 11, pts: [[388, 1352], [500, 1358], [700, 1385], [880, 1372], [1042, 1362]] },
+  { name: 'Taguera · 9th Avenue', w: 11, pts: [[862, 1125], [868, 1260], [880, 1372]] },
+  { name: 'Taguera · Lawton Avenue', w: 13, pts: [[690, 1470], [610, 1600], [560, 1860]] },
+];
+
 // Rivers as centre polylines with a half width.
 const RIVERS = [
   { hw: 40, pts: [[2100, 990], [1700, 930], [1300, 880], [1000, 830], [700, 870], [400, 930], [100, 960], [-120, 935], [-240, 900], [-420, 845], [-600, 800], [-760, 780], [-950, 745], [-1200, 640], [-1500, 470], [-2300, 260]] },
@@ -149,12 +179,12 @@ function isWaterAt(x, z) {
 // Parks and open green spaces: [x, z, radius]
 // (4th entry: open lawn, trees only around the edge)
 const PARKS = [
-  [-770, 1095, 55], // Ayala Triangle Gardens
+  [-672, 1196, 22], // Ayala Triangle Gardens
   [-640, 1335, 42], // Greenbelt
   [-460, 230, 185, 1], // Wack Wack golf course
   [1060, 690, 55], // Rainforest Park
   [-260, 1520, 210, 1], // Forbes Park & the polo field
-  [620, 1265, 30], // Bonifacio High Street
+  [660, 1265, 30], // Bonifacio High Street
   [470, 1300, 22], // Burgos Circle
   [760, 1680, 140, 1], // the American Cemetery
 
@@ -187,13 +217,13 @@ const RESERVED = [
   [-890, 1045, 32], // Macati City Hall
   [-805, 995, 30], // St Peter & Paul church
   [-655, 885, 60], // Power Plant Mall
-  [-40, 170, 60], [50, 170, 60], [140, 170, 60], // Megamall
+  [62, 187, 52], [125, 187, 52], [188, 187, 52], // Megamall
   [215, 290, 55], // Shangri-La
   [-300, -205, 95], // Greenhills Shopping Center
   [-890, -405, 32], // Santuario del Santo Cristo
   [-1165, -150, 50], // arena
   [790, 735, 34], [690, 690, 30], // cathedral, Pasig city hall
-  [900, 1205, 55], // Market! Market!
+  [990, 1220, 55], // Market! Market!
   [760, 1335, 30], // the Mind Museum
   [500, 1550, 62], // Venice Grand Canal, McKinley Hill
   [1150, 250, 70], [1165, 60, 55], // Tiendesitas, Arcovia
@@ -223,6 +253,8 @@ export const MANILA = {
   blurb: 'San Juanito · Mandaloya · Macati · Pasigro · Taguera',
   loading: 'Mapping the metro',
   points: POINTS,
+  roads: ROADS,
+  roadY: 2,
   terrain: { x0: -2000, z0: -1300, size: 4000, res: 400 },
   height,
   cityMask: (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(12, 30, riverDist(x, z)[0]) * (1 - smoothstep(1350, 1500, x)) * (1 - smoothstep(-700, -900, z)),
@@ -253,7 +285,7 @@ export const MANILA = {
   tokenBase: 100,
   recordKey: 'timeattack_manila',
   modes: {
-    freeroam: { desc: 'Cruise all five districts at your own pace: Macati, Mandaloya, Pasigro, Taguera and San Juanito. Live traffic, weather and a day-night cycle.' },
+    freeroam: { desc: 'Drive any street in all five districts: Macati, Mandaloya, Pasigro, Taguera and San Juanito. Cars and jeepneys fill the roads, with weather and a day-night cycle.' },
     circuit: { desc: 'Wheel-to-wheel against seven rivals around the full metro loop: Ayala, EDSA, Shaw, C-5, BGC, Ortigas and Greenhills.' },
     sprint: { title: 'EDSA Sprint', desc: 'Point to point from Ayala Avenue, up EDSA over Guadalupe Bridge, through Pasigro and BGC in Taguera, then west on Ortigas Avenue.', sprint: [0.012, 0.68] },
     timeattack: { desc: 'Empty streets and a stopwatch. Three laps of the metro to set your fastest lap.' },

@@ -7,6 +7,7 @@ import { makeGroundNoise, makeWaterNormal } from '../render/textures.js';
 // landforms plus road cut/fill so the road always sits naturally in the
 // landscape.
 export let TERRAIN = MAP.terrain;
+const _nn = {};
 
 export class Terrain {
   constructor(track) {
@@ -31,6 +32,13 @@ export class Terrain {
   _shapedHeight(x, z) {
     let h = MAP.height(x, z);
     const tr = this.track;
+    if (tr.net) {
+      const n = tr.net.nearest(x, z, 1, 0, _nn);
+      if (n) {
+        const inner = n.road.width[n.i] * 0.5 + 7, outer = inner + 30;
+        if (n.dist < outer) h = lerp(n.y - 0.35, h, smoothstep(inner, outer, n.dist));
+      }
+    }
     const near = tr.nearestIndex(x, z, 3);
     if (near.index < 0) return h;
     const i = near.index;

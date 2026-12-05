@@ -8,7 +8,29 @@ import {
 
 // Builds the drivable road surface plus all road-attached structures:
 // shoulders, sidewalks, barriers, guardrails, the bridge and the tunnel.
-export function buildRoad(track, mats) {
+// Split zone runs where a side street meets this side of the road (bit 1 =
+// left, 2 = right, 4 = centre) so kerbs, rails and barriers leave a gap.
+function openRuns(runs, jn, side, N) {
+  if (!jn) return runs;
+  const bit = side < 0 ? 1 : 2;
+  const out = [];
+  for (const run of runs) {
+    let st = -1;
+    for (let j = 0; j <= run.count; j++) {
+      const i = (run.i0 + j) % N;
+      const open = j < run.count && !(jn[i] & bit);
+      if (open && st < 0) st = j;
+      else if (!open && st >= 0) {
+        if (j - st > 1) out.push({ zone: run.zone, i0: (run.i0 + st) % N, count: j - st });
+        st = -1;
+      }
+    }
+  }
+  return out;
+}
+
+export function buildRoad(track, mats, net = null) {
+  const jn = net ? net.roads[0].junction : null;
   const group = new THREE.Group();
   group.name = 'road';
   const N = track.N;
@@ -67,7 +89,7 @@ export function buildRoad(track, mats) {
   const sb = new GeoBuilder();
   const runs = zoneRuns(track);
   for (const side of [-1, 1]) {
-    for (const run of runs) {
+    for (const run of openRuns(runs, jn, side, N)) {
       if (run.zone === ZONES.bridge.id || run.zone === ZONES.tunnel.id) continue;
       sweepProfile(sb, track, run.i0, run.count, side, [[0, 0.015], [1.6, 0.0], [3.2, -0.9]], 0, 0.25);
     }
@@ -90,7 +112,7 @@ export function buildRoad(track, mats) {
   const rail = [[0, 0.62], [0.08, 0.68], [0.08, 0.78], [0, 0.84]];
   const postIdx = [];
   for (const side of [-1, 1]) {
-    for (const run of runs) {
+    for (const run of (run0 => run0)(openRuns(runs, jn, side, N))) {
       const z = run.zone;
       if (z === ZONES.city.id) {
         sweepProfile(wb, track, run.i0, run.count, side, curbWalk, 0.35, 0.25);
@@ -139,7 +161,11 @@ export function buildRoad(track, mats) {
   // ---------- bridge ----------
   buildBridge(track, runs, group, concTex, steelMat);
   // ---------- start line & curbs ----------
+  mats._jn = jn;
   buildStartArea(track, group, mats);
+  delete mats._jn;
+  // ---------- the city's other streets ----------
+  if (net) buildNetRoads(net, group, roadMat, walkMat, shoulderMat);
 
   return { group, tunnelInfo };
 }
@@ -359,6 +385,7 @@ function buildStartArea(track, group, mats) {
   for (let k = 0; k < N; k++) {
     if (track.zone[k] !== ZONES.city.id) continue;
     if (Math.abs(track.curv[k]) < 0.008) continue;
+    if (mats._jn && mats._jn[k]) continue;
     const side = track.curv[k] > 0 ? 1 : -1; // inside of the corner
     const hw2 = track.width[k] * 0.5;
     const yaw2 = Math.atan2(track.tx[k], track.tz[k]);
@@ -369,4 +396,56 @@ function buildStartArea(track, group, mats) {
   const curbs = new THREE.Mesh(cb.build(false), curbMat);
   curbs.receiveShadow = true;
   group.add(curbs);
+}
+
+// Side streets: an asphalt ribbon with the same markings texture (two lanes
+// for the narrow ones), kerbed sidewalks broken at junctions, and plain
+// asphalt discs that pave over the gaps where roads meet.
+function buildNetRoads(net, group, roadMat, walkMat, shoulderMat) {
+  const rb = new GeoBuilder(), wb = new GeoBuilder(), sb = new GeoBuilder(), pb = new GeoBuilder();
+  const curbWalk = [[0, 0], [0, 0.18], [0.1, 0.2], [4.2, 0.2], [4.3, -0.9]];
+  for (const rd of net.roads) {
+    if (rd.loop) continue;
+    const N = rd.N;
+    // narrow streets only use the middle two lanes of the 4-lane texture
+    const u0 = rd.width[0] < 12 ? 0.25 : 0, u1 = rd.width[0] < 12 ? 0.75 : 1;
+    const base = rb.count;
+    for (let i = 0; i < N; i++) {
+      const hw = rd.width[i] * 0.5, y = rd.py[i] + 0.012, v = i * rd.step / 24;
+      rb.vert(rd.px[i] - rd.rx[i] * hw, y, rd.pz[i] - rd.rz[i] * hw, u0, v);
+      rb.vert(rd.px[i] + rd.rx[i] * hw, y, rd.pz[i] + rd.rz[i] * hw, u1, v);
+    }
+    for (let i = 0; i < N - 1; i++) { const a = base + i * 2; rb.quad(a, a + 1, a + 3, a + 2); }
+    const runs = [{ zone: 0, i0: 0, count: N - 1 }];
+    for (const side of [-1, 1]) {
+      for (const run of openRuns(runs, rd.junction, side, N + 1)) {
+        sweepProfile(wb, rd, run.i0, run.count, side, curbWalk, 0.3, 0.25);
+      }
+      // concrete skirt under everything so the edge never floats
+      sweepProfile(sb, rd, 0, N - 1, side, [[0, -0.05], [3, -0.4], [6, -1.4]], 0, 0.25);
+    }
+  }
+  // junction patches
+  for (const [x, z, r] of net.patches) {
+    const y = Math.max(net.nearest(x, z, 1).y, net.nearest(x, z, 1, 0).y) + 0.03;
+    const c = pb.count, seg = 24;
+    pb.vert(x, y, z, 0.31, 0.05);
+    for (let k = 0; k <= seg; k++) {
+      const a = k / seg * Math.PI * 2;
+      pb.vert(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0.31, 0.05);
+    }
+    for (let k = 0; k < seg; k++) pb.tri(c, c + 2 + k, c + 1 + k);
+  }
+  const roads = new THREE.Mesh(rb.build(true), roadMat);
+  roads.receiveShadow = true;
+  const walks = new THREE.Mesh(wb.build(true), walkMat);
+  walks.receiveShadow = true;
+  const skirt = new THREE.Mesh(sb.build(true), shoulderMat);
+  skirt.receiveShadow = true;
+  const patchMat = roadMat.clone();
+  patchMat.onBeforeCompile = roadMat.onBeforeCompile;
+  patchMat.polygonOffset = true; patchMat.polygonOffsetFactor = -1; patchMat.polygonOffsetUnits = -1;
+  const patches = new THREE.Mesh(pb.build(true), patchMat);
+  patches.receiveShadow = true;
+  group.add(roads, walks, skirt, patches);
 }

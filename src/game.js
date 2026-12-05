@@ -13,6 +13,7 @@ import { SaveSystem } from './core/save.js';
 import { Vehicle } from './vehicles/vehicle.js';
 import { carById, effectiveSpec, CARS } from './vehicles/carData.js';
 import { TrafficSystem } from './race/traffic.js';
+import { NetTraffic } from './race/netTraffic.js';
 import { RaceSession } from './race/session.js';
 import { AIDriver, DRIVER_NAMES } from './race/ai.js';
 import { MODES, CHAMPIONSHIP, CHAMP_POINTS, CHAMP_REWARD, DIFFICULTY, TIMES } from './race/modes.js';
@@ -67,7 +68,7 @@ export class Game {
     await progress(0.05, MAP.loading);
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     await progress(0.92, 'Preparing traffic');
-    this.traffic = new TrafficSystem(this.scene, this.world.track);
+    this.traffic = this._makeTraffic();
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.grass = new Grass(this.scene, this.world);
@@ -131,7 +132,9 @@ export class Game {
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     this.ui.loading(0.92, 'Preparing traffic');
     await tick();
-    this.traffic.track = this.world.track;
+    this.traffic.dispose?.();
+    if (!this.traffic.dispose) for (const c of this.traffic.pool) this.scene.remove(c.root);
+    this.traffic = this._makeTraffic();
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
     this.grass = new Grass(this.scene, this.world);
@@ -248,6 +251,11 @@ export class Game {
     this.effects.clear();
   }
 
+  // cities with a street map get traffic (and jeepneys) on every street
+  _makeTraffic() {
+    return this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
+  }
+
   startAttract() {
     this._endSession();
     const startS = this.world.track.length * (0.08 + Math.random() * 0.5);
@@ -283,6 +291,8 @@ export class Game {
     this.session = new RaceSession(this, cfg);
     const p = this.session.player;
     p.dyn.handling = this.save.settings.handling;
+    // free roam on a city map: leave the race loop and drive any street
+    p.free = cfg.mode === 'freeroam' && !!this.world.net;
     this._applyAids(p);
     this.rewindBuf.length = 0;
     this.cam.lookBack = false;
@@ -578,6 +588,15 @@ export class Game {
   // bring the parked car to the road next to the walker
   callCar() {
     const f = this.onFoot, s = this.session, p = s.player, tr = this.world.track;
+    if (p.free) {
+      const q = this.world.nearestRoadPose(f.x, f.z, f.heading || 0, 70);
+      if (!q) { this.hud.hint('Too far from any road to call your car', 1.6); return; }
+      p.placeFree(tr, q.x, q.z, q.y, q.heading);
+      if (f.distTo(p) < 2.6) p.placeFree(tr, q.x + Math.sin(q.heading) * 7, q.z + Math.cos(q.heading) * 7, q.y, q.heading);
+      this.rewindBuf.length = 0;
+      this.hud.hint('Your car is waiting on the road', 1.6);
+      return;
+    }
     const near = tr.nearestIndex(f.x, f.z, 8);
     if (near.index < 0) { this.hud.hint('Too far from any road to call your car', 1.6); return; }
     const pr = tr.project(f.x, f.z, near.index, {});
@@ -655,7 +674,8 @@ export class Game {
           this._lastQ = q;
           p.x = q.x; p.y = q.y; p.z = q.z; p.heading = q.h;
           p.dyn.u = q.u; p.dyn.v = q.v; p.dyn.r = q.r; p.dyn.steerAngle = q.st; p.dyn.gear = q.g; p.dyn.rpm = q.rpm;
-          this.world.track.project(p.x, p.z, p.track.index, p.track);
+          const ni = p.free ? this.world.track.nearestIndex(p.x, p.z, 3).index : -1;
+          this.world.track.project(p.x, p.z, ni >= 0 ? ni : p.track.index, p.track);
         }
         p.frozen = true; this._rewinding = true; this.cam.snap = true;
         this.hud.hint('⏪ Rewinding', 0.25);

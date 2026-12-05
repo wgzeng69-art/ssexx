@@ -51,8 +51,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
     const pts = [[0, 0], [w / 2, d / 2], [-w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2], [w / 2, 0], [-w / 2, 0], [0, d / 2], [0, -d / 2]];
     for (const [lx, lz] of pts) {
       const px = x + lx * c + lz * s, pz = z - lx * s + lz * c;
-      const near = track.nearestIndex(px, pz, 3);
-      if (near.index >= 0 && near.dist < track.width[near.index] * 0.5 + 7.5) return false;
+      if (track.edgeDist(px, pz) < 7.5) return false;
       if (Math.abs(terrain.heightAt(px, pz) - 2) > 3) return false;
     }
     for (const b of placed) if (Math.hypot(b[0] - x, b[1] - z) < (b[2] + Math.max(w, d)) * 0.55) return false;
@@ -107,6 +106,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
 
   // ---------- street lamps ----------
   const lampSpots = [];
+  const jn = track.net ? track.net.roads[0].junction : null;
   for (let i = 0; i < N; i++) {
     const z = track.zone[i];
     let every = 0, sides = [];
@@ -117,25 +117,35 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
     else continue;
     if (i % every !== 0) continue;
     for (const side of sides) {
+      if (jn && jn[i]) continue;
       const off = z === ZONES.city.id ? 2.2 : z === ZONES.highway.id ? 1.4 : 0.9;
-      lampSpots.push([i, side, off]);
+      lampSpots.push([track, i, side, off]);
+    }
+  }
+  // side streets: a lamp every ~30 m, alternating sides
+  for (const rd of track.net ? track.net.roads : []) {
+    if (rd.loop) continue;
+    for (let i = 6, n = 0; i < rd.N - 6; i += 15, n++) {
+      let ok = true;
+      for (let k = -4; k <= 4 && ok; k++) if (rd.junction[Math.max(0, Math.min(rd.N - 1, i + k))]) ok = false;
+      if (ok) lampSpots.push([rd, i, n % 2 ? 1 : -1, 1.6]);
     }
   }
   const poleB = new GeoBuilder();
   const headB = new GeoBuilder();
   const pools = [];
-  for (const [i, side, off] of lampSpots) {
-    const hw = track.width[i] * 0.5 + off;
-    const x = track.px[i] + track.rx[i] * hw * side, z = track.pz[i] + track.rz[i] * hw * side;
-    const y = track.py[i];
-    const yaw = Math.atan2(track.tx[i], track.tz[i]);
+  for (const [t, i, side, off] of lampSpots) {
+    const hw = t.width[i] * 0.5 + off;
+    const x = t.px[i] + t.rx[i] * hw * side, z = t.pz[i] + t.rz[i] * hw * side;
+    const y = t.py[i];
+    const yaw = Math.atan2(t.tx[i], t.tz[i]);
     poleB.box(x, y + 4.5, z, 0.22, 9, 0.22, yaw);
     obstacles.push({ x, z, r: 0.25 });
     // arm reaching over the road
     const arm = 2.6;
-    const ax = x - track.rx[i] * side * arm / 2, az = z - track.rz[i] * side * arm / 2;
+    const ax = x - t.rx[i] * side * arm / 2, az = z - t.rz[i] * side * arm / 2;
     poleB.box(ax, y + 8.9, az, arm, 0.14, 0.14, yaw + Math.PI / 2);
-    const hx = x - track.rx[i] * side * arm, hz = z - track.rz[i] * side * arm;
+    const hx = x - t.rx[i] * side * arm, hz = z - t.rz[i] * side * arm;
     headB.box(hx, y + 8.75, hz, 0.5, 0.18, 1.0, yaw);
     pools.push([hx, y + 0.06, hz]);
   }
@@ -521,7 +531,7 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
       const h = terrain.heightAt(jx, jz);
       if (h < 1.6) continue;
       const near = track.nearestIndex(jx, jz, 2);
-      const d = near.index >= 0 ? near.dist - track.width[near.index] * 0.5 : 999;
+      const d = track.net ? track.net.edgeDist(jx, jz, 2) : near.index >= 0 ? near.dist - track.width[near.index] * 0.5 : 999;
       if (d < 9) continue;
       if (inLot(jx, jz)) continue;
       // keep props off the steep cut-and-cover hillside around tunnels (heightfield is coarse there)

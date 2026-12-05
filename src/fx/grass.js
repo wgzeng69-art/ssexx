@@ -73,6 +73,10 @@ function maskTexture(world) {
     ctx.lineWidth = (tr.width[i] + (tr.zone[i] === 0 ? 14 : 7)) * k;
     ctx.beginPath(); ctx.moveTo(X(tr.px[i]), Z(tr.pz[i])); ctx.lineTo(X(tr.px[j]), Z(tr.pz[j])); ctx.stroke();
   }
+  for (const r of world.net ? world.net.roads.slice(1) : []) {
+    ctx.lineWidth = (r.width[0] + 14) * k;
+    ctx.beginPath(); for (let i = 0; i < r.N; i++) (i ? ctx.lineTo(X(r.px[i]), Z(r.pz[i])) : ctx.moveTo(X(r.px[i]), Z(r.pz[i]))); ctx.stroke();
+  }
   // buildings, big landmarks
   for (const o of world.obstacles) {
     if (o.r) { if (o.r > 1.4) { ctx.beginPath(); ctx.arc(X(o.x), Z(o.z), (o.r + 0.5) * k, 0, Math.PI * 2); ctx.fill(); } continue; }

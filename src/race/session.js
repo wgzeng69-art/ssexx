@@ -359,6 +359,10 @@ export class RaceSession {
 
   resetPlayer() {
     const p = this.playerCar;
+    if (p.free) {
+      const q = this.game.world.nearestRoadPose(p.x, p.z, p.heading, 1e9);
+      if (q) { p.placeFree(this.track, q.x, q.z, q.y, q.heading); return; }
+    }
     const s = p.track.s;
     const w = this.track.widthAt(s);
     const lat = Math.max(-w * 0.3, Math.min(w * 0.3, p.track.lat));
