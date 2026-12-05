@@ -11,7 +11,8 @@ export class BigMap {
     el.innerHTML = `
       <canvas></canvas>
       <div class="bm-top"><b>MAP</b><span class="bm-where"></span></div>
-      <div class="bm-btns"><button class="btn bm-me">Centre</button><button class="btn bm-close">Close ✕</button></div>
+      <div class="bm-btns"><button class="btn bm-clear">Clear route</button><button class="btn bm-me">Centre</button><button class="btn bm-close">Close ✕</button></div>
+      <div class="bm-hint">Tap a street to set a GPS route</div>
       <div class="bm-zoom"><button class="btn bm-in">+</button><button class="btn bm-out">−</button></div>`;
     root.appendChild(el);
     this.cv = el.querySelector('canvas');
@@ -21,6 +22,8 @@ export class BigMap {
     this.view = { x: 0, z: 0, s: 0.2 };
     const stop = (e) => { e.stopPropagation(); };
     el.querySelector('.bm-close').addEventListener('click', (e) => { stop(e); game.closeMap(); });
+    this.clearBtn = el.querySelector('.bm-clear');
+    this.clearBtn.addEventListener('click', (e) => { stop(e); game.gps.clear(); this.draw(); });
     el.querySelector('.bm-me').addEventListener('click', (e) => { stop(e); this._centre(); });
     el.querySelector('.bm-in').addEventListener('click', (e) => { stop(e); this._zoom(1.5); });
     el.querySelector('.bm-out').addEventListener('click', (e) => { stop(e); this._zoom(1 / 1.5); });
@@ -30,6 +33,7 @@ export class BigMap {
     this.cv.addEventListener('pointerdown', (e) => {
       this.cv.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, [e.clientX, e.clientY]);
+      this._down = pts.size === 1 ? [e.clientX, e.clientY, performance.now(), 0] : null;
       if (pts.size === 1) {
         const now = performance.now();
         if (now - lastTap < 300) this._centre();
@@ -40,6 +44,7 @@ export class BigMap {
     this.cv.addEventListener('pointermove', (e) => {
       const p = pts.get(e.pointerId);
       if (!p) return;
+      if (this._down) this._down[3] = Math.max(this._down[3], Math.hypot(e.clientX - this._down[0], e.clientY - this._down[1]));
       if (pts.size === 1) {
         this.view.x -= (e.clientX - p[0]) / this.view.s;
         this.view.z -= (e.clientY - p[1]) / this.view.s;
@@ -53,7 +58,19 @@ export class BigMap {
       }
       this.draw();
     });
-    const up = (e) => { pts.delete(e.pointerId); pinch = 0; };
+    const up = (e) => {
+      // a short tap without dragging sets the destination
+      const d = this._down;
+      if (d && e.type === 'pointerup' && d[3] < 8 && performance.now() - d[2] < 350) {
+        clearTimeout(this._tapT);
+        const v = this.view, W = window.innerWidth, H = window.innerHeight;
+        const wx = v.x + (e.clientX - W / 2) / v.s, wz = v.z + (e.clientY - H / 2) / v.s;
+        // wait out a double tap (that centres the map instead)
+        this._tapT = setTimeout(() => { if (performance.now() - lastTap >= 290) { game.gps.setDest(wx, wz); this.draw(); } }, 300);
+      }
+      this._down = null;
+      pts.delete(e.pointerId); pinch = 0;
+    };
     this.cv.addEventListener('pointerup', up);
     this.cv.addEventListener('pointercancel', up);
     this.cv.addEventListener('wheel', (e) => { e.preventDefault(); this._zoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
@@ -145,6 +162,23 @@ export class BigMap {
         const [sx, sy] = toS(it.x, it.z);
         c.save(); c.translate(sx, sy); c.rotate(Math.PI / 4); c.fillRect(-4, -4, 8, 8); c.restore();
       }
+    }
+    // satnav route
+    const gps = game.gps;
+    this.clearBtn.style.display = gps.dest ? '' : 'none';
+    if (gps.dest) {
+      const path = gps.path();
+      if (path) {
+        c.save();
+        c.translate(W / 2, H / 2); c.scale(v.s, v.s); c.translate(-v.x, -v.z);
+        c.lineCap = 'round'; c.lineJoin = 'round';
+        c.strokeStyle = 'rgba(40,10,60,0.85)'; c.lineWidth = Math.max(9, 12 / v.s * 0.6) ; c.stroke(path);
+        c.strokeStyle = '#c46bff'; c.lineWidth = Math.max(5, 7 / v.s * 0.6); c.stroke(path);
+        c.restore();
+      }
+      const [dx, dy] = toS(gps.dest.x, gps.dest.z);
+      c.fillStyle = '#c46bff'; c.beginPath(); c.arc(dx, dy - 16, 11, Math.PI * 0.15, Math.PI * 0.85, true); c.lineTo(dx, dy); c.closePath(); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(dx, dy - 16, 4.5, 0, Math.PI * 2); c.fill();
     }
     const { car, foot } = this._me();
     if (foot) {

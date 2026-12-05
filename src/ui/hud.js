@@ -161,6 +161,7 @@ export class HUD {
 
     if (!foot) this._drawTacho(p, units);
     this._drawMinimap(session, foot);
+    this._gpsLine(session);
     this.q('.hud-br').style.display = session.attract || foot ? 'none' : '';
   }
 
@@ -245,6 +246,20 @@ export class HUD {
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
   }
 
+  // satnav instruction under the minimap
+  _gpsLine(session) {
+    const gps = session.game.gps;
+    let el = this._gpsEl;
+    if (!el) { el = this._gpsEl = document.createElement('div'); el.className = 'gps-line'; this.q('.hud-tr').appendChild(el); }
+    if (!gps || !gps.dest || !gps.route) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
+    const units = this.game.save.settings.units;
+    const fmt = (m) => units === 'mph' ? (m > 300 ? `${(m / 1609).toFixed(1)} mi` : `${Math.round(m * 3.28 / 10) * 10} ft`) : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
+    const t = gps.nextTurn();
+    const txt = (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
+    if (txt !== this._gpsTxt) { el.innerHTML = txt; this._gpsTxt = txt; }
+    el.style.display = '';
+  }
+
   _drawMinimap(session, foot = null) {
     const c = this.mctx, W = 220, H = 220;
     const tr = session.game.world.track;
@@ -307,6 +322,19 @@ export class HUD {
       c.beginPath(); c.arc(fp.x, fp.z, 40, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#111';
       c.beginPath(); c.arc(fp.x, fp.z, 22, 0, Math.PI * 2); c.fill();
+    }
+    // satnav route and destination
+    const gps = session.game.gps;
+    if (gps && gps.dest) {
+      const path = gps.path();
+      if (path) {
+        c.strokeStyle = 'rgba(40,10,60,0.8)'; c.lineWidth = 34; c.stroke(path);
+        c.strokeStyle = '#c46bff'; c.lineWidth = 20; c.stroke(path);
+      }
+      c.fillStyle = '#c46bff';
+      c.beginPath(); c.arc(gps.dest.x, gps.dest.z, 34, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff';
+      c.beginPath(); c.arc(gps.dest.x, gps.dest.z, 14, 0, Math.PI * 2); c.fill();
     }
     // only you (and your parked car when on foot) on the minimap
     if (foot) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }

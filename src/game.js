@@ -21,6 +21,7 @@ import { UI } from './ui/ui.js';
 import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { BigMap } from './ui/bigMap.js';
+import { GPS } from './race/gps.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -82,6 +83,8 @@ export class Game {
     this.tokens = new Collectibles(this.scene, this.world);
     this.hud = new HUD(this.uiRoot, this);
     this.bigMap = new BigMap(this.uiRoot, this);
+    this.gps = new GPS(this);
+    this.gps.attach(this.scene);
     this.hud.show(false);
     this.touch = new TouchControls(this.uiRoot, this.input, this);
     this.garage = new GarageScene(this.renderer.r);
@@ -247,6 +250,7 @@ export class Game {
 
   // ------------------------------------------------------------------ flow
   _endSession() {
+    this.gps.clear();
     if (!this.session) return;
     this.onFoot.hide();
     this.tokens.group.visible = false;
@@ -807,7 +811,7 @@ export class Game {
       if (!this.autopilot) { this.autopilot = new AIDriver(p, 0.85); }
       if (s.clock - s.finishClock > 2.6) { this.resultsShown = true; this._finishResults(); }
     }
-    if (this.state === 'race' && !s.attract) this.hud.update(dt, s);
+    if (this.state === 'race' && !s.attract) { if (s.cfg.mode === 'freeroam') this.gps.update(dt); this.hud.update(dt, s); }
   }
 
   _updateWorldAndRender(dt, paused) {

@@ -443,3 +443,8 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .bigmap .btn { background: rgba(8,10,14,.8); border: 1px solid rgba(255,255,255,.25); color: #fff; padding: 10px 18px; font-size: 14px; }
 .bm-zoom .btn { width: 52px; height: 52px; font-size: 26px; padding: 0; }
 @media (max-width: 700px) { .bm-top { top: 64px; } }
+
+.gps-line { margin-top: 6px; background: rgba(8,10,14,.78); border-left: 3px solid #c46bff; padding: 6px 10px; font-family: var(--display); display: flex; gap: 10px; align-items: baseline; justify-content: center; }
+.gps-line b { font-size: 20px; color: #e6c4ff; }
+.gps-line span { font-size: 12px; color: var(--muted); letter-spacing: 1px; }
+.bm-hint { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(8,10,14,.75); padding: 8px 16px; font-size: 13px; color: var(--muted); pointer-events: none; letter-spacing: 1px; }
