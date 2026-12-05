@@ -1,6 +1,6 @@
 import { fbm, ridged, smoothstep, lerp } from '../../core/noise.js';
 
-// Metro Manila (fictionalised): four districts on one loop, laid out after
+// Metro Manila (fictionalised): five districts on one loop, laid out after
 // the real cities (north is -z, east is +x, roughly 1 km real = 330 m here).
 //   San Juanito (San Juan)    north-west: Greenhills, Pinaglabanan Shrine,
 //                             Santuario del Santo Cristo, the arena
@@ -11,6 +11,10 @@ import { fbm, ridged, smoothstep, lerp } from '../../core/noise.js';
 //                             Rockwell's Power Plant, Poblacion, Forbes Park
 //   Pasigro (Pasig)           east: Kapitolyo, Plaza Rizal and the cathedral,
 //                             C-5, Tiendesitas, Rainforest Park, Ortigas
+//   Taguera (Taguig)          south-east, across the river: Bonifacio Global
+//                             City, High Street, Burgos Circle, the Mind
+//                             Museum, Market! Market!, McKinley Hill's Venice
+//                             canal mall and the American Cemetery
 // The Pasig River runs from the east, past Pasig, down to Guadalupe and
 // north-west past Rockwell; the Marikina River joins it from the north.
 // Each control point: [x, y, z, zone, place name (inherited until the next)].
@@ -35,9 +39,34 @@ const POINTS = [
   [430, 2, 495, 'city'],
   [580, 2, 545, 'city'],
   [720, 2, 600, 'city', 'Pasigro · Plaza Rizal'],
-  [860, 2, 630, 'city'],
-  [980, 2, 590, 'city'],
-  [1050, 2, 480, 'highway', 'Pasigro · C-5 Road'],
+  [860, 2, 632, 'city'],
+  [930, 2, 688, 'city'],
+  [955, 3.5, 740, 'highway', 'Pasigro · C-5 Road'],
+  [968, 5.5, 778, 'bridge', 'C-5 Bridge'],
+  [985, 6.2, 835, 'bridge'],
+  [1000, 5.5, 895, 'highway', 'Taguera · C-5 Road'],
+  [1008, 3.5, 940, 'highway'],
+  [1005, 2, 1010, 'highway'],
+  [960, 2, 1085, 'city', 'Taguera · Market! Market!'],
+  [860, 2, 1125, 'city'],
+  [720, 2, 1150, 'city', 'Taguera · Bonifacio Global City'],
+  [560, 2, 1165, 'city'],
+  [430, 2, 1205, 'city'],
+  [370, 2, 1300, 'city', 'Taguera · Burgos Circle'],
+  [400, 2, 1400, 'city', 'Taguera · McKinley Hill'],
+  [550, 2, 1462, 'city'],
+  [760, 2, 1472, 'city'],
+  [960, 2, 1420, 'highway', 'Taguera · C-5 Road'],
+  [1110, 2, 1310, 'highway'],
+  [1175, 2, 1140, 'highway'],
+  [1186, 3.5, 975, 'highway'],
+  [1188, 5.5, 925, 'bridge', 'C-5 Bridge'],
+  [1185, 6.2, 862, 'bridge'],
+  [1180, 5.5, 800, 'highway', 'Pasigro · C-5 Road'],
+  [1170, 3.5, 755, 'highway'],
+  [1150, 2, 690, 'highway'],
+  [1110, 2, 560, 'highway'],
+  [1078, 2, 435, 'highway'],
   [1065, 2, 330, 'highway'],
   [1055, 2, 170, 'highway'],
   [1030, 2, 40, 'highway'],
@@ -118,12 +147,17 @@ function isWaterAt(x, z) {
 }
 
 // Parks and open green spaces: [x, z, radius]
+// (4th entry: open lawn, trees only around the edge)
 const PARKS = [
   [-770, 1095, 55], // Ayala Triangle Gardens
   [-640, 1335, 42], // Greenbelt
-  [-460, 230, 185], // Wack Wack golf course
-  [1190, 640, 110], // Rainforest Park
-  [-260, 1520, 210], // Forbes Park & the polo field
+  [-460, 230, 185, 1], // Wack Wack golf course
+  [1060, 690, 55], // Rainforest Park
+  [-260, 1520, 210, 1], // Forbes Park & the polo field
+  [620, 1265, 30], // Bonifacio High Street
+  [470, 1300, 22], // Burgos Circle
+  [760, 1680, 140, 1], // the American Cemetery
+
   [850, 715, 34], // Plaza Rizal
   [-690, -345, 42], // Pinaglabanan Shrine grounds
   [-930, 520, 30], // city hall lawn, Mandaloya
@@ -137,6 +171,7 @@ const CBDS = [
   [440, 170, 330, 0.95], // Ortigas Center
   [-80, 470, 230, 0.45], // Shaw / EDSA condos
   [600, 700, 140, 0.5], // Capitol Commons
+  [640, 1250, 330, 1], // Bonifacio Global City
   [-300, -150, 190, 0.25], // Greenhills
 ];
 function towerBoost(x, z) {
@@ -157,7 +192,10 @@ const RESERVED = [
   [-300, -205, 95], // Greenhills Shopping Center
   [-890, -405, 32], // Santuario del Santo Cristo
   [-1165, -150, 50], // arena
-  [790, 735, 34], [935, 705, 30], // cathedral, Pasig city hall
+  [790, 735, 34], [690, 690, 30], // cathedral, Pasig city hall
+  [900, 1205, 55], // Market! Market!
+  [760, 1335, 30], // the Mind Museum
+  [500, 1550, 62], // Venice Grand Canal, McKinley Hill
   [1150, 250, 70], [1165, 60, 55], // Tiendesitas, Arcovia
 ];
 
@@ -168,7 +206,7 @@ function treeRule(x, z, h, d, slope, r) {
   const pick = (palm) => [r() < palm ? 'palm' : 'broad', 0.75 + r() * 0.6];
   if (park) {
     const edge = Math.hypot(x - park[0], z - park[1]) > park[2] - 35;
-    const open = park[2] > 150; // golf course & polo field: trees around the edges
+    const open = park[3]; // golf course, polo field, cemetery: trees around the edges
     if (r() < (open ? (edge ? 0.45 : 0.03) : 0.5)) return pick(0.25);
     return null;
   }
@@ -182,7 +220,7 @@ function treeRule(x, z, h, d, slope, r) {
 export const MANILA = {
   id: 'manila',
   name: 'Metro Manila',
-  blurb: 'San Juanito · Mandaloya · Macati · Pasigro',
+  blurb: 'San Juanito · Mandaloya · Macati · Pasigro · Taguera',
   loading: 'Mapping the metro',
   points: POINTS,
   terrain: { x0: -2000, z0: -1300, size: 4000, res: 400 },
@@ -205,7 +243,9 @@ export const MANILA = {
   signs: [
     [[-620, 1255], ['EDSA', 'GUADALUPE  →']],
     [[-150, 610], ['SHAW BLVD', 'PASIGRO  →']],
-    [[900, 625], ['C-5 ROAD', 'ORTIGAS  ↑']],
+    [[880, 645], ['C-5 ROAD', 'TAGUERA · BGC']],
+    [[1150, 1250], ['C-5 ROAD', 'PASIGRO  ↑']],
+    [[800, 1140], ['BGC', 'HIGH STREET']],
     [[700, -48], ['ORTIGAS AVE', 'SAN JUANITO']],
     [[-990, 140], ['ESTRELLA BR.', 'MACATI  ↓']],
     [[-920, 950], ['AYALA AVE', 'MACATI CBD']],
@@ -213,9 +253,9 @@ export const MANILA = {
   tokenBase: 100,
   recordKey: 'timeattack_manila',
   modes: {
-    freeroam: { desc: 'Cruise all four districts at your own pace: Macati, Mandaloya, Pasigro and San Juanito. Live traffic, weather and a day-night cycle.' },
-    circuit: { desc: 'Wheel-to-wheel against seven rivals around the full metro loop: Ayala, EDSA, Shaw, C-5, Ortigas and Greenhills.' },
-    sprint: { title: 'EDSA Sprint', desc: 'Point to point from Ayala Avenue, up EDSA over Guadalupe Bridge, across Pasigro and west on Ortigas Avenue.', sprint: [0.012, 0.55] },
+    freeroam: { desc: 'Cruise all five districts at your own pace: Macati, Mandaloya, Pasigro, Taguera and San Juanito. Live traffic, weather and a day-night cycle.' },
+    circuit: { desc: 'Wheel-to-wheel against seven rivals around the full metro loop: Ayala, EDSA, Shaw, C-5, BGC, Ortigas and Greenhills.' },
+    sprint: { title: 'EDSA Sprint', desc: 'Point to point from Ayala Avenue, up EDSA over Guadalupe Bridge, through Pasigro and BGC in Taguera, then west on Ortigas Avenue.', sprint: [0.012, 0.68] },
     timeattack: { desc: 'Empty streets and a stopwatch. Three laps of the metro to set your fastest lap.' },
     championship: { desc: 'Four rounds against the same field. Points decide the title and the biggest payout in the metro.' },
   },

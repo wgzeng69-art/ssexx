@@ -277,7 +277,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     dome('bronze', rx + 4, ry + 2.6, rz + 4, 0.45, 1.2, 8);
     sign('PLAZA RIZAL', rx + 26, ry + 2.5, rz - 26, faceRoad(rx + 26, rz - 26), 10, '#3a3a3a');
     // Pasigro City Hall
-    const [hx, hz] = [935, 705];
+    const [hx, hz] = [690, 690];
     const hyw = faceRoad(hx, hz);
     box('white', hx, gy(hx, hz) - 0.3, hz, 40, 18, 22, hyw);
     box('glass', hx, gy(hx, hz) + 3, hz, 30, 12, 22.4, hyw, false);
@@ -310,12 +310,88 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     cyl('glass', ox + Math.sin(oyw) * 16, oy, oz + Math.cos(oyw) * 16, 14, 14, 16, 24);
     faceSign('ARCOVIA', ox + 18 * Math.cos(oyw), oy + 12, oz - 18 * Math.sin(oyw), oyw, 36, 12, '#555555');
     // Rainforest Park gate
-    const [kx, kz] = [1105, 615];
+    const [kx, kz] = [1085, 630];
     const kyw = faceRoad(kx, kz);
     const ky = gy(kx, kz);
     for (const k of [-1, 1]) box('stone', kx + Math.cos(kyw) * k * 7, ky, kz - Math.sin(kyw) * k * 7, 1.6, 7, 1.6, kyw);
     box('roofGreen', kx, ky + 7, kz, 17, 1.4, 2.4, kyw, false);
     sign('RAINFOREST PARK', kx + Math.sin(kyw) * 1.3, ky + 9.4, kz + Math.cos(kyw) * 1.3, kyw, 9, '#245c3a');
+  }
+
+  // ---------------- Taguera ----------------
+  {
+    // Bonifacio High Street: a park strip lined with low shops
+    const yH = faceRoad(620, 1265);
+    const hc = Math.cos(yH), hs = Math.sin(yH);
+    for (const side of [-1, 1]) for (let k = -2; k <= 2; k++) {
+      const x = 620 + hc * side * 38 + hs * k * 16, z = 1265 - hs * side * 38 + hc * k * 16;
+      box(k % 2 ? 'white' : 'stone', x, gy(x, z) - 0.3, z, 12, 7 + (k & 1) * 3, 14, yH);
+      box('glass', x - hc * side * 6.2, gy(x, z) + 0.6, z + hs * side * 6.2, 0.3, 3.6, 12, yH, false);
+    }
+    flat('paving', 620, 1265, 6, 90, yH);
+    // Burgos Circle: a fountain in the middle of the roundabout park
+    disc('pond', 470, 1300, 7, 1, 1, 0.12);
+    cyl('white', 470, gy(470, 1300), 1300, 0.7, 1.2, 3.4, 10, false);
+    // The Mind Museum: a faceted silver building
+    const mm = M('#c9d0d6', { roughness: 0.25, metalness: 0.85 });
+    mat.mind = mm;
+    const my = gy(760, 1335) - 0.3;
+    for (const [ox, oz, w, h, d, yw, tilt] of [[0, 0, 34, 12, 22, 0.3, 0.12], [-10, 6, 18, 17, 14, -0.4, -0.18], [12, -6, 16, 14, 12, 0.9, 0.2]]) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.rotateZ(tilt);
+      prim('mind', g, 760 + ox, my + h / 2 - 1, 1335 + oz, yw);
+      obstacles.push({ x: 760 + ox, z: 1335 + oz, w, d, yaw: yw, h: my + h });
+    }
+    sign('THE MIND MUSEUM', 760 - 24, my + 3, 1335 - 22, faceRoad(736, 1313), 12, '#222222');
+    // Market! Market!
+    const mky = faceRoad(900, 1205);
+    box('white', 900, gy(900, 1205) - 0.3, 1205, 100, 20, 60, mky);
+    box('glass', 900, gy(900, 1205) + 3, 1205, 70, 9, 60.6, mky, false);
+    faceSign('MARKET! MARKET!', 900, gy(900, 1205) + 16, 1205, mky, 60, 22, '#e2583a');
+    // Venice Grand Canal, McKinley Hill: pastel Italianate blocks, a canal, a campanile
+    const vy = faceRoad(500, 1550);
+    const vc = Math.cos(vy), vs = Math.sin(vy);
+    const pastel = ['#e7c9a1', '#d9a48f', '#efe0b8', '#c9b3d6', '#b9d3c2'];
+    const vb = gb('color');
+    let pi = 0;
+    for (const side of [-1, 1]) for (let k = -3; k <= 3; k++) {
+      const x = 500 + vc * side * 16 + vs * k * 13, z = 1550 - vs * side * 16 + vc * k * 13;
+      const h = 9 + ((k + 3) % 3) * 3, y = gy(x, z) - 0.3;
+      const v0 = vb.count;
+      vb.box(x, y + h / 2, z, 12, h, 12.6, vy);
+      const col = new THREE.Color(pastel[pi++ % pastel.length]);
+      (vb.cols ||= []);
+      for (let v = v0; v < vb.count; v++) vb.cols.push(col.r, col.g, col.b);
+      obstacles.push({ x, z, w: 12, d: 12.6, yaw: vy, h: y + h });
+      box('roofRed', x, y + h, z, 12.6, 0.8, 13.2, vy, false);
+    }
+    flat('pond', 500, 1550, 12, 92, vy, 0.12);
+    const [cx2, cz2] = [500 + vs * 52, 1550 + vc * 52];
+    box('stone', cx2, gy(cx2, cz2) - 0.3, cz2, 6, 30, 6, vy);
+    cone('roofRed', cx2, gy(cx2, cz2) + 29.7, cz2, 4.8, 6, 4, vy + Math.PI / 4);
+    sign('VENICE GRAND CANAL', cx2 + vc * 6, gy(cx2, cz2) + 4, cz2 - vs * 6, vy, 11, '#8a5a2a');
+    // the American Cemetery: rows of white crosses on the lawn and a memorial
+    const crossGeo = mergeGeometries([new THREE.BoxGeometry(0.22, 1.1, 0.12).translate(0, 0.55, 0), new THREE.BoxGeometry(0.7, 0.18, 0.12).translate(0, 0.78, 0)]);
+    const spots = [];
+    for (let x = 650; x <= 870; x += 4.5) for (let z = 1580; z <= 1790; z += 6) {
+      const dx = x - 760, dz = z - 1680, rr = Math.hypot(dx, dz);
+      if (rr > 105 || rr < 22) continue;
+      if (Math.abs(dx) < 4 || Math.abs(dz) < 4) continue; // paths
+      spots.push([x, z]);
+    }
+    const crosses = new THREE.InstancedMesh(crossGeo, mat.white, spots.length);
+    const m4 = new THREE.Matrix4();
+    spots.forEach(([x, z], k) => { m4.makeTranslation(x, gy(x, z) - 0.05, z); crosses.setMatrixAt(k, m4); });
+    crosses.castShadow = true; crosses.receiveShadow = true;
+    group.add(crosses);
+    flat('paving', 760, 1680, 3.4, 210);
+    flat('paving', 760, 1680, 210, 3.4);
+    const ey = gy(760, 1680);
+    disc('paving', 760, 1680, 18);
+    box('white', 760, ey, 1680, 14, 3, 14, 0);
+    box('white', 760, ey + 3, 1680, 5, 18, 5, 0);
+    box('bronze', 760, ey + 21, 1680, 1.2, 4, 1.2, 0, false);
+    sign('AMERICAN CEMETERY', 760, ey + 2.5, 1560, Math.PI, 12, '#245c3a');
   }
 
   // ---------------- EDSA and the elevated MRT ----------------

@@ -276,6 +276,7 @@ export function buildTown(track, terrain, group, mats, r, obstacles, frontRow) {
     for (let ia = -1; ia <= 1; ia += 0.5) for (let io = 0; io <= 1; io += 0.25) {
       const [x, , z] = F.P(ia * wa / 2, 0, -2 + io * (wo + 4));
       if (isWaterAt(x, z)) return null;
+      if (MAP.inPark && MAP.inPark(x, z, 4)) return null;
       const near = track.nearestIndex(x, z, 3);
       if (near.index >= 0) {
         if (near.dist < track.width[near.index] * 0.5 + 7.5) return null;
