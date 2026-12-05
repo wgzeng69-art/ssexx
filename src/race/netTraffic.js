@@ -131,6 +131,7 @@ export class NetTraffic {
   // you can hit); far: how many lightweight cars fill the streets beyond.
   start(count, playerS, focus = null, far = 0) {
     this.stop();
+    for (const c of [...this.pool, ...this.jeepPool]) if (c.stolen || c._nav) { c.stolen = false; if (c._nav) c.nav = c._nav; c.free = false; c.isPlayer = false; c.parkedCar = false; }
     this.active = true;
     const f = focus ? { x: focus.x, z: focus.z } : this.track.pointAt(playerS, 0, {});
     const nJ = Math.min(this.jeepPool.length, Math.round(count * 0.45));
@@ -166,6 +167,25 @@ export class NetTraffic {
     this.cars = []; this.drivers = []; this.liteCars = [];
     this.active = false;
     if (this.proxyCar) { this.proxyCar.count = 0; this.proxyJeep.count = 0; this.proxyLight.count = 0; }
+  }
+
+  // the player takes this car: it leaves traffic for good (until the session ends)
+  claim(car) {
+    const k = this.agents.findIndex((a) => a.full === car);
+    if (k < 0) return false;
+    this.agents.splice(k, 1);
+    car.stolen = true; car._nav = car.nav; car.nav = null; car.free = true;
+    car.indicator = 0;
+    this.cars = this.cars.filter((c) => c !== car);
+    this.drivers = this.agents.filter((ag) => ag.full).map((ag) => ag.driver);
+    return true;
+  }
+  // a stolen car the player has left behind goes back to the pool
+  unclaim(car) {
+    if (!car.stolen) return;
+    car.stolen = false; car.nav = car._nav || car.nav; car.free = false; car.isPlayer = false; car.parkedCar = false;
+    car.root.visible = false;
+    (car.isJeepney ? this.freeJeeps : this.freeCars).push(car);
   }
 
   // Put an agent (as a far proxy) on the street map within a ring around

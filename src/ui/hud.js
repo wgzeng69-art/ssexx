@@ -242,7 +242,8 @@ export class HUD {
     const touch = this.game.touchEnabled;
     if (!f.active) return '';
     const d = f.distTo(car);
-    if (d < car.dims.L / 2 + 3) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Get in</div>`;
+    const t = !f.busy && this.game._carToEnter ? this.game._carToEnter() : null;
+    if (t) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · ${t.jack ? 'Take this car' : 'Get in'}</div>`;
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
   }
 
@@ -340,7 +341,7 @@ export class HUD {
     if (foot) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }
     for (const o of session.cars) {
       if (o === p || o === car) continue;
-      c.fillStyle = '#ff3d2e';
+      c.fillStyle = o.parkedCar ? 'rgba(41,211,255,0.6)' : '#ff3d2e';
       c.beginPath(); c.arc(o.x, o.z, 24, 0, Math.PI * 2); c.fill();
     }
     c.restore();

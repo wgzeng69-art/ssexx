@@ -43,6 +43,7 @@ export class RaceSession {
     this.playerCar = g.getPlayerVehicle(def, st, pspec, handling);
     this.playerCar.race = this._raceState('You');
     this.playerCar.isPlayer = true;
+    this.ownCar = this.playerCar;
     this.cars.push(this.playerCar);
 
     // opponents
@@ -182,6 +183,11 @@ export class RaceSession {
       player.input.handbrake = controls.handbrake;
       player.input.nitro = !!controls.nitro;
       if (player.race.finished && this.state === 'finished') { player.input.throttle = 0; player.input.brake = 0.3; }
+    }
+    for (const c of this.cars) if (c.parkedCar) {
+      const i = c.input;
+      i.throttle = 0; i.steer = 0; i.nitro = false;
+      i.brake = c.dyn.u > 0.8 ? 1 : 0.1; i.handbrake = c.dyn.u <= 0.8;
     }
     this.game.traffic.update(dt, ctx, player, this.game.onFoot?.active ? this.game.onFoot : player);
 
@@ -445,7 +451,35 @@ export class RaceSession {
 
   dispose() {
     const g = this.game;
-    for (const c of this.cars) if (!c.isPlayer) g.disposeVehicle(c);
+    for (const c of this.cars) if (c !== this.ownCar && !c.stolen && !c._nav) g.disposeVehicle(c);
+  }
+
+  // a car the player has taken (or got back into) becomes the player's car;
+  // the one left behind stays parked where it is
+  addParked(car) {
+    if (!this.cars.includes(car)) this.cars.push(car);
+    if (car !== this.playerCar) { car.parkedCar = true; car.isPlayer = false; if (!car.race) car.race = this._raceState('Parked'); }
+  }
+  swapPlayer(car) {
+    const old = this.playerCar;
+    if (old === car) return;
+    this.addParked(car);
+    const race = old.race;
+    old.race = car.race && car !== old ? car.race : this._raceState('Parked');
+    car.race = race;
+    old.isPlayer = false; old.parkedCar = true;
+    car.isPlayer = true; car.parkedCar = false; car.free = true; car.nav = null; car.frozen = false;
+    car.dyn.manual = old.dyn.manual; car.dyn.handling = old.dyn.handling;
+    car.gripScale = old.gripScale;
+    this.game._applyAids(car);
+    this.playerCar = car;
+    // keep at most two taken cars parked around; older ones go back to traffic
+    const taken = this.cars.filter((c) => c.stolen && c !== car);
+    while (taken.length > 2) {
+      const c = taken.shift();
+      this.cars.splice(this.cars.indexOf(c), 1);
+      this.game.traffic.unclaim?.(c);
+    }
   }
 }
 

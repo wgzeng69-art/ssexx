@@ -256,7 +256,7 @@ export class Game {
     this.onFoot.hide();
     this.tokens.group.visible = false;
     this.session.dispose();
-    this.disposeVehicle(this.session.player);
+    this.disposeVehicle(this.session.ownCar || this.session.player);
     this.session = null;
     this.traffic.stop();
     this.peds?.stop();
@@ -625,15 +625,42 @@ export class Game {
       this.audio.doorSound?.(true);
       this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
     } else {
-      if (f.distTo(p) > p.dims.L / 2 + 3 || Math.abs(f.y - p.y) > 2.5) { this.hud.hint(`Walk to your car to get in (${Math.round(f.distTo(p))} m) · ${this.touchEnabled ? 'CALL' : 'R'} calls it to you`, 1.6); return; }
-      f.startEnter(p, () => {
+      const tgt = this._carToEnter();
+      if (!tgt) { this.hud.hint(`Walk to your car (${Math.round(f.distTo(p))} m) or any car on the street to take it · ${this.touchEnabled ? 'CALL' : 'R'} calls yours`, 1.8); return; }
+      const car = tgt.car;
+      const done = () => {
         f.hide();
-        p.dyn.u = 0; p.dyn.v = 0; p.dyn.r = 0;
+        if (car !== s.player) s.swapPlayer(car);
+        if (!tgt.jack) { car.dyn.u = 0; car.dyn.v = 0; car.dyn.r = 0; }
         this.cam.snap = true;
         this._footUI(false);
-      });
-      this.audio.doorSound?.(false);
+      };
+      if (tgt.jack) {
+        if (!this.traffic.claim?.(car)) return;
+        s.addParked(car);
+        f.startJack(car, done);
+      } else {
+        f.startEnter(car, done);
+        this.audio.doorSound?.(false);
+      }
     }
+  }
+
+  // the car to get into from on foot: yours, one you left parked, or one
+  // from traffic (taken from its driver); jeepneys can't be taken
+  _carToEnter() {
+    const f = this.onFoot, s = this.session;
+    let best = null, bd = 1e9;
+    const consider = (c, jack) => {
+      if (!c || !c.dims) return;
+      const d = f.distTo(c);
+      if (d > c.dims.L / 2 + 3 || Math.abs(f.y - c.y) > 2.5 || d >= bd) return;
+      if (jack && (c.isJeepney || c.dyn.u > 9)) return;
+      bd = d; best = { car: c, jack };
+    };
+    for (const c of s.cars) consider(c, false);
+    if (s.cfg.mode === 'freeroam' && this.world.city) for (const c of this.traffic.cars || []) consider(c, true);
+    return best;
   }
 
   // bring the parked car to the road next to the walker
@@ -814,7 +841,7 @@ export class Game {
       if (!this.autopilot) { this.autopilot = new AIDriver(p, 0.85); }
       if (s.clock - s.finishClock > 2.6) { this.resultsShown = true; this._finishResults(); }
     }
-    if (this.state === 'race' && !s.attract) { if (s.cfg.mode === 'freeroam') this.gps.update(dt); this.hud.update(dt, s); }
+    if (this.state === 'race' && !s.attract) { if (s.cfg.mode === 'freeroam') { this.gps.update(dt); this.onFoot.updateVictim(dt); } this.hud.update(dt, s); }
   }
 
   _updateWorldAndRender(dt, paused) {
@@ -865,7 +892,7 @@ export class Game {
     this.audio.updateDriving({
       paused: paused || this.state === 'results',
       player: s.attract || foot ? null : {
-        rpm: p.dyn.rpm, throttle: p.dyn.throttle ?? 0, cyl: p.cyl, limiter: p.dyn.limiter, turbo: p.dyn.turbo, boost: p.dyn.boost,
+        rpm: p.dyn.rpm || 900, throttle: p.dyn.throttle ?? 0, cyl: p.cyl || 4, limiter: p.dyn.limiter, turbo: p.dyn.turbo, boost: p.dyn.boost,
         skid: this._playerSkid || 0, speed: sp, scrape: p.wallHit > 0 ? 1 : 0,
       },
       other: other && !s.attract ? { rpm: other.c.dyn.rpm, throttle: other.c.dyn.throttle ?? 0.5, cyl: other.c.cyl || 6, dist: other.d } : null,

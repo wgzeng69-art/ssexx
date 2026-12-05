@@ -83,6 +83,56 @@ export class OnFoot {
     this.seq = { type: 'approach', t: 0, car, onDone };
   }
 
+  // take a car from its driver: open the driver's door, drag them out, get in
+  startJack(car, onDone) {
+    const out = this._carPoint(car, 1, car.dims.W / 2 + 0.75, this._seatZ(car) + 0.15);
+    this.side = this._blocked(out.x, out.z) ? -1 : 1;
+    this.vx = this.vz = 0;
+    this.seq = { type: 'approach', t: 0, car, onDone, jack: true };
+  }
+
+  // the driver who was pulled out: sits, is dragged out, falls, gets up, runs off
+  _victimChar() {
+    if (!this._vic) {
+      const cols = [['#2f6f4f', '#3a3a3a'], ['#d9d4c7', '#2d3e5c'], ['#3b5ba5', '#22252a'], ['#c76b2e', '#4a3b2a']];
+      const [jacket, pants] = cols[Math.floor(Math.random() * cols.length)];
+      const c = new Character({ jacket, pants });
+      c.root.visible = false;
+      this.game.scene.add(c.root);
+      this._vic = { char: c, state: 'off', t: 0, x: 0, y: 0, z: 0, heading: 0 };
+    }
+    return this._vic;
+  }
+
+  // runs every frame (the victim keeps running off after you drive away)
+  updateVictim(dt) {
+    const v = this._vic;
+    if (!v || v.state === 'off' || v.state === 'held') return;
+    v.t += dt;
+    const c = v.char;
+    let sp = 0;
+    if (v.state === 'down') {
+      c.tumble = 1;
+      if (v.t > 1.3) c.tumble = Math.max(0, 1 - (v.t - 1.3) / 0.6);
+      if (v.t > 1.9) { v.state = 'flee'; v.t = 0; this.game.audio.footstep?.(true); }
+    } else if (v.state === 'flee') {
+      c.tumble = 0;
+      sp = 5.2;
+      v.x += Math.sin(v.heading) * sp * dt; v.z += Math.cos(v.heading) * sp * dt;
+      // swerve around walls
+      const w = this.game.world;
+      for (const o of w.obstaclesNear(v.x, v.z)) {
+        const r = o.r ? o.r + 0.4 : 0;
+        if (r && Math.hypot(v.x - o.x, v.z - o.z) < r) v.heading += dt * 3;
+      }
+      if (v.t > 7) { v.state = 'off'; c.root.visible = false; return; }
+    }
+    v.y = this.game.world.groundAt(v.x, v.z, _info2, v.y + 1);
+    c.root.position.set(v.x, v.y, v.z);
+    c.root.rotation.y = v.heading;
+    c.animate(dt, sp, false, performance.now() / 1000, 0);
+  }
+
   get busy() { return !!this.seq; }
 
   _door(car) {
@@ -139,7 +189,7 @@ export class OnFoot {
       if (dist < 0.12 || q.t > 4) {
         turnTo(face, dt * 10);
         let a = face - this.heading; a = Math.atan2(Math.sin(a), Math.cos(a));
-        if (Math.abs(a) < 0.15 || q.t > 4.5) { this.x = to.x; this.z = to.z; q.type = 'enter'; q.t = 0; q.tr = enterTracks({ W2, sz, dR }); }
+        if (Math.abs(a) < 0.15 || q.t > 4.5) { this.x = to.x; this.z = to.z; q.type = 'enter'; q.t = 0; q.tr = enterTracks({ W2, sz, dR }); if (q.jack) this.game.audio.doorSound?.(true); }
       } else {
         const v = Math.min(WALK, dist * 3);
         this.x += dx / dist * v * dt; this.z += dz / dist * v * dt;
@@ -151,7 +201,23 @@ export class OnFoot {
       this.char.sit = 0; this.char.ov = null;
     } else {
       if (!q.tr) q.tr = exitTracks({ W2, sz });
-      const P = sample(q.tr, q.t);
+      // a car-jack holds the enter sequence with the door open while the
+      // driver is dragged out
+      const HOLD = 0.85, PULL = 1.4;
+      let T = q.t, u = -1;
+      if (q.jack) { if (q.t >= HOLD + PULL) T = q.t - PULL; else if (q.t >= HOLD) { T = HOLD; u = (q.t - HOLD) / PULL; } }
+      const P = sample(q.tr, T);
+      if (q.jack) this._jackVictim(car, side, W2, sz, q.t < HOLD ? 0 : u < 0 ? 1 : u);
+      if (u >= 0) {
+        // reach in with both hands, then haul back
+        const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+        const pull = sm(0.3, 0.6, u), back = sm(0.25, 0.75, u) * (1 - sm(0.8, 1, u));
+        P.armD = [1.35 - pull * 0.6, 0.2, 0.25 + pull * 1.2];
+        P.armO = [1.25 - pull * 0.55, 0.15, 0.3 + pull * 1.1];
+        P.lean = 0.3 * (1 - pull) - 0.15 * back;
+        P.lat += back * 0.45;
+        P.walk = back > 0.2 && back < 0.9 ? 0.6 : 0;
+      }
       const at = this._carPoint(car, side, P.lat, P.along);
       this.x = at.x; this.z = at.z;
       this.heading = car.heading + side * P.yaw;
@@ -161,7 +227,7 @@ export class OnFoot {
       this.char.sit = 0;
       this.char.ov = { side, wL: P.wL, wU: P.wU, hip: P.hip, lean: P.lean, look: P.look, legD: P.legD, legO: P.legO, armD: P.armD, armO: P.armO };
       sp = P.walk;
-      if (q.t >= q.tr.end) {
+      if (q.t >= q.tr.end + (q.jack ? 1.4 : 0)) {
         this.seq = null; this._setDoor(car, 0); this.char.ov = null;
         if (q.type === 'enter') { q.onDone && q.onDone(); return; }
       }
@@ -169,6 +235,31 @@ export class OnFoot {
     this.dyn.u = this.dyn.speed = 0;
     this._project();
     this._sync(dt, sp);
+  }
+
+  // the driver during a jack: u = 0 seated, 0..1 dragged out and falling
+  _jackVictim(car, side, W2, sz, u) {
+    const v = this._victimChar(), c = v.char;
+    if (v.state !== 'held' && u < 1) { v.state = 'held'; c.root.visible = true; }
+    if (v.state !== 'held') return;
+    const sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const k = sm(0.3, 0.75, u);
+    const seat = this._carPoint(car, side, W2 - 0.5, sz), out = this._carPoint(car, side, W2 + 1.55, sz + 0.25);
+    v.x = seat.x + (out.x - seat.x) * k; v.z = seat.z + (out.z - seat.z) * k;
+    const g = this.game.world.groundAt(v.x, v.z, _info2, car.y + 1);
+    v.y = car.y + (g - car.y) * k + Math.sin(k * Math.PI) * 0.15;
+    v.heading = car.heading + side * (Math.PI / 2) * sm(0.2, 0.7, u);
+    c.sit = 1 - sm(0.25, 0.55, u);
+    c.tumble = sm(0.65, 1, u);
+    c.root.position.set(v.x, v.y, v.z);
+    c.root.rotation.y = v.heading;
+    c.animate(0.016, k > 0 && k < 1 ? 1.5 : 0, false, performance.now() / 1000, 0);
+    if (u >= 1) {
+      // on the ground: lie there a moment, then run off away from the car
+      v.state = 'down'; v.t = 0;
+      v.heading = Math.atan2(v.x - car.x, v.z - car.z) + (Math.random() - 0.5) * 0.6;
+      this.game.audio.impact?.(0.15);
+    }
   }
 
   hide() {
