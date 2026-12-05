@@ -31,6 +31,7 @@ export class CityNet {
     this._rank();
     this._heights(jSamples);
     this._seal(jSamples);
+    this._squeeze();
     this.patches = this.patches.map(([rd, k, r]) => [rd.px[k], rd.pz[k], r, rd.py[k]]);
     for (const rd of this.roads) {
       this._keep(rd);
@@ -268,11 +269,13 @@ export class CityNet {
   // The road surface under (x, z) for something at height yRef: the
   // highest deck not more than `step` above it (so ramps can be climbed and
   // flyovers overhead are ignored). Also reports `block` when a deck's
-  // body sits at car height (the side of a ramp or flyover).
+  // body sits at car height (the side of a ramp or flyover), and `deep`:
+  // how far inside (negative) any road surface at about our height we are.
   surface(x, z, yRef, out = {}, step = 0.6) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     let best = null, by = -Infinity;
     out.block = false;
+    out.deep = 1e9; // how far inside the nearest road surface at our level
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
       const arr = this.fine.get(this._key(cx + ix, cz + iz));
       if (!arr) continue;
@@ -283,12 +286,76 @@ export class CityNet {
         if (Math.abs(along) > rd.step * 0.75 + 0.2) continue;
         if (Math.abs(lat) > rd.width[i] * 0.5 + 0.6) continue;
         const y = rd.py[i];
+        if (y <= yRef + step && y > yRef - 1.5) out.deep = Math.min(out.deep, Math.abs(lat) - rd.width[i] * 0.5);
         if (y <= yRef + step) { if (y > by) { by = y; best = [rd, i]; } }
         else if (rd.elevated && (y - 1.4 < yRef + 1.6 || y - this.roadY < 5.2)) out.block = true;
       }
     }
     if (!best) return null;
     return this._fill(best[0], best[1], x, z, out);
+  }
+
+  // Side-by-side roads at different heights (a ramp leaving a flyover, a
+  // deck running above the edge of the avenue below) are drawn from OSM
+  // centre lines with nominal widths, so their slabs and parapets cut into
+  // each other. Narrow both where they overlap so a gap is left between
+  // them, tapering the width in and out.
+  _squeeze() {
+    const GAP = 0.9, R = this.roadY;
+    const caps = this.roads.map((rd) => null);
+    this.roads.forEach((rd, a) => {
+      for (let i = 0; i < rd.N; i++) {
+        const c = 16, cx = Math.floor(rd.px[i] / c), cz = Math.floor(rd.pz[i] / c);
+        for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+          const arr = this.fine.get(this._key(cx + ix, cz + iz));
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k += 2) {
+            const b = arr[k]; if (b === a) continue;
+            const q = this.roads[b], j = arr[k + 1];
+            if (rd.py[i] < R + 0.3 && q.py[j] < R + 0.3) continue;
+            const dy = Math.abs(q.py[j] - rd.py[i]);
+            if (dy < 0.4 || dy > 5.2) continue;
+            if (Math.abs(rd.tx[i] * q.tx[j] + rd.tz[i] * q.tz[j]) < 0.85) continue;
+            const dx = q.px[j] - rd.px[i], dz = q.pz[j] - rd.pz[i];
+            if (Math.abs(dx * rd.tx[i] + dz * rd.tz[i]) > 3) continue;
+            const lat = Math.abs(dx * rd.rx[i] + dz * rd.rz[i]), wa = rd.width[i], wb = q.width[j];
+            if (lat > (wa + wb) / 2 + GAP) continue;
+            if (lat - GAP < 5.2) continue; // stacked in the data: narrowing can't part them
+            const cap = 2 * Math.max(0, lat - GAP) * wa / (wa + wb);
+            const cs = caps[a] || (caps[a] = new Float32Array(rd.N).fill(1e9));
+            cs[i] = Math.min(cs[i], cap);
+          }
+        }
+      }
+    });
+    let n = 0;
+    this.roads.forEach((rd, a) => {
+      const cs = caps[a];
+      if (!cs) return;
+      for (let i = 1; i < rd.N; i++) cs[i] = Math.min(cs[i], cs[i - 1] + 0.12 * (rd.s[i] - rd.s[i - 1]));
+      for (let i = rd.N - 2; i >= 0; i--) cs[i] = Math.min(cs[i], cs[i + 1] + 0.12 * (rd.s[i + 1] - rd.s[i]));
+      const wMin = Math.max(5.2, rd.width[0] * 0.45);
+      for (let i = 0; i < rd.N; i++) if (cs[i] < rd.width[i]) { rd.width[i] = Math.max(Math.min(wMin, rd.width[i]), cs[i]); n++; }
+    });
+    this.squeezed = n;
+  }
+
+  // another road's surface within r metres of (x, z) at about height y
+  deckNear(x, z, y, r, skip = -1) {
+    const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        if (arr[k] === skip) continue;
+        const rd = this.roads[arr[k]], i = arr[k + 1];
+        if (Math.abs(rd.py[i] - y) > 0.5) continue;
+        const dx = x - rd.px[i], dz = z - rd.pz[i];
+        if (Math.abs(dx * rd.tx[i] + dz * rd.tz[i]) > rd.step * 0.75 + 0.2) continue;
+        if (Math.abs(dx * rd.rx[i] + dz * rd.rz[i]) < rd.width[i] * 0.5 + r) return rd;
+      }
+    }
+    return null;
   }
 
   // is any road (other than `skip`) within r metres of (x, z)? (r <= 16)

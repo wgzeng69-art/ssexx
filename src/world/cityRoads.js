@@ -50,6 +50,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     };
     const walkProf = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
     const plainProf = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
+    rd.par = new Uint8Array(N); // parapet bits per sample: 1 left, 2 right
     for (const side of [-1, 1]) {
       const flush = (a, b, mode) => {
         if (b - a < 1) return;
@@ -77,7 +78,13 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
             const lat = (rd.width[i] * 0.5 + Math.max(1.2, walkW) * 0.6) * side;
             open = !!net.roadNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, 0.3, rd.id);
           }
+          if (dk) {
+            // two decks side by side at the same height: no wall between them
+            const lat = (rd.width[i] * 0.5 + 0.6) * side;
+            open = !!net.deckNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, rd.py[i], 0.2, rd.id);
+          }
           mode = open ? 0 : dk ? 2 : 1;
+          if (mode === 2) rd.par[i] |= side < 0 ? 1 : 2;
         }
         if (mode !== runMode) {
           if (runMode) flush(runStart, mode ? i : i - 1, runMode);

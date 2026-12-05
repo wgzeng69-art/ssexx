@@ -191,7 +191,7 @@ export class Vehicle {
     const t = this.track, g = this.ground, net = tr.net;
     t.grade = 0; t.lat = 1e3;
     const n = net.surface(this.x, this.z, this.y, this._nn, 0.7);
-    if (this._nn.block && !(n && n.edge < -1)) { this._bounce(ox, oz, h); return; }
+    if (this._nn.block && !(this._nn.deep < -1)) { this._bounce(ox, oz, h); return; }
     let y, onRoad = false, walk = false;
     g.road = null; g.name = null;
     if (n && n.edge < 0.6) {
@@ -200,6 +200,17 @@ export class Vehicle {
       const rd = n.road, j = Math.min(rd.N - 1, n.i + 1), k = Math.max(0, n.i - 1);
       t.tx = rd.tx[n.i]; t.tz = rd.tz[n.i];
       t.grade = (rd.py[j] - rd.py[k]) / Math.max(0.5, rd.s[j] - rd.s[k]);
+      // a deck's parapet is a solid wall at the road edge
+      if (rd.par && rd.par[n.i] & (n.lat < 0 ? 1 : 2)) {
+        const rel = this.heading - Math.atan2(t.tx, t.tz);
+        const ext = Math.abs(Math.sin(rel)) * this.dims.L * 0.5 + Math.abs(Math.cos(rel)) * this.dims.W * 0.5;
+        const over = Math.abs(n.lat) + ext - rd.width[n.i] * 0.5;
+        if (over > 0 && over < ext + 0.8) {
+          t.lat = n.lat; t.rx = rd.rx[n.i]; t.rz = rd.rz[n.i];
+          this._walls(h, rd.width[n.i] * 0.5);
+          t.lat = 1e3;
+        }
+      }
     } else if (n && n.road.walk && n.edge < n.road.walk + 0.4 && !n.road.junction[n.i] && n.y < net.roadY + 0.3) {
       y = n.y + 0.2; walk = true; g.name = n.road.name;
     } else {
