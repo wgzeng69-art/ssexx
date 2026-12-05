@@ -152,8 +152,15 @@ const T = { x0: Math.floor(BX0 - 200), z0: Math.floor(BZ0 - 200) };
 T.size = Math.ceil(Math.max(BX1 - BX0, BZ1 - BZ0) + 400);
 T.res = 400;
 
+// one label per district for the full-screen map: the middle of its anchors
+const DISTRICT_LABELS = [...new Set(DISTRICTS.map((d) => d[0]))].map((n) => {
+  const a = DISTRICTS.filter((d) => d[0] === n);
+  return [n, a.reduce((s, d) => s + d[1], 0) / a.length, a.reduce((s, d) => s + d[2], 0) / a.length];
+});
+
 export const MANILA = {
   id: 'manila',
+  districtLabels: DISTRICT_LABELS,
   name: 'Metro Manila',
   blurb: 'Makati · Mandaluyong · San Juan · Pasig · Taguig',
   loading: 'Mapping the metro',

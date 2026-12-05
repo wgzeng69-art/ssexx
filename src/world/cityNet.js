@@ -358,6 +358,24 @@ export class CityNet {
     return null;
   }
 
+  // a road (other than `skip`) within r metres of (x, z) whose surface is
+  // below yMax there (the streets and ramps under a deck)
+  roadBelow(x, z, r, skip, yMax) {
+    const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        if (arr[k] === skip) continue;
+        const rd = this.roads[arr[k]], i = arr[k + 1];
+        if (rd.py[i] > yMax) continue;
+        const dx = rd.px[i] - x, dz = rd.pz[i] - z, lim = rd.width[i] * 0.5 + r;
+        if (dx * dx + dz * dz < lim * lim) return rd;
+      }
+    }
+    return null;
+  }
+
   // is any road (other than `skip`) within r metres of (x, z)? (r <= 16)
   roadNear(x, z, r, skip = -1, ground = true) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);

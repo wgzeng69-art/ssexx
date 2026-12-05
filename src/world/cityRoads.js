@@ -111,10 +111,21 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
         while (i < N - 1 && rd.s[i] < s) i++;
         const top = rd.py[i] - 1.3;
         if (top - net.roadY < 3.7 && !rd.waterBridge) continue;
-        // keep pillars off the streets underneath
-        if (!rd.waterBridge && net.roadNear(rd.px[i], rd.pz[i], 1.0, rd.id)) continue;
-        pillars.push([rd.px[i], rd.pz[i], top, Math.atan2(rd.tx[i], rd.tz[i]), Math.min(rd.width[i] * 0.55, 7)]);
-        obstacles.push({ x: rd.px[i], z: rd.pz[i], r: 1.0, top });
+        // keep pillars off every street underneath (ramps still at ground
+        // level count, they are flagged elevated), across the pillar's width
+        const pw = Math.min(rd.width[i] * 0.55, 7);
+        if (!rd.waterBridge) {
+          let hit = false;
+          for (const f of [-0.5, 0, 0.5]) {
+            const x = rd.px[i] + rd.rx[i] * pw * f, z = rd.pz[i] + rd.rz[i] * pw * f;
+            const o = net.roadBelow(x, z, 1.2, rd.id, top - 0.5);
+            if (o) { hit = true; break; }
+          }
+          if (hit) continue;
+        }
+        const yaw = Math.atan2(rd.tx[i], rd.tz[i]);
+        pillars.push([rd.px[i], rd.pz[i], top, yaw, pw]);
+        obstacles.push({ x: rd.px[i], z: rd.pz[i], w: pw, d: 1.6, yaw, top });
       }
     }
   }

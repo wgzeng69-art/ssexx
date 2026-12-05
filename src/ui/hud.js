@@ -31,6 +31,10 @@ export class HUD {
     this.tctx = this.tacho.getContext('2d');
     this.mini = this.q('.minimap');
     this.mctx = this.mini.getContext('2d');
+    // tap the minimap for the full map
+    this.mini.title = 'Open map (G)';
+    this.mini.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); game.openMap(); });
+    this.mini.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     this.msgs = this.q('.msgs');
     this.lastZone = -1;
     this.zoneT = 0;
@@ -351,7 +355,7 @@ export class HUD {
       for (let i = 0; i < pk.p.length; i += 2) (i ? g.lineTo(pk.p[i], pk.p[i + 1]) : g.moveTo(pk.p[i], pk.p[i + 1]));
       g.closePath(); g.fill();
     }
-    g.strokeStyle = 'rgba(40,110,160,0.75)';
+    g.strokeStyle = 'rgb(32,86,124)'; // opaque, so overlapping river pieces don't show as blotches
     for (const r of MAP.water.rivers) {
       g.lineWidth = r.hw * 2;
       g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke();

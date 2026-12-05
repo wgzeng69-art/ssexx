@@ -79,17 +79,30 @@ export class CameraRig {
       const height0 = (far ? 3.4 : 2.0) + d.H * 0.35;
       // orbit: raise / lower the camera around the car while keeping its distance
       const R = Math.hypot(dist0, height0), el = Math.max(0.02, Math.min(1.35, Math.atan2(height0, dist0) + this.lookPitch));
-      const dist = R * Math.cos(el), height = R * Math.sin(el);
-      const tx = car.x - fwdX * dist, tz = car.z - fwdZ * dist;
-      const ty = car.y + height;
-      const tp = new THREE.Vector3(tx, ty, tz);
-      if (snap || this.snap) this.pos.copy(tp);
-      // stiff laterally, softer longitudinally for a sense of acceleration
-      const k = Math.min(1, dt * (this.lookIdle < 0.3 ? 16 : 9));
-      this.pos.x += (tp.x - this.pos.x) * k;
-      this.pos.z += (tp.z - this.pos.z) * k;
-      this.pos.y += (tp.y - this.pos.y) * Math.min(1, dt * 5);
-      this.look.set(car.x + fwdX * 4, car.y + 1.0 + d.H * 0.2, car.z + fwdZ * 4);
+      // Swing around the car on the orbit (angles are smoothed, the radius
+      // is not) so looking around never pulls the camera in or out; only the
+      // point it orbits lags the car a little for a sense of speed.
+      if (!this.anchor || snap || this.snap) {
+        this.anchor = new THREE.Vector3(car.x, car.y, car.z);
+        this.oYaw = yawV; this.oEl = el;
+      }
+      const ka = Math.min(1, dt * 9);
+      this.anchor.x += (car.x - this.anchor.x) * ka;
+      this.anchor.z += (car.z - this.anchor.z) * ka;
+      this.anchor.y += (car.y - this.anchor.y) * Math.min(1, dt * 5);
+      // keep the lag bounded so a fast car never drifts out of frame
+      const lx = car.x - this.anchor.x, lz = car.z - this.anchor.z, ll = Math.hypot(lx, lz);
+      if (ll > 3) { this.anchor.x = car.x - lx / ll * 3; this.anchor.z = car.z - lz / ll * 3; }
+      let dYaw = yawV - this.oYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const ko = Math.min(1, dt * (this.lookIdle < 0.3 ? 14 : 9));
+      this.oYaw += dYaw * ko;
+      this.oEl += (el - this.oEl) * ko;
+      const oDist = R * Math.cos(this.oEl), oH = R * Math.sin(this.oEl);
+      const oX = Math.sin(this.oYaw), oZ = Math.cos(this.oYaw);
+      this.pos.set(this.anchor.x - oX * oDist, this.anchor.y + oH, this.anchor.z - oZ * oDist);
+      this.look.set(car.x + oX * 4, car.y + 1.0 + d.H * 0.2, car.z + oZ * 4);
       cam.position.copy(this.pos);
       fov = this.fovBase + Math.min(22, sp * 0.24);
     } else {

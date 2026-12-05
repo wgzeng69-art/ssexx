@@ -20,6 +20,7 @@ import { MODES, CHAMPIONSHIP, CHAMP_POINTS, CHAMP_REWARD, DIFFICULTY, TIMES } fr
 import { UI } from './ui/ui.js';
 import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
+import { BigMap } from './ui/bigMap.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -78,6 +79,7 @@ export class Game {
     this.onFoot = new OnFoot(this);
     this.tokens = new Collectibles(this.scene, this.world);
     this.hud = new HUD(this.uiRoot, this);
+    this.bigMap = new BigMap(this.uiRoot, this);
     this.hud.show(false);
     this.touch = new TouchControls(this.uiRoot, this.input, this);
     this.garage = new GarageScene(this.renderer.r);
@@ -336,6 +338,22 @@ export class Game {
     this.save.save();
     this._endSession();
     this.toMenu();
+  }
+
+  // full-screen map (tap the minimap): the world holds still meanwhile
+  openMap() {
+    if (this.state !== 'race' || !this.session || this.session.attract) return;
+    this.state = 'map';
+    this.touch.show(false);
+    this.input.state.throttle = this.input.state.brake = this.input.state.steer = 0;
+    this.bigMap.show(true);
+  }
+  closeMap() {
+    if (this.state !== 'map') return;
+    this.bigMap.show(false);
+    this.state = 'race';
+    this.input.pressed.clear(); // the key that closed the map must not also pause
+    this.touch.show(this.touchEnabled);
   }
 
   pause() {
@@ -734,7 +752,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (s && this.state === 'race') this._updateTokens(dt);
-    if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo');
+    if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }
 

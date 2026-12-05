@@ -259,7 +259,8 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .chain.on { color: var(--gold); opacity: 1; transform: scale(1.08); }
 .chain em { font-style: italic; color: var(--accent); font-weight: 700; font-size: 22px; }
 @keyframes blink { to { opacity: .55; } }
-.hud-tr { position: absolute; right: 22px; top: 18px; text-align: center; }
+.hud-tr { position: absolute; right: 22px; top: 18px; text-align: center; z-index: 5; }
+.hud-tr .minimap { pointer-events: auto; cursor: pointer; touch-action: none; }
 .minimap { width: 200px; height: 200px; filter: drop-shadow(0 4px 18px rgba(0,0,0,.5)); }
 .zone-name { font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: #fff; opacity: 0; margin-top: 4px; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
 .zone-name.show { animation: zone 3.4s ease both; }
@@ -429,3 +430,16 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 [data-fingers="6"] .tz-tl .t-hold, [data-fingers="6"] .tz-tl .t-tap, [data-fingers="6"] .tz-tr .t-tap { width: 72px; height: 72px; font-size: 12px; }
 [data-fingers="6"] .t-steer { width: min(28vw, 300px); }
 @media (max-height: 900px) { .press-hint { display: none; } }
+
+/* full-screen map */
+.bigmap { position: absolute; inset: 0; display: none; z-index: 20; background: #0b1016; pointer-events: auto; font-family: var(--display); }
+.bigmap.on { display: block; }
+.bigmap canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.bm-top { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(8,10,14,.75); padding: 8px 22px; border-bottom: 2px solid var(--accent); text-align: center; pointer-events: none; }
+.bm-top b { letter-spacing: 4px; margin-right: 12px; }
+.bm-where { color: var(--muted); font-size: 13px; letter-spacing: 1px; }
+.bm-btns { position: absolute; right: 16px; top: 14px; display: flex; gap: 8px; }
+.bm-zoom { position: absolute; right: 16px; bottom: 24px; display: flex; flex-direction: column; gap: 8px; }
+.bigmap .btn { background: rgba(8,10,14,.8); border: 1px solid rgba(255,255,255,.25); color: #fff; padding: 10px 18px; font-size: 14px; }
+.bm-zoom .btn { width: 52px; height: 52px; font-size: 26px; padding: 0; }
+@media (max-width: 700px) { .bm-top { top: 64px; } }

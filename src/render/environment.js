@@ -76,7 +76,9 @@ export class Environment {
     };
     this.cloudMat = new THREE.ShaderMaterial({
       uniforms: this.cloudU, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      // drawn at the far plane like the sky, so a short view distance (low
+      // quality) never clips a disc out of the dome
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }`,
       fragmentShader: `
         uniform sampler2D uNoise; uniform float uCover; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec2 uOff; uniform float uOpacity;
         varying vec3 vDir;
@@ -118,7 +120,7 @@ export class Environment {
     const sp = [];
     for (let i = 0; i < 2500; i++) {
       const th = Math.random() * Math.PI * 2, ph = Math.acos(Math.random() * 0.95);
-      sp.push(Math.sin(ph) * Math.cos(th) * 3800, Math.cos(ph) * 3800, Math.sin(ph) * Math.sin(th) * 3800);
+      sp.push(Math.sin(ph) * Math.cos(th) * 2600, Math.cos(ph) * 2600, Math.sin(ph) * Math.sin(th) * 2600);
     }
     starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
     this.starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
@@ -126,7 +128,7 @@ export class Environment {
     scene.add(this.stars);
 
     // moon
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(60, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8ecf5', fog: false, transparent: true }));
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(43, 16, 12), new THREE.MeshBasicMaterial({ color: '#e8ecf5', fog: false, transparent: true }));
     scene.add(this.moon);
 
     // rain streaks around camera
@@ -245,7 +247,7 @@ export class Environment {
     this.sky.visible = true;
     this.starMat.opacity = smoothstep(0.6, 1, this.darkness) * (1 - this.cloud * 0.9);
     this.stars.position.copy(camPos);
-    this.moon.position.copy(camPos).addScaledVector(this.sunDir, -3600);
+    this.moon.position.copy(camPos).addScaledVector(this.sunDir, -2600);
     this.moon.material.opacity = smoothstep(0.4, 1, this.darkness) * (1 - this.cloud * 0.8);
     this.moon.visible = this.moon.material.opacity > 0.01;
 
