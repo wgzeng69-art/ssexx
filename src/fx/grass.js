@@ -43,7 +43,21 @@ function maskTexture(world) {
   const k = S / size;
   const X = (x) => (x - x0) * k, Z = (z) => (z - z0) * k;
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
-  if (MAP.parks) {
+  if (MAP.city) {
+    // a real city: grass in its parks and along the river banks only
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#fff';
+    for (const pk of MAP.data.parks) {
+      ctx.beginPath();
+      for (let i = 0; i < pk.p.length; i += 2) (i ? ctx.lineTo(X(pk.p[i]), Z(pk.p[i + 1])) : ctx.moveTo(X(pk.p[i]), Z(pk.p[i + 1])));
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = '#fff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const r of MAP.water.rivers) {
+      ctx.lineWidth = (r.hw + 20) * 2 * k;
+      ctx.beginPath(); r.pts.forEach(([x, z], j) => (j ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.stroke();
+    }
+  } else if (MAP.parks) {
     // a city: grass only in parks, along the riverbanks and out in the hills
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
     ctx.fillStyle = '#fff';
@@ -67,18 +81,18 @@ function maskTexture(world) {
   // roads (with shoulders / sidewalks)
   const tr = world.track;
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';
-  for (let i = 0; i < tr.N; i++) {
+  for (let i = 0; i < (MAP.city ? 0 : tr.N); i++) {
     const j = (i + 1) % tr.N;
     if (tr.zone[i] === 5) continue; // grass may grow on the hill over the tunnel
     ctx.lineWidth = (tr.width[i] + (tr.zone[i] === 0 ? 14 : 7)) * k;
     ctx.beginPath(); ctx.moveTo(X(tr.px[i]), Z(tr.pz[i])); ctx.lineTo(X(tr.px[j]), Z(tr.pz[j])); ctx.stroke();
   }
-  for (const r of world.net ? world.net.roads.slice(1) : []) {
+  for (const r of world.net ? (MAP.city ? world.net.roads : world.net.roads.slice(1)) : []) {
     ctx.lineWidth = (r.width[0] + 14) * k;
-    ctx.beginPath(); for (let i = 0; i < r.N; i++) (i ? ctx.lineTo(X(r.px[i]), Z(r.pz[i])) : ctx.moveTo(X(r.px[i]), Z(r.pz[i]))); ctx.stroke();
+    ctx.beginPath(); for (let i = 0; i < r.N; i++) if (i === 0 || i === r.N - 1 || !r.keep || r.keep[i]) (i ? ctx.lineTo(X(r.px[i]), Z(r.pz[i])) : ctx.moveTo(X(r.px[i]), Z(r.pz[i]))); ctx.stroke();
   }
   // buildings, big landmarks
-  for (const o of world.obstacles) {
+  for (const o of MAP.city ? [] : world.obstacles) {
     if (o.r) { if (o.r > 1.4) { ctx.beginPath(); ctx.arc(X(o.x), Z(o.z), (o.r + 0.5) * k, 0, Math.PI * 2); ctx.fill(); } continue; }
     ctx.save(); ctx.translate(X(o.x), Z(o.z)); ctx.rotate(-o.yaw);
     // local x -> world (cos, -sin): in canvas (x right, z down) that's a rotation of -yaw

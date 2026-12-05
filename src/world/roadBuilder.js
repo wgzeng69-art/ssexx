@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildCityRoads } from './cityRoads.js';
 import { GeoBuilder, sweepProfile, zoneRuns } from './geomUtil.js';
 import { ZONES, MAP } from './trackData.js';
 import {
@@ -64,6 +65,16 @@ export function buildRoad(track, mats, net = null) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, normalize(vNormal), roadPuddle));');
   };
   mats.road = roadMat;
+  if (net && net.city) {
+    // a real city: just its streets (no loop)
+    const concTex = makeConcreteTexture();
+    const concMat = new THREE.MeshStandardMaterial({ map: concTex, color: '#b9b6ae', roughness: 0.9, side: THREE.DoubleSide });
+    const walkMat = new THREE.MeshStandardMaterial({ map: makeSidewalkTexture(), roughness: 0.9, side: THREE.DoubleSide });
+    mats.barrier = concMat;
+    const obstacles = [];
+    const { chunks } = buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles);
+    return { group, chunks, obstacles, tunnelInfo: { ranges: [], portals: [] } };
+  }
   const rb = new GeoBuilder();
   const vPer = 1 / 24; // texture repeats every 24 m
   for (let i = 0; i <= N; i++) {

@@ -293,6 +293,7 @@ export class Game {
     p.dyn.handling = this.save.settings.handling;
     // free roam on a city map: leave the race loop and drive any street
     p.free = cfg.mode === 'freeroam' && !!this.world.net;
+    if (this.world.city) this._citySpawn(p);
     this._applyAids(p);
     this.rewindBuf.length = 0;
     this.cam.lookBack = false;
@@ -302,7 +303,7 @@ export class Game {
     this.env.timeSpeed = cfg.mode === 'freeroam' ? 1 / 30 : 0; // 1 game hour per 30 s in free roam
     this.env.dynamicWeather = cfg.mode === 'freeroam';
     const trafficN = cfg.mode === 'freeroam' ? 14 : cfg.mode === 'traffic' ? 22 : 0;
-    if (trafficN) this.traffic.start(trafficN, p.track.s);
+    if (trafficN) this.traffic.start(trafficN, p.track.s, p.free ? p : null);
     this.cam.mode = this.save.settings.camera || 'chase';
     this.cam.snap = true;
     this.state = 'race';
@@ -319,6 +320,14 @@ export class Game {
     this._footUI(false);
     if (cfg.mode === 'freeroam') this.hud.hint(`Explore freely · ${this.touchEnabled ? 'tap EXIT CAR' : 'press E'} to get out and walk · ${this.tokens.remaining(this.save.data.collected)} gold tokens hidden off-road`, 6);
     else this.hud.hint(`${mode.title} · R resets your car · C changes camera`, 4);
+  }
+
+  // a real city has no start line: begin on one of its well-known streets
+  _citySpawn(p) {
+    const spots = [[-2380, 1470], [-2620, 1700], [-60, 520], [1180, -1500], [430, 2000], [960, -1050], [-1060, 520], [1560, -300]];
+    const [x, z] = spots[Math.floor(Math.random() * spots.length)];
+    const q = this.world.nearestRoadPose(x, z, Math.random() * Math.PI * 2, 400);
+    if (q) p.placeFree(this.world.track, q.x, q.z, q.y, q.heading);
   }
 
   restartEvent() { if (this.lastCfg) this.startEvent({ ...this.lastCfg }); }

@@ -53,13 +53,13 @@ export class NetTraffic {
     this.pool = []; this.jeepPool = [];
   }
 
-  start(count, playerS) {
+  start(count, playerS, focus = null) {
     this.stop();
     const nJ = Math.min(this.jeepPool.length, Math.round(count * 0.45));
     const nC = Math.min(this.pool.length, count);
     const list = [...this.pool.slice(0, nC), ...this.jeepPool.slice(0, nJ)];
     this.active = true;
-    const f = this.track.pointAt(playerS, 0, {});
+    const f = focus ? { x: focus.x, z: focus.z } : this.track.pointAt(playerS, 0, {});
     for (const car of list) {
       car.root.visible = true;
       const d = new NetDriver(car, this);
@@ -78,15 +78,17 @@ export class NetTraffic {
   // Put a driver somewhere on the street map within a ring around the focus.
   _respawn(d, focus, initial = false) {
     const net = this.net, car = d.car;
-    for (let tries = 0; tries < 30; tries++) {
+    for (let tries = 0; tries < 40; tries++) {
       const a = Math.random() * Math.PI * 2;
       const r = initial ? 30 + Math.random() * 380 : 200 + Math.random() * 230;
       const n = net.nearest(focus.x + Math.cos(a) * r, focus.z + Math.sin(a) * r, 2);
       if (!n || n.dist > 40) continue;
       const rd = n.road;
-      if (!rd.closed && (n.i < 12 || n.i > rd.N - 13)) continue;
+      if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
-      const dir = Math.random() < 0.5 ? 1 : -1;
+      // mostly on the main roads; side streets get the odd car
+      if (net.city && rd.cls >= 4 && tries < 30 && Math.random() < 0.8) continue;
+      const dir = rd.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
       const x = rd.px[n.i], z = rd.pz[n.i];
       let clear = true;
       for (const o of this.cars) if (o !== car && Math.hypot(o.x - x, o.z - z) < 22) { clear = false; break; }
@@ -161,7 +163,8 @@ class NetDriver {
     this.decided = -1; // link index already decided on
     this.dead = false;
     const w = rd.width[i];
-    const base = rd.loop ? (this.track.zone[i] === ZONES.highway.id ? 24 : 17) : w >= 15 ? 15 : w >= 12 ? 13 : 10.5;
+    const CLS = [21, 16, 14, 12, 9, 7, 12];
+    const base = rd.loop ? (this.track.zone[i] === ZONES.highway.id ? 24 : 17) : rd.cls !== undefined ? CLS[rd.cls] : w >= 15 ? 15 : w >= 12 ? 13 : 10.5;
     this.cruise = (base + Math.random() * 3) * (this.jeep ? 0.82 : 1);
     if (this.jeep) this.laneK = 1; // jeepneys hug the kerb
   }
@@ -169,6 +172,7 @@ class NetDriver {
   // lateral offset on the road for our lane (keep right)
   lat(i, rd = this.car.nav.road, dir = this.dir) {
     const w = rd.width[i];
+    if (rd.oneway) return w >= 6.5 ? (this.laneK ? 0.22 : -0.18) * w : 0;
     const two = w >= 14;
     const off = two ? (this.laneK ? 0.375 : 0.125) * w : 0.25 * w;
     return off * dir;
@@ -195,8 +199,9 @@ class NetDriver {
     const l = rd.links[best];
     const b = this.net.roads[l.b];
     const opts = [];
-    if (b.closed || l.j < b.N - 15) opts.push(1);
-    if (b.closed || l.j > 14) opts.push(-1);
+    const m = this.net.city ? 4 : 14;
+    if (b.closed || l.j < b.N - 1 - m) opts.push(1);
+    if (!b.oneway && (b.closed || l.j > m)) opts.push(-1);
     if (!opts.length) return;
     // must turn when our road ends here
     const ending = !rd.closed && (this.dir > 0 ? rd.N - 1 - l.i : l.i) < 18;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Track } from './track.js';
 import { RoadNet } from './roadNet.js';
+import { CityNet } from './cityNet.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
@@ -15,8 +16,10 @@ export class World {
     progress(0.1, MAP.loading);
     this.track = new Track();
     this.track.world = this;
-    // a city's other streets (the loop stays the race route)
-    this.net = MAP.roads ? new RoadNet(this.track, MAP.roads, MAP.roadY) : null;
+    // a real city's street map (no race loop), or a map's side streets
+    // around its race loop
+    this.city = !!MAP.city;
+    this.net = MAP.city ? new CityNet(MAP.data, MAP.roadY) : MAP.roads ? new RoadNet(this.track, MAP.roads, MAP.roadY) : null;
     this.track.net = this.net;
     progress(0.3, 'Sculpting terrain');
     this.terrain = new Terrain(this.track);
@@ -33,10 +36,10 @@ export class World {
     scene.add(props.group);
     this.objects.push(props.group);
     this.animators = props.animate || [];
-    this.chunks = props.chunks;
+    this.chunks = [...props.chunks, ...(road.chunks || [])];
     this.turbines = props.turbines;
     // spatial grid of walking obstacles (buildings, lamp posts, landmarks)
-    this.obstacles = props.obstacles;
+    this.obstacles = road.obstacles ? [...props.obstacles, ...road.obstacles] : props.obstacles;
     this.lots = props.lots;
     this.obGrid = new Map();
     const CELL = 50;
@@ -54,7 +57,7 @@ export class World {
     this._near = { index: -1, dist: 0 };
     this._nn = {};
     this._proj = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1 };
-    this.drawDistance = 3200;
+    this.drawDistance = this.city ? 2600 : 3200;
     progress(0.9, 'Final touches');
   }
 
@@ -66,6 +69,7 @@ export class World {
   // terrain elsewhere. `info.wall` is set where you can't walk (water, bridge
   // edge, tunnel wall).
   groundAt(x, z, info = {}, refY = -1e9) {
+    if (this.city) return this._cityGround(x, z, info, refY);
     const tr = this.track;
     info.wall = false; info.road = false; info.water = false; info.index = -1;
     let y = this.terrain.heightAt(x, z);
@@ -88,16 +92,31 @@ export class World {
     return y;
   }
 
+  // City: the highest street deck within a step of refY (flyovers over
+  // your head don't count), its pavement, else the ground; water is a wall.
+  _cityGround(x, z, info, refY) {
+    info.wall = false; info.road = false; info.water = false; info.index = -1;
+    const ref = refY < -1e8 ? 1e4 : refY;
+    let y = this.terrain.heightAt(x, z);
+    const n = this.net.surface(x, z, ref, this._nn, 0.8);
+    if (n && n.edge < 0.3) { y = n.y; info.road = true; info.net = n.road; return y; }
+    if (n && n.road.walk && n.edge < n.road.walk + 0.1 && !n.road.junction[n.i]) { y = n.y + 0.2; info.road = true; info.net = n.road; return y; }
+    if (n && (n.road.elevated || n.road.waterBridge) && n.edge < 0.4) { info.wall = true; return y; }
+    if (MAP.isWaterAt(x, z) && y < 0.4) { info.water = true; info.wall = true; }
+    return y;
+  }
+
   // A place to put a car back on the street map near (x, z): on the
   // nearest road, in the right-hand lane of the direction closest to
   // `heading`. Null when no road is within `maxD`.
   nearestRoadPose(x, z, heading = 0, maxD = 80) {
     if (!this.net) return null;
-    const n = this.net.nearest(x, z, 3);
+    const n = this.net.nearest(x, z, 3, -1, {}, !!this.city);
     if (!n || n.dist > maxD) return null;
     const rd = n.road, i = n.i;
-    const dir = Math.sin(heading) * rd.tx[i] + Math.cos(heading) * rd.tz[i] >= 0 ? 1 : -1;
-    const lat = rd.width[i] * 0.25 * dir;
+    let dir = Math.sin(heading) * rd.tx[i] + Math.cos(heading) * rd.tz[i] >= 0 ? 1 : -1;
+    if (rd.oneway) dir = 1;
+    const lat = rd.oneway ? rd.width[i] * 0.2 : rd.width[i] * 0.25 * dir;
     return { x: rd.px[i] + rd.rx[i] * lat, z: rd.pz[i] + rd.rz[i] * lat, y: rd.py[i], heading: Math.atan2(rd.tx[i] * dir, rd.tz[i] * dir), road: rd, i, dir };
   }
 
@@ -132,7 +151,8 @@ export class World {
     const dd = this.drawDistance;
     for (const c of this.chunks) {
       const d = Math.hypot(c.userData.center.x - camPos.x, c.userData.center.y - camPos.z);
-      c.visible = d < dd * 0.55 + 500;
+      // tiles with their own range scale it with the quality's draw distance
+      c.visible = d < (c.userData.range ? c.userData.range * dd / 3200 + c.userData.half : dd * 0.55 + 500);
       // full-detail tree cards only within ~160 m (distance to the chunk's square)
       if (c.visible && c.userData.lods) {
         const h = c.userData.half;

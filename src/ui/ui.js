@@ -97,7 +97,7 @@ export class UI {
     const g = this.game;
     const d = g.save.data;
     const champ = d.championship;
-    const items = [
+    let items = [
       ['career', 'Championship', champ ? `Round ${champ.round + 1} of ${CHAMPIONSHIP.length}` : 'Four rounds · biggest payout'],
       ['quick', 'Quick Race', 'Circuit · Sprint · Time Attack · Drift · Rush Hour'],
       ['freeroam', 'Free Roam', `Explore ${MAP.name} with live traffic`],
@@ -107,13 +107,16 @@ export class UI {
       ['settings', 'Settings', 'Graphics, handling, audio'],
       ['controls', 'Controls', 'Keyboard · gamepad · touch'],
     ];
+    // a real city is open world only: races run on the island map
+    if (MAP.city) items = items.filter(([k]) => k !== 'career' && k !== 'quick');
     const el = this.mount('main', `
       ${this.topbar()}
       <div class="main-left">
-        <div class="hero-title"><span>APEX</span><b>HORIZON</b><em>Open-world racing · ${MAP.name}</em></div>
+        <div class="hero-title"><span>APEX</span><b>HORIZON</b><em>${MAP.city ? 'Open world' : 'Open-world racing'} · ${MAP.name}</em></div>
         <nav class="menu">
           ${items.map(([k, t, s], i) => `<button class="menu-item" data-k="${k}" style="--i:${i}"><span class="mi-t">${t}</span><span class="mi-s">${s}</span></button>`).join('')}
         </nav>
+        ${MAP.city ? '<div style="margin-top:14px;font-size:11px;opacity:.6">Map data © OpenStreetMap contributors (ODbL)</div>' : ''}
       </div>
       <div class="main-stats">
         <div><label>Races</label><b>${d.stats.races}</b></div>
@@ -179,7 +182,7 @@ export class UI {
       </div>
       <aside class="ev-panel">
         <h2>${MAP.name}</h2>
-        <p class="muted">Every event, free roam and the championship run on the map you pick here. Switching rebuilds the world, which takes a few seconds.</p>
+        <p class="muted">Meridian Island hosts the races and championship; Metro Manila is open-world free roam at real scale. Switching rebuilds the world, which takes a few seconds.</p>
         <div class="btn-row"><button class="btn ghost" data-back>Back</button></div>
       </aside>`);
     this._menuNav(el, '.card', (b) => {

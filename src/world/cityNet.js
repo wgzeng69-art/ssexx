@@ -1,0 +1,249 @@
+// The street network of a real city map (from OpenStreetMap): every road
+// is an open polyline resampled every ~3 m with the same per-sample arrays
+// as Track (px/py/pz, tx/tz, rx/rz, width), so builders, physics and
+// traffic can treat any street alike. Junctions come from the map's
+// topology (roads sharing a node), not from geometry, so flyovers pass over
+// the streets below without joining them.
+const STEP = 3;
+const DECK = 6.5; // height of one flyover level
+
+export class CityNet {
+  constructor(data, roadY = 2) {
+    this.city = true;
+    this.roadY = roadY;
+    this.cell = 40;
+    this.hash = new Map();
+    this.fine = new Map(); // 16 m cells for short-range "is there a road here" checks
+    this.roads = [];
+    const jSamples = new Map(); // junction id -> [[road, sample], ...]
+    for (const d of data.roads) {
+      const rd = this._build(d, roadY);
+      for (let q = 0; q < d.j.length; q += 2) {
+        const k = rd.vtx[d.j[q]];
+        const id = d.j[q + 1];
+        let arr = jSamples.get(id);
+        if (!arr) jSamples.set(id, (arr = []));
+        arr.push([rd, k]);
+      }
+    }
+    this._heights(jSamples);
+    for (const rd of this.roads) this._index(rd);
+    this._links(jSamples);
+    for (const rd of this.roads) this._keep(rd);
+  }
+
+  // samples the renderer needs: ends, polyline corners (and their rounded
+  // neighbours), junction edges, and a sample every ~30 m (~9 m on ramps)
+  _keep(rd) {
+    const k = new Uint8Array(rd.N), N = rd.N;
+    k[0] = k[N - 1] = 1;
+    for (const v of rd.vtx) for (let q = Math.max(0, v - 2); q <= Math.min(N - 1, v + 2); q++) k[q] = 1;
+    const every = rd.elevated ? 3 : 10;
+    for (let i = 0; i < N; i += every) k[i] = 1;
+    for (let i = 1; i < N; i++) if (rd.junction[i] !== rd.junction[i - 1]) k[i] = k[i - 1] = 1;
+    rd.keep = k;
+  }
+
+  _build(d, roadY) {
+    const p = d.p, nV = p.length / 2;
+    const xs = [], zs = [], vtx = new Array(nV);
+    for (let v = 0; v < nV - 1; v++) {
+      const ax = p[2 * v], az = p[2 * v + 1], bx = p[2 * v + 2], bz = p[2 * v + 3];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / STEP));
+      vtx[v] = xs.length;
+      for (let k = 0; k < n; k++) { xs.push(ax + (bx - ax) * k / n); zs.push(az + (bz - az) * k / n); }
+    }
+    vtx[nV - 1] = xs.length;
+    xs.push(p[2 * nV - 2]); zs.push(p[2 * nV - 1]);
+    const N = xs.length;
+    const r = {
+      id: this.roads.length, name: d.n || null, cls: d.c, oneway: !!d.o, elevated: d.e || 0, waterBridge: !!d.b,
+      closed: false, N, vtx,
+      px: Float32Array.from(xs), pz: Float32Array.from(zs), py: new Float32Array(N).fill(roadY),
+      tx: new Float32Array(N), tz: new Float32Array(N), rx: new Float32Array(N), rz: new Float32Array(N),
+      s: new Float32Array(N), width: new Float32Array(N).fill(d.w),
+      junction: new Uint8Array(N), links: [],
+    };
+    // sidewalk width: avenues get proper pavements, side streets a narrow one
+    r.walk = r.elevated || r.waterBridge || r.cls === 6 ? 0 : r.cls <= 3 ? 3.0 : 1.4;
+    for (let i = 1; i < N; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.px[i] - r.px[i - 1], r.pz[i] - r.pz[i - 1]);
+    r.length = r.s[N - 1];
+    r.step = r.length / Math.max(1, N - 1);
+    for (let i = 0; i < N; i++) {
+      // tangent averaged over ~6 m so polyline corners turn smoothly
+      const a = Math.max(0, i - 2), b = Math.min(N - 1, i + 2);
+      let dx = r.px[b] - r.px[a], dz = r.pz[b] - r.pz[a];
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l; dz /= l;
+      r.tx[i] = dx; r.tz[i] = dz; r.rx[i] = -dz; r.rz[i] = dx;
+    }
+    this.roads.push(r);
+    return r;
+  }
+
+  // Flyovers: up at their deck height, ramping down to meet ground streets
+  // at the ends; ends that meet another flyover stay up.
+  _heights(jSamples) {
+    const nodeH = new Map();
+    for (const [id, list] of jSamples) {
+      let h = Infinity;
+      for (const [rd] of list) h = Math.min(h, rd.elevated * DECK);
+      nodeH.set(id, h);
+    }
+    const endH = new Map();
+    for (const [id, list] of jSamples) for (const [rd, k] of list) {
+      if (k === 0) endH.set(rd.id + ':0', nodeH.get(id));
+      if (k === rd.N - 1) endH.set(rd.id + ':1', nodeH.get(id));
+    }
+    for (const rd of this.roads) {
+      if (!rd.elevated) continue;
+      const H = rd.elevated * DECK;
+      const h0 = endH.get(rd.id + ':0') ?? 0, h1 = endH.get(rd.id + ':1') ?? 0;
+      const ramp = Math.min(90, rd.length * 0.45);
+      for (let i = 0; i < rd.N; i++) {
+        const a = sm(Math.min(1, rd.s[i] / ramp)), b = sm(Math.min(1, (rd.length - rd.s[i]) / ramp));
+        let h = H;
+        if (h0 < H) h = h0 + (h - h0) * a;
+        if (h1 < H) h = Math.min(h, h1 + (H - h1) * b);
+        rd.py[i] = this.roadY + h;
+      }
+    }
+  }
+
+  _key(cx, cz) { return cx * 100003 + cz; }
+
+  _index(rd) {
+    for (let i = 0; i < rd.N; i++) {
+      for (const [map, c] of [[this.hash, this.cell], [this.fine, 16]]) {
+        const k = this._key(Math.floor(rd.px[i] / c), Math.floor(rd.pz[i] / c));
+        let arr = map.get(k);
+        if (!arr) map.set(k, (arr = []));
+        arr.push(rd.id, i);
+      }
+    }
+  }
+
+  _links(jSamples) {
+    this.patches = [];
+    for (const [, list] of jSamples) {
+      if (list.length < 2) continue;
+      let maxW = 0;
+      for (const [rd, k] of list) maxW = Math.max(maxW, rd.width[k]);
+      // kerbs and lamps stay clear of the junction
+      for (const [rd, k] of list) {
+        const reach = maxW * 0.5 + 3;
+        for (let q = k; q >= 0 && rd.s[k] - rd.s[q] < reach; q--) rd.junction[q] = 3;
+        for (let q = k; q < rd.N && rd.s[q] - rd.s[k] < reach; q++) rd.junction[q] = 3;
+      }
+      for (const [a, i] of list) for (const [b, j] of list) if (a !== b || i !== j) a.links.push({ i, b: b.id, j });
+      const [r0, k0] = list[0];
+      if (list.length >= 2 && !(list.length === 2 && list[0][0] !== list[1][0] && (list[0][1] === 0 || list[0][1] === r0.N - 1) && (list[1][1] === 0 || list[1][1] === list[1][0].N - 1) && list[0][0].width[0] === list[1][0].width[0])) {
+        this.patches.push([r0.px[k0], r0.pz[k0], maxW * 0.5 + 1.5, r0.py[k0]]);
+      }
+    }
+    for (const rd of this.roads) rd.links.sort((p, q) => p.i - q.i);
+  }
+
+  // Nearest centreline sample to (x, z) over all roads (or only ground-level
+  // roads with ground = true). Returns { road, i, dist, edge, lat, x, z, y }.
+  nearest(x, z, ring = 2, skip = -1, out = {}, ground = false) {
+    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    let bd = Infinity, br = -1, bi = -1;
+    for (let ix = -ring; ix <= ring; ix++) for (let iz = -ring; iz <= ring; iz++) {
+      const arr = this.hash.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        if (arr[k] === skip) continue;
+        const rd = this.roads[arr[k]];
+        if (ground && rd.elevated) continue;
+        const i = arr[k + 1];
+        const dx = rd.px[i] - x, dz = rd.pz[i] - z, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; br = arr[k]; bi = i; }
+      }
+    }
+    if (br < 0) return null;
+    return this._fill(this.roads[br], bi, x, z, out);
+  }
+
+  // The road surface under (x, z) for something at height yRef: the
+  // highest deck not more than `step` above it (so ramps can be climbed and
+  // flyovers overhead are ignored). Also reports `block` when a deck's
+  // body sits at car height (the side of a ramp or flyover).
+  surface(x, z, yRef, out = {}, step = 0.6) {
+    const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
+    let best = null, by = -Infinity;
+    out.block = false;
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        const rd = this.roads[arr[k]], i = arr[k + 1];
+        const dx = x - rd.px[i], dz = z - rd.pz[i];
+        const lat = dx * rd.rx[i] + dz * rd.rz[i], along = dx * rd.tx[i] + dz * rd.tz[i];
+        if (Math.abs(along) > rd.step * 0.75 + 0.2) continue;
+        if (Math.abs(lat) > rd.width[i] * 0.5 + 0.6) continue;
+        const y = rd.py[i];
+        if (y <= yRef + step) { if (y > by) { by = y; best = [rd, i]; } }
+        else if (rd.elevated && y - 1.4 < yRef + 1.6) out.block = true;
+      }
+    }
+    if (!best) return null;
+    return this._fill(best[0], best[1], x, z, out);
+  }
+
+  // is any road (other than `skip`) within r metres of (x, z)? (r <= 16)
+  roadNear(x, z, r, skip = -1, ground = true) {
+    const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        if (arr[k] === skip) continue;
+        const rd = this.roads[arr[k]];
+        if (ground && rd.elevated) continue;
+        const i = arr[k + 1], dx = rd.px[i] - x, dz = rd.pz[i] - z;
+        const lim = rd.width[i] * 0.5 + r;
+        if (dx * dx + dz * dz < lim * lim) return rd;
+      }
+    }
+    return null;
+  }
+
+  _fill(rd, i, x, z, out) {
+    const N = rd.N;
+    const j = Math.min(N - 1, i + 1), h = Math.max(0, i - 1);
+    let a = i, b = j;
+    const fwd = (x - rd.px[i]) * rd.tx[i] + (z - rd.pz[i]) * rd.tz[i];
+    if (fwd < 0) { a = h; b = i; }
+    const sx = rd.px[b] - rd.px[a], sz = rd.pz[b] - rd.pz[a];
+    const ll = sx * sx + sz * sz || 1;
+    const f = a === b ? 0 : Math.max(0, Math.min(1, ((x - rd.px[a]) * sx + (z - rd.pz[a]) * sz) / ll));
+    const qx = rd.px[a] + sx * f, qz = rd.pz[a] + sz * f;
+    out.road = rd; out.i = i;
+    out.x = qx; out.z = qz;
+    out.dist = Math.hypot(x - qx, z - qz);
+    out.lat = (x - qx) * rd.rx[i] + (z - qz) * rd.rz[i];
+    out.edge = out.dist - rd.width[i] * 0.5;
+    out.y = rd.py[a] + (rd.py[b] - rd.py[a]) * f;
+    return out;
+  }
+
+  local(rd, hint, x, z, out = {}, win = 6) {
+    let bd = Infinity, bi = hint;
+    for (let k = -win; k <= win; k++) {
+      const i = hint + k;
+      if (i < 0 || i >= rd.N) continue;
+      const dx = rd.px[i] - x, dz = rd.pz[i] - z, d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    return this._fill(rd, bi, x, z, out);
+  }
+
+  edgeDist(x, z, ring = 1) {
+    const n = this.nearest(x, z, ring, -1, _tmp, true);
+    return n ? n.edge : 1e9;
+  }
+}
+const _tmp = {};
+const sm = (t) => t * t * (3 - 2 * t);
+export { DECK };

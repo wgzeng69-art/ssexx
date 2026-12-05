@@ -31,6 +31,7 @@ export class Terrain {
 
   _shapedHeight(x, z) {
     let h = MAP.height(x, z);
+    if (MAP.city) return h; // a flat city plain; every street sits just above it
     const tr = this.track;
     if (tr.net) {
       const n = tr.net.nearest(x, z, 1, 0, _nn);

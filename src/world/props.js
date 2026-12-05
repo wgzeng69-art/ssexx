@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GeoBuilder } from './geomUtil.js';
 import { ZONES, isWaterAt, MAP } from './trackData.js';
-import { buildManila, buildInfill } from './manilaProps.js';
+import { buildCity } from './cityProps.js';
 import { fbm, smoothstep } from '../core/noise.js';
 import { buildTown } from './town.js';
 import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture, makeFoliageAtlas, makeBarkTexture, makeNoiseTexture } from '../render/textures.js';
@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export const WIND = { uWindT: { value: 0 } };
 const _tc = new THREE.Color();
-const FACADES = [
+export const FACADES = [
   { wall: '#c9c3b8', wallNoise: ['#bdb7ac', '#d4cec3'], glassA: '#33424f', glassB: '#5b7385', cols: 6, rows: 10, mx: 0.12, my: 0.18, tile: [18, 35] },
   { wall: '#3b4a57', wallNoise: ['#33414d', '#45545f'], glassA: '#1d2c38', glassB: '#6d8ea6', cols: 8, rows: 16, mx: 0.05, my: 0.08, tile: [20, 56], bands: '#2a3640' },
   { wall: '#8c5a43', wallNoise: ['#7c4f3a', '#9a6650'], glassA: '#262a2e', glassB: '#4d5a63', cols: 5, rows: 8, mx: 0.2, my: 0.25, tile: [16, 28] },
@@ -18,6 +18,7 @@ const FACADES = [
 ];
 
 export function buildProps(track, terrain, mats) {
+  if (MAP.city) return buildCity(track, terrain, mats);
   const group = new THREE.Group();
   group.name = 'props';
   const r = rng(4242);
@@ -25,17 +26,12 @@ export function buildProps(track, terrain, mats) {
 
   const obstacles = []; // collision shapes for walking: {x,z,w,d,yaw} boxes or {x,z,r} circles
   const frontRow = [];
-  const manila = MAP.id === 'manila';
   const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow);
   const lots = buildTown(track, terrain, group, mats, r, obstacles, frontRow);
   buildGrandstand(track, group, mats, r);
   buildSigns(track, group);
-  let turbines = [], animate = [];
-  if (manila) {
-    const lm = buildManila(track, terrain, group, mats, obstacles);
-    animate = lm.animate;
-    buildInfill(track, terrain, group, mats, rng(77), obstacles, lots);
-  } else turbines = buildLandmarks(track, terrain, group, mats, obstacles);
+  const animate = [];
+  const turbines = buildLandmarks(track, terrain, group, mats, obstacles);
   buildVegetation(track, terrain, group, chunks, r, lots, obstacles);
   return { group, chunks, lamps, turbines, obstacles, lots, animate };
 }
@@ -449,7 +445,7 @@ function mergeLathe(cones) {
   return gb.build(false);
 }
 
-function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles = null) {
+export function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles = null, citySpots = null) {
   // coarse grid of building lots so trees don't grow through them
   const LG = 60, lotGrid = new Map();
   for (const l of lots) for (let gx = Math.floor((l[0] - l[2]) / LG); gx <= Math.floor((l[0] + l[2]) / LG); gx++) for (let gz = Math.floor((l[1] - l[2]) / LG); gz <= Math.floor((l[1] + l[2]) / LG); gz++) {
@@ -514,7 +510,7 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
   const T = MAP.terrain;
   // buildings on a coarse grid so city trees don't grow through them
   const BG = 8, bgrid = new Set();
-  if (MAP.treeRule) for (const o of obstacles || []) {
+  if (MAP.treeRule && !citySpots) for (const o of obstacles || []) {
     if (o.r) continue;
     const rad = Math.hypot(o.w, o.d) / 2 + 2;
     for (let gx = Math.floor((o.x - rad) / BG); gx <= Math.floor((o.x + rad) / BG); gx++) for (let gz = Math.floor((o.z - rad) / BG); gz <= Math.floor((o.z + rad) / BG); gz++) {
@@ -524,7 +520,8 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
       if (Math.abs(lx) < o.w / 2 + 6 && Math.abs(lz) < o.d / 2 + 6) bgrid.add(gx + ',' + gz);
     }
   }
-  for (let x = T.x0 + 50; x < T.x0 + T.size - 50; x += step) {
+  if (citySpots) citySpots(add);
+  else for (let x = T.x0 + 50; x < T.x0 + T.size - 50; x += step) {
     for (let z = T.z0 + 50; z < T.z0 + T.size - 50; z += step) {
       const jx = x + (r() - 0.5) * step, jz = z + (r() - 0.5) * step;
       if (isWaterAt(jx, jz)) continue;
@@ -598,6 +595,7 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
     for (const part of parts) if (part) g.add(part);
     g.userData.center = new THREE.Vector2(b.cx, b.cz);
     g.userData.half = CH / 2;
+    if (citySpots) g.userData.range = 1000; // city trees hide behind the buildings anyway
     g.userData.lods = parts.filter((m) => m && m.userData.lod);
     group.add(g);
     chunks.push(g);

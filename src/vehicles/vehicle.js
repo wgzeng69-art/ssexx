@@ -103,7 +103,7 @@ export class Vehicle {
     if (this.nav) return this._navStep(trackObj);
     const ox = this.x - (fx * this.dyn.u + lx * this.dyn.v) * h, oz = this.z - (fz * this.dyn.u + lz * this.dyn.v) * h;
     trackObj.project(this.x, this.z, t.index, t);
-    if (this.free && trackObj.net) return this._freeStep(h, trackObj, ox, oz);
+    if (this.free && trackObj.net) return trackObj.net.city ? this._cityStep(h, trackObj, ox, oz) : this._freeStep(h, trackObj, ox, oz);
     this.y = t.y;
     this._walls(h);
   }
@@ -184,6 +184,35 @@ export class Vehicle {
     if (tr.world) this._obstacles(tr.world);
   }
 
+  // Driving a real city's streets: ride the deck under the car (flyovers
+  // overhead don't count), mount kerbs onto the pavement, bump off the
+  // sides of ramps and decks, the river, buildings and posts.
+  _cityStep(h, tr, ox, oz) {
+    const t = this.track, g = this.ground, net = tr.net;
+    t.grade = 0; t.lat = 1e3;
+    const n = net.surface(this.x, this.z, this.y, this._nn, 0.7);
+    if (this._nn.block) { this._bounce(ox, oz, h); return; }
+    let y, onRoad = false, walk = false;
+    g.road = null; g.name = null;
+    if (n && n.edge < 0.6) {
+      y = n.y; onRoad = true; g.road = n.road; g.name = n.road.name;
+      // grade along the car for the engine
+      const rd = n.road, j = Math.min(rd.N - 1, n.i + 1), k = Math.max(0, n.i - 1);
+      t.tx = rd.tx[n.i]; t.tz = rd.tz[n.i];
+      t.grade = (rd.py[j] - rd.py[k]) / Math.max(0.5, rd.s[j] - rd.s[k]);
+    } else if (n && n.road.walk && n.edge < n.road.walk + 0.4 && !n.road.junction[n.i]) {
+      y = n.y + 0.2; walk = true; g.name = n.road.name;
+    } else {
+      if (MAP.isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
+      y = tr.world.terrain.heightAt(this.x, this.z);
+    }
+    if (y - this.y > 0.9 || y - this.y < -1.1) { this._bounce(ox, oz, h); return; }
+    const T = MAP.terrain;
+    if (this.x < T.x0 + 60 || this.x > T.x0 + T.size - 60 || this.z < T.z0 + 60 || this.z > T.z0 + T.size - 60) { this._bounce(ox, oz, h); return; }
+    this.y += (y - this.y) * (onRoad ? 1 : Math.min(1, h * (walk ? 20 : 14)));
+    this._obstacles(tr.world);
+  }
+
   _bounce(ox, oz, h) {
     const dx = this.x - ox, dz = this.z - oz, l = Math.hypot(dx, dz) || 1;
     this.x = ox; this.z = oz;
@@ -203,6 +232,7 @@ export class Vehicle {
         if (o._s === stamp && o._o === off) continue;
         o._s = stamp; o._o = off;
         if (o.h !== undefined && o.y0 !== undefined && o.y0 > this.y + 3) continue;
+        if (o.top !== undefined && this.y > o.top - 0.5) continue; // pillar under the deck we're on
         let nx, nz, pen;
         if (o.r) {
           const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz);

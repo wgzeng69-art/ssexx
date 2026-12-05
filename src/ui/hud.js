@@ -141,7 +141,12 @@ export class HUD {
     const foot = this.game.onFoot.active ? this.game.onFoot : null;
     const trk = session.game.world.track;
     // on a side street: its name; elsewhere the loop's place name
-    const street = !foot && p.free && p.ground.name;
+    let street = !foot && p.free && p.ground.name;
+    if (session.game.world.city) {
+      // a real city: the street, and the city it's in
+      const q = foot || p, d = MAP.districtAt(q.x, q.z);
+      street = street ? `${d} · ${street}` : d;
+    }
     const z = street || trk.label[(foot || p).track.index];
     if (z !== this.lastZone || trk !== this.lastTrack) {
       this.lastZone = z; this.lastTrack = trk;
@@ -246,7 +251,8 @@ export class HUD {
     c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, Math.PI * 2); c.clip();
     c.fillStyle = 'rgba(8,12,18,0.72)';
     c.fillRect(0, 0, W, H);
-    const scale = 0.16;
+    const city = session.game.world.city;
+    const scale = city ? 0.3 : 0.16;
     c.translate(W / 2, H / 2 + 30);
     c.rotate((foot ? foot.camYaw : p.heading) + Math.PI);
     c.scale(scale, scale);
@@ -261,7 +267,11 @@ export class HUD {
     }
     // track
     c.lineCap = 'round'; c.lineJoin = 'round';
-    if (tr.net) {
+    if (city) {
+      const img = this._cityMap(tr.net);
+      const [x0, z0, x1, z1] = MAP.bounds;
+      c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
+    } else if (tr.net) {
       if (this._netFor !== tr.net) {
         this._netFor = tr.net;
         this._netPath = new Path2D();
@@ -275,16 +285,18 @@ export class HUD {
       c.lineWidth = 13;
       c.stroke(this._netPath);
     }
-    const path = this._path(tr);
-    c.strokeStyle = 'rgba(255,255,255,0.18)';
-    c.lineWidth = 40;
-    c.stroke(path);
-    c.strokeStyle = 'rgba(230,235,245,0.9)';
-    c.lineWidth = 16;
-    c.stroke(path);
+    if (!city) {
+      const path = this._path(tr);
+      c.strokeStyle = 'rgba(255,255,255,0.18)';
+      c.lineWidth = 40;
+      c.stroke(path);
+      c.strokeStyle = 'rgba(230,235,245,0.9)';
+      c.lineWidth = 16;
+      c.stroke(path);
+    }
     // sprint segment / finish
     const mode = session.mode;
-    if (!mode.solo || mode.id === 'timeattack' || mode.id === 'drift' || mode.id === 'traffic') {
+    if (!city && (!mode.solo || mode.id === 'timeattack' || mode.id === 'drift' || mode.id === 'traffic')) {
       const fs = mode.sprint ? mode.sprint[1] * tr.length : 0;
       const fp = tr.pointAt(fs, 0, {});
       c.fillStyle = '#fff';
@@ -321,6 +333,43 @@ export class HUD {
     c.strokeStyle = 'rgba(255,255,255,0.25)';
     c.lineWidth = 2;
     c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, Math.PI * 2); c.stroke();
+  }
+
+  // the whole street map drawn once (rivers, parks, streets by class)
+  _cityMap(net) {
+    if (this._cmFor === net) return this._cm;
+    const [x0, z0, x1, z1] = MAP.bounds;
+    const S = 2048, k = S / Math.max(x1 - x0, z1 - z0);
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((z1 - z0) * k);
+    const g = cv.getContext('2d');
+    g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.fillStyle = 'rgba(60,110,60,0.35)';
+    for (const pk of MAP.data.parks) {
+      g.beginPath();
+      for (let i = 0; i < pk.p.length; i += 2) (i ? g.lineTo(pk.p[i], pk.p[i + 1]) : g.moveTo(pk.p[i], pk.p[i + 1]));
+      g.closePath(); g.fill();
+    }
+    g.strokeStyle = 'rgba(40,110,160,0.75)';
+    for (const r of MAP.water.rivers) {
+      g.lineWidth = r.hw * 2;
+      g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke();
+    }
+    const style = [['rgba(255,190,90,0.95)', 1.6], ['rgba(245,236,200,0.95)', 1.4], ['rgba(230,230,235,0.9)', 1.3], ['rgba(210,212,220,0.85)', 1.2], ['rgba(170,174,184,0.7)', 1.0], ['rgba(170,174,184,0.7)', 1.0], ['rgba(255,190,90,0.8)', 1.0]];
+    for (const cls of [5, 4, 3, 2, 6, 1, 0]) {
+      g.strokeStyle = style[cls][0];
+      g.beginPath();
+      for (const r of net.roads) {
+        if (r.cls !== cls) continue;
+        g.moveTo(r.px[0], r.pz[0]);
+        for (let i = 1; i < r.N; i++) if (r.keep[i]) g.lineTo(r.px[i], r.pz[i]);
+      }
+      g.lineWidth = Math.max(4, 0) * style[cls][1] + (cls <= 1 ? 6 : cls <= 3 ? 3 : 0);
+      g.stroke();
+    }
+    this._cmFor = net; this._cm = cv;
+    return cv;
   }
 
   _path(tr) {
