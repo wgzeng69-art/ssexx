@@ -41,22 +41,20 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
       }
       b.quad(base, base + 1, base + 3, base + 2);
     }
-    // ---- sides
-    let prof, builder;
-    if (deck) {
-      // parapet + deck edge down to the slab underside
-      prof = [[0, 0], [0, 1.05], [0.35, 1.05], [0.35, -1.3]];
-      builder = 'conc';
-    } else if (walkW) {
-      prof = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
-      builder = 'walk';
-    } else {
-      prof = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
-      builder = 'conc';
-    }
+    // ---- sides: parapets on decks (with a retaining wall down to the
+    // ground on low ramps), kerbed pavement on ground streets
+    const deckAt = (i) => rd.waterBridge || (rd.elevated && !rd.approach) || rd.py[i] > net.roadY + 0.3;
+    const deckProf = (i) => {
+      const h = rd.py[i] - net.roadY, bot = h < 5 && !rd.waterBridge ? -(h + 0.4) : -1.3;
+      return [[0, 0], [0, 1.05], [0.35, 1.05], [0.35, bot]];
+    };
+    const walkProf = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
+    const plainProf = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
     for (const side of [-1, 1]) {
-      const flush = (a, b) => {
+      const flush = (a, b, mode) => {
         if (b - a < 1) return;
+        const builder = mode === 1 && walkW ? 'walk' : 'conc';
+        const prof = mode === 2 ? deckProf : walkW ? walkProf : plainProf;
         // the run's kept samples, split where the tile changes
         let idx = [a];
         for (let i = a + 1; i < b; i++) if (keep[i]) idx.push(i);
@@ -67,23 +65,31 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
           if (ta !== tb || q === idx.length - 1) { sweep(ta[builder], rd, idx.slice(s0, q + 1), side, prof); s0 = q; }
         }
       };
-      let runStart = -1;
-      for (let i = 0; i < N; i++) {
-        let open = !deck && rd.junction[i];
-        if (!open && !deck) {
-          // a kerb that would land on another street (dual carriageways, ramps)
-          const lat = (rd.width[i] * 0.5 + Math.max(1.2, walkW) * 0.6) * side;
-          open = !!net.roadNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, 0.3, rd.id);
+      // mode per sample: 0 open (junction / another street), 1 ground, 2 deck
+      let runStart = -1, runMode = 0;
+      for (let i = 0; i <= N; i++) {
+        let mode = 0;
+        if (i < N) {
+          const dk = deckAt(i);
+          let open = !dk && rd.junction[i];
+          if (!open && !dk) {
+            // a kerb that would land on another street (dual carriageways, ramps)
+            const lat = (rd.width[i] * 0.5 + Math.max(1.2, walkW) * 0.6) * side;
+            open = !!net.roadNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, 0.3, rd.id);
+          }
+          mode = open ? 0 : dk ? 2 : 1;
         }
-        if (!open && runStart < 0) runStart = i;
-        else if (open && runStart >= 0) { flush(runStart, i - 1); runStart = -1; }
+        if (mode !== runMode) {
+          if (runMode) flush(runStart, mode ? i : i - 1, runMode);
+          runStart = i; runMode = mode;
+        }
       }
-      if (runStart >= 0) flush(runStart, N - 1);
     }
     // ---- deck underside and pillars
-    if (deck) {
+    if (deck || rd.approach) {
       for (let q = 0; q < ks.length - 1; q++) {
         const i = ks[q], j = ks[q + 1];
+        if (!rd.waterBridge && rd.py[i] - net.roadY < 5 && rd.py[j] - net.roadY < 5) continue;
         const t = T(rd.px[i], rd.pz[i]), b = t.conc, base = b.count;
         for (const k of [i, j]) {
           const hw = rd.width[k] * 0.5 + 0.35, y = rd.py[k] - 1.3;
@@ -97,7 +103,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
         let i = 0;
         while (i < N - 1 && rd.s[i] < s) i++;
         const top = rd.py[i] - 1.3;
-        if (top - net.roadY < 2.5 && !rd.waterBridge) continue;
+        if (top - net.roadY < 3.7 && !rd.waterBridge) continue;
         // keep pillars off the streets underneath
         if (!rd.waterBridge && net.roadNear(rd.px[i], rd.pz[i], 1.0, rd.id)) continue;
         pillars.push([rd.px[i], rd.pz[i], top, Math.atan2(rd.tx[i], rd.tz[i]), Math.min(rd.width[i] * 0.55, 7)]);
@@ -145,21 +151,23 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
 
 // profile sweep along the listed samples of one side of a road
 function sweep(gb, rd, idx, side, profile) {
-  const m = profile.length;
-  const ulen = [0];
-  for (let k = 1; k < m; k++) ulen.push(ulen[k - 1] + Math.hypot(profile[k][0] - profile[k - 1][0], profile[k][1] - profile[k - 1][1]));
+  const P = typeof profile === 'function' ? profile : () => profile;
+  const m = P(idx[0]).length;
   const base = gb.count;
   for (const i of idx) {
+    const prof = P(i);
     const hw = rd.width[i] * 0.5;
     const rx = rd.rx[i] * side, rz = rd.rz[i] * side;
+    let u = 0;
     for (let k = 0; k < m; k++) {
-      const [px, py] = profile[k];
+      const [px, py] = prof[k];
+      if (k) u += Math.hypot(px - prof[k - 1][0], py - prof[k - 1][1]);
       const lat = hw + px;
-      const pa = profile[Math.max(0, k - 1)], pb = profile[Math.min(m - 1, k + 1)];
+      const pa = prof[Math.max(0, k - 1)], pb = prof[Math.min(m - 1, k + 1)];
       let nx = -(pb[1] - pa[1]), ny = pb[0] - pa[0];
       const nl = Math.hypot(nx, ny) || 1;
       nx /= nl; ny /= nl;
-      gb.vert(rd.px[i] + rx * lat, rd.py[i] + py, rd.pz[i] + rz * lat, ulen[k] * 0.5, rd.s[i] * 0.25, rx * nx, ny, rz * nx);
+      gb.vert(rd.px[i] + rx * lat, rd.py[i] + py, rd.pz[i] + rz * lat, u * 0.5, rd.s[i] * 0.25, rx * nx, ny, rz * nx);
     }
   }
   for (let j = 0; j < idx.length - 1; j++) {

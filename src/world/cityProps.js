@@ -27,6 +27,9 @@ export function buildCity(track, terrain, mats) {
   const chunks = [];
   const r = rng(4242);
   const roadY = net.roadY;
+  // is there a flyover deck over (x, z) above height y?
+  const dTmp = {};
+  const underDeck = (x, z, y) => { const n = net.surface(x, z, 1e4, dTmp, 0); return !!n && n.y > y + 1.5; };
 
   // ---------------------------------------------------------------- materials
   mats.facades = [];
@@ -84,7 +87,7 @@ export function buildCity(track, terrain, mats) {
   const free = (x, z, w, d, yaw) => rect(x, z, Math.max(1, w - 1.6), Math.max(1, d - 1.6), yaw, (px, pz) => {
     const cc = cellOf(px, pz);
     return cc >= 0 && occ[cc] === 0;
-  });
+  }) && rect(x, z, w, d, yaw, (px, pz) => !net.roadNear(px, pz, 0.4, -1, false));
   for (const o of obstacles) {
     if (o.r) { for (let a = 0; a < 6.28; a += 0.5) mark(o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r); mark(o.x, o.z); }
     else rect(o.x, o.z, o.w + 4, o.d + 4, o.yaw || 0, (px, pz) => { mark(px, pz); });
@@ -127,14 +130,14 @@ export function buildCity(track, terrain, mats) {
   };
   // walk both sides of every street, filling the frontage
   for (const rd of net.roads) {
-    if (rd.elevated || rd.cls === 6 || rd.length < 25) continue;
+    if (rd.elevated && !rd.approach || rd.cls === 6 || rd.length < 25) continue;
     const step = rd.step;
     for (const side of [-1, 1]) {
       let s = 3 + r() * 6;
       while (s < rd.length - 3) {
         const i = Math.min(rd.N - 1, Math.round(s / step));
         const px = rd.px[i], pz = rd.pz[i];
-        if (rd.junction[i]) { s += 5; continue; }
+        if (rd.junction[i] || rd.py[i] > net.roadY + 0.3) { s += 5; continue; }
         const boost = MAP.towerBoost(px, pz);
         let kind = 'low', f, dpt, back;
         if (boost > 0.3 && r() < 0.3 + boost * 0.55) { kind = 'tower'; f = 22 + r() * 22; dpt = 20 + r() * 22; back = 3 + r() * 5; }
@@ -185,17 +188,18 @@ export function buildCity(track, terrain, mats) {
   for (const rd of net.roads) {
     if (rd.cls > 3 || rd.cls === 6 && !rd.elevated) continue;
     const every = rd.cls <= 1 ? 42 : 55;
-    const deck = rd.elevated || rd.waterBridge;
     let n = 0;
     for (let s = every * 0.5; s < rd.length - 8; s += every, n++) {
       const i = Math.min(rd.N - 1, Math.round(s / rd.step));
       if (rd.junction[i] || rd.junction[Math.max(0, i - 3)] || rd.junction[Math.min(rd.N - 1, i + 3)]) continue;
+      const deck = rd.waterBridge || (rd.elevated && !rd.approach) || rd.py[i] > roadY + 0.3;
       const side = rd.oneway ? 1 : n % 2 ? 1 : -1;
       const off = deck ? 0.2 : Math.min(1.4, rd.walk * 0.5 + 0.3);
       const hw = rd.width[i] * 0.5 + off;
       const x = rd.px[i] + rd.rx[i] * hw * side, z = rd.pz[i] + rd.rz[i] * hw * side;
       if (!deck && net.roadNear(x, z, 0.2, rd.id)) continue;
       const y = rd.py[i] + (deck ? 1.05 : 0.2);
+      if (underDeck(x, z, y)) continue;
       const yaw = Math.atan2(rd.tx[i], rd.tz[i]) + (side > 0 ? Math.PI : 0);
       const t = tileOf(x, z);
       t.pole.push([x, y, z, yaw]);
@@ -203,7 +207,7 @@ export function buildCity(track, terrain, mats) {
       const hx = x - rd.rx[i] * side * arm, hz = z - rd.rz[i] * side * arm;
       t.head.push([hx, y + 8.6, hz, yaw]);
       t.pool.push([hx, rd.py[i] + 0.06, hz]);
-      if (!deck) obstacles.push({ x, z, r: 0.25 });
+      if (!deck) obstacles.push({ x, z, r: 0.25, y0: y });
     }
   }
 
@@ -296,6 +300,7 @@ export function buildCity(track, terrain, mats) {
         if (net.roadNear(x, z, 0.5, rd.id)) continue;
         const c = cellOf(x, z);
         if (c < 0 || occ[c] === 1) continue; // inside a building
+        if (underDeck(x, z, rd.py[i])) continue;
         addTree(tr() < 0.35 ? 'palm' : 'broad', x, rd.py[i] + 0.2, z, 0.7 + tr() * 0.45, tr() * 6);
       }
     }

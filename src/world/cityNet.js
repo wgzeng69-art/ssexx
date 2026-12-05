@@ -26,10 +26,15 @@ export class CityNet {
         arr.push([rd, k]);
       }
     }
-    this._heights(jSamples);
     for (const rd of this.roads) this._index(rd);
     this._links(jSamples);
-    for (const rd of this.roads) this._keep(rd);
+    this._rank();
+    this._heights(jSamples);
+    this._seal(jSamples);
+    this.patches = this.patches.map(([rd, k, r]) => [rd.px[k], rd.pz[k], r, rd.py[k]]);
+    for (const rd of this.roads) {
+      this._keep(rd);
+    }
   }
 
   // samples the renderer needs: ends, polyline corners (and their rounded
@@ -39,6 +44,7 @@ export class CityNet {
     k[0] = k[N - 1] = 1;
     for (const v of rd.vtx) for (let q = Math.max(0, v - 2); q <= Math.min(N - 1, v + 2); q++) k[q] = 1;
     const every = rd.elevated ? 3 : 10;
+    if (rd.approach) for (let i = 0; i < N; i++) if ((rd.py[i] > this.roadY + 0.3) !== (rd.py[Math.max(0, i - 1)] > this.roadY + 0.3)) k[i] = k[Math.max(0, i - 1)] = 1;
     for (let i = 0; i < N; i += every) k[i] = 1;
     for (let i = 1; i < N; i++) if (rd.junction[i] !== rd.junction[i - 1]) k[i] = k[i - 1] = 1;
     rd.keep = k;
@@ -81,32 +87,126 @@ export class CityNet {
     return r;
   }
 
-  // Flyovers: up at their deck height, ramping down to meet ground streets
-  // at the ends; ends that meet another flyover stay up.
-  _heights(jSamples) {
-    const nodeH = new Map();
-    for (const [id, list] of jSamples) {
-      let h = Infinity;
-      for (const [rd] of list) h = Math.min(h, rd.elevated * DECK);
-      nodeH.set(id, h);
-    }
-    const endH = new Map();
-    for (const [id, list] of jSamples) for (const [rd, k] of list) {
-      if (k === 0) endH.set(rd.id + ':0', nodeH.get(id));
-      if (k === rd.N - 1) endH.set(rd.id + ':1', nodeH.get(id));
-    }
-    for (const rd of this.roads) {
-      if (!rd.elevated) continue;
-      const H = rd.elevated * DECK;
-      const h0 = endH.get(rd.id + ':0') ?? 0, h1 = endH.get(rd.id + ':1') ?? 0;
-      const ramp = Math.min(90, rd.length * 0.45);
-      for (let i = 0; i < rd.N; i++) {
-        const a = sm(Math.min(1, rd.s[i] / ramp)), b = sm(Math.min(1, (rd.length - rd.s[i]) / ramp));
-        let h = H;
-        if (h0 < H) h = h0 + (h - h0) * a;
-        if (h1 < H) h = Math.min(h, h1 + (H - h1) * b);
-        rd.py[i] = this.roadY + h;
+  // How many decks up each flyover really is. OSM's layer tag only orders
+  // what crosses what (layer=5 is not five storeys), so a flyover is level 1
+  // unless it passes over another flyover, then one above that.
+  _rank() {
+    const el = this.roads.filter((rd) => rd.elevated).sort((a, b) => a.elevated - b.elevated);
+    for (const rd of el) {
+      rd.level = 1;
+      const linked = new Set(rd.links.map((l) => l.b));
+      for (let i = 0; i < rd.N; i += 2) {
+        const c = 16, cx = Math.floor(rd.px[i] / c), cz = Math.floor(rd.pz[i] / c);
+        for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+          const arr = this.fine.get(this._key(cx + ix, cz + iz));
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k += 2) {
+            const o = this.roads[arr[k]];
+            if (o === rd || !o.elevated || !o.level || o.elevated >= rd.elevated || linked.has(o.id)) continue;
+            const j = arr[k + 1], lim = (rd.width[i] + o.width[j]) * 0.5;
+            if ((o.px[j] - rd.px[i]) ** 2 + (o.pz[j] - rd.pz[i]) ** 2 < lim * lim) rd.level = Math.max(rd.level, Math.min(3, o.level + 1));
+          }
+        }
       }
+    }
+  }
+
+  // Flyovers sit at their deck height and ramp down to the streets they
+  // meet. OSM usually draws only the span as the bridge, so where a
+  // flyover's end runs straight on into a ground street, most of the ramp
+  // goes onto that street (an embankment) for a drivable grade (~9%).
+  _heights(jSamples) {
+    const H = (rd) => (rd.elevated ? rd.level * DECK : 0);
+    const nodeOf = new Map();
+    for (const [id, list] of jSamples) for (const [rd, k] of list) {
+      if (k === 0) nodeOf.set(rd.id + ':0', id);
+      if (k === rd.N - 1) nodeOf.set(rd.id + ':1', id);
+    }
+    const nodeH = (id) => { let h = Infinity; for (const [rd] of jSamples.get(id)) h = Math.min(h, H(rd)); return h; };
+    // walk outward from a node along ground streets that carry straight on
+    const approach = (rd, end, need) => {
+      const segs = [];
+      let cur = rd, curEnd = end, dist = 0;
+      for (let hop = 0; hop < 4 && dist < need; hop++) {
+        const id = nodeOf.get(cur.id + ':' + curEnd);
+        if (id === undefined) break;
+        const list = jSamples.get(id);
+        if (list.length !== 2) break;
+        const [o, k] = list[0][0] === cur ? list[1] : list[0];
+        if (o === cur || o.elevated || o.approach || o.waterBridge || (k !== 0 && k !== o.N - 1)) break;
+        // direction check: leaving the node along o should continue cur's heading
+        const ci = curEnd ? cur.N - 1 : 0, sg = curEnd ? 1 : -1;
+        const og = k === 0 ? 1 : -1;
+        if ((cur.tx[ci] * sg) * (o.tx[k] * og) + (cur.tz[ci] * sg) * (o.tz[k] * og) < 0.75) break;
+        // usable length: up to its first junction with another street
+        let len = o.length;
+        for (const l of o.links) {
+          const d = k === 0 ? o.s[l.i] : o.length - o.s[l.i];
+          if (d > 1 && d < len) len = d;
+        }
+        segs.push({ o, k, off: dist, len });
+        dist += len;
+        if (len < o.length - 1) break;
+        cur = o; curEnd = k === 0 ? 1 : 0;
+      }
+      return { segs, avail: Math.max(0, dist - 12) };
+    };
+    for (const rd of this.roads) {
+      if (!rd.elevated || rd.approach) continue;
+      const top = H(rd);
+      rd.py.fill(this.roadY + top);
+      for (const end of [0, 1]) {
+        const id = nodeOf.get(rd.id + ':' + end);
+        const h0 = id === undefined ? 0 : nodeH(id);
+        if (h0 >= top) continue;
+        let dH = top - h0;
+        const need = dH * 16;
+        const ap = h0 === 0 && id !== undefined ? approach(rd, end, need) : { segs: [], avail: 0 };
+        const rOut = Math.min(ap.avail, need);
+        const rIn = Math.min(need - rOut, rd.length * 0.45);
+        const R = Math.max(1, rOut + rIn);
+        // no room for the ramp: a lower deck (still clear of cars below)
+        if (R < need) dH = Math.min(dH, Math.max(4.5, R * 0.13));
+        const ramp = (u) => h0 + dH * sm(Math.max(0, Math.min(1, u / R)));
+        for (let i = 0; i < rd.N; i++) {
+          const s = end ? rd.length - rd.s[i] : rd.s[i];
+          rd.py[i] = Math.min(rd.py[i], this.roadY + ramp(rOut + s));
+        }
+        for (const { o, k, off } of ap.segs) {
+          o.elevated = 1; o.level = 0; o.approach = true;
+          for (let i = 0; i < o.N; i++) {
+            const d = off + (k === 0 ? o.s[i] : o.length - o.s[i]);
+            const u = rOut - d;
+            if (u > 0) o.py[i] = Math.max(o.py[i], this.roadY + ramp(u));
+          }
+        }
+      }
+    }
+  }
+
+  // Where roads meeting at a node still disagree on height (a stub joining
+  // a flyover mid-span, a capped short deck next to a full one), ramp the
+  // lower ones up to the highest within their own length.
+  _seal(jSamples) {
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = 0;
+      for (const [, list] of jSamples) {
+        let hi = -Infinity;
+        for (const [rd, k] of list) hi = Math.max(hi, rd.py[k]);
+        for (const [rd, k] of list) {
+          const dH = hi - rd.py[k];
+          if (dH < 0.25) continue;
+          const L = Math.max(8, dH * 16);
+          const sk = rd.s[k];
+          for (let i = 0; i < rd.N; i++) {
+            const d = Math.abs(rd.s[i] - sk);
+            if (d < L) rd.py[i] += dH * (1 - sm(d / L));
+          }
+          if (!rd.elevated) { rd.elevated = 1; rd.level = 0; rd.approach = true; }
+          changed++;
+        }
+      }
+      if (!changed) break;
     }
   }
 
@@ -138,7 +238,7 @@ export class CityNet {
       for (const [a, i] of list) for (const [b, j] of list) if (a !== b || i !== j) a.links.push({ i, b: b.id, j });
       const [r0, k0] = list[0];
       if (list.length >= 2 && !(list.length === 2 && list[0][0] !== list[1][0] && (list[0][1] === 0 || list[0][1] === r0.N - 1) && (list[1][1] === 0 || list[1][1] === list[1][0].N - 1) && list[0][0].width[0] === list[1][0].width[0])) {
-        this.patches.push([r0.px[k0], r0.pz[k0], maxW * 0.5 + 1.5, r0.py[k0]]);
+        this.patches.push([r0, k0, maxW * 0.5 + 1.5]);
       }
     }
     for (const rd of this.roads) rd.links.sort((p, q) => p.i - q.i);
@@ -184,7 +284,7 @@ export class CityNet {
         if (Math.abs(lat) > rd.width[i] * 0.5 + 0.6) continue;
         const y = rd.py[i];
         if (y <= yRef + step) { if (y > by) { by = y; best = [rd, i]; } }
-        else if (rd.elevated && y - 1.4 < yRef + 1.6) out.block = true;
+        else if (rd.elevated && (y - 1.4 < yRef + 1.6 || y - this.roadY < 5.2)) out.block = true;
       }
     }
     if (!best) return null;

@@ -191,7 +191,7 @@ export class Vehicle {
     const t = this.track, g = this.ground, net = tr.net;
     t.grade = 0; t.lat = 1e3;
     const n = net.surface(this.x, this.z, this.y, this._nn, 0.7);
-    if (this._nn.block) { this._bounce(ox, oz, h); return; }
+    if (this._nn.block && !(n && n.edge < -1)) { this._bounce(ox, oz, h); return; }
     let y, onRoad = false, walk = false;
     g.road = null; g.name = null;
     if (n && n.edge < 0.6) {
@@ -200,7 +200,7 @@ export class Vehicle {
       const rd = n.road, j = Math.min(rd.N - 1, n.i + 1), k = Math.max(0, n.i - 1);
       t.tx = rd.tx[n.i]; t.tz = rd.tz[n.i];
       t.grade = (rd.py[j] - rd.py[k]) / Math.max(0.5, rd.s[j] - rd.s[k]);
-    } else if (n && n.road.walk && n.edge < n.road.walk + 0.4 && !n.road.junction[n.i]) {
+    } else if (n && n.road.walk && n.edge < n.road.walk + 0.4 && !n.road.junction[n.i] && n.y < net.roadY + 0.3) {
       y = n.y + 0.2; walk = true; g.name = n.road.name;
     } else {
       if (MAP.isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
@@ -233,6 +233,7 @@ export class Vehicle {
         o._s = stamp; o._o = off;
         if (o.h !== undefined && o.y0 !== undefined && o.y0 > this.y + 3) continue;
         if (o.top !== undefined && this.y > o.top - 0.5) continue; // pillar under the deck we're on
+        if (o.y0 !== undefined && o.h === undefined && Math.abs(this.y - o.y0) > 2.5) continue; // a post or tree on another level
         let nx, nz, pen;
         if (o.r) {
           const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz);

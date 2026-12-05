@@ -100,7 +100,7 @@ export class World {
     let y = this.terrain.heightAt(x, z);
     const n = this.net.surface(x, z, ref, this._nn, 0.8);
     if (n && n.edge < 0.3) { y = n.y; info.road = true; info.net = n.road; return y; }
-    if (n && n.road.walk && n.edge < n.road.walk + 0.1 && !n.road.junction[n.i]) { y = n.y + 0.2; info.road = true; info.net = n.road; return y; }
+    if (n && n.road.walk && n.edge < n.road.walk + 0.1 && !n.road.junction[n.i] && n.y < this.net.roadY + 0.3) { y = n.y + 0.2; info.road = true; info.net = n.road; return y; }
     if (n && (n.road.elevated || n.road.waterBridge) && n.edge < 0.4) { info.wall = true; return y; }
     if (MAP.isWaterAt(x, z) && y < 0.4) { info.water = true; info.wall = true; }
     return y;

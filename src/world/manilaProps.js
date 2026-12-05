@@ -19,7 +19,23 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   // Landmark layouts were drawn around an anchor point; at(old, real) moves
   // the next layout so its anchor lands on the real place (OSM coordinates).
   let OX = 0, OZ = 0;
-  const at = (ox, oz, rx, rz) => { OX = rx - ox; OZ = rz - oz; };
+  // with R, the nearest spot (spiralling out up to 150 m) that keeps R
+  // metres clear of every street and the rivers
+  const nTmp = {};
+  const clearAt = (x, z, R) => { const n = track.net.nearest(x, z, 3, -1, nTmp, false); return (!n || n.edge > R) && MAP.riverEdge(x, z) > R; };
+  const at = (ox, oz, rx, rz, R = 0) => {
+    let bx = rx, bz = rz;
+    if (R && !clearAt(rx, rz, R)) {
+      search: for (let rad = 6; rad <= 150; rad += 6) {
+        const n = Math.ceil(rad * Math.PI * 2 / 6);
+        for (let a = 0; a < n; a++) {
+          const x = rx + Math.cos(a / n * Math.PI * 2) * rad, z = rz + Math.sin(a / n * Math.PI * 2) * rad;
+          if (clearAt(x, z, R)) { bx = x; bz = z; break search; }
+        }
+      }
+    }
+    OX = bx - ox; OZ = bz - oz;
+  };
   const gy = (x, z) => terrain.heightAt(x + OX, z + OZ);
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o });
   const mat = {
@@ -177,7 +193,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     cyl('mrt', hx - 26, gy(hx, hz), hz - 18, 0.12, 0.15, 14, 6, false);
     box('flag', hx - 26, gy(hx, hz) + 11.5, hz - 18 + 1.6, 0.05, 2, 3.2, hy, false);
     // Sts Peter & Paul, the old Poblacion church
-    at(-805, 995, -1578, 439);
+    at(-805, 995, -1578, 439, 18);
     church(-805, 995, faceRoad(-805, 995), { w: 13, l: 30, h: 10, tower: 21 });
     // Rockwell: the old Power Plant, now a mall, with its two smokestacks
     at(-655, 885, -1030, 600);
@@ -238,7 +254,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     flat('asphalt', gx + Math.sin(gyw) * 62, gz + Math.cos(gyw) * 62, 110, 50, gyw);
     faceSign('GREENHILLS', gx + 15, gyy + 11, gz, gyw, 60, 20, '#2b6b3a');
     // Pinaglabanan Shrine: a plaza with the tall white monument
-    at(-690, -345, -1725, -3780);
+    at(-690, -345, -1725, -3780, 12);
     const [sx, sz] = [-690, -345];
     const sy = gy(sx, sz);
     disc('paving', sx, sz, 22);
@@ -271,8 +287,9 @@ export function buildManila(track, terrain, group, mats, obstacles) {
   // ---------------- Pasig ----------------
   {
     // Cathedral of the Immaculate Conception and Plaza Rizal
-    at(850, 715, 3247, 1049);
+    at(790, 735, 3187, 1069, 23);
     church(790, 735, faceRoad(790, 735), { w: 17, l: 42, h: 13, tower: 30, domeR: 7.5 });
+    at(850, 715, 3247, 1049, 6);
     const [rx, rz] = [850, 715];
     const ry = gy(rx, rz);
     flat('paving', rx, rz, 56, 56, 0.1);
@@ -282,13 +299,14 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     dome('bronze', rx + 4, ry + 2.6, rz + 4, 0.45, 1.2, 8);
     sign('PLAZA RIZAL', rx + 26, ry + 2.5, rz - 26, faceRoad(rx + 26, rz - 26), 10, '#3a3a3a');
     // Pasig City Hall
+    at(690, 690, 3087, 1024, 24);
     const [hx, hz] = [690, 690];
     const hyw = faceRoad(hx, hz);
     box('white', hx, gy(hx, hz) - 0.3, hz, 40, 18, 22, hyw);
     box('glass', hx, gy(hx, hz) + 3, hz, 30, 12, 22.4, hyw, false);
     faceSign('PASIG CITY HALL', hx, gy(hx, hz) + 15, hz, hyw, 22, 16, '#1c3f73');
     // Tiendesitas: a village of market stalls with pyramid roofs
-    at(1150, 250, 3550, -1800);
+    at(1150, 250, 3550, -1800, 34);
     const [tx, tz] = [1150, 250];
     const tyw = faceRoad(tx, tz);
     const tc = Math.cos(tyw), ts = Math.sin(tyw);
