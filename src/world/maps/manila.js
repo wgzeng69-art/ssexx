@@ -119,7 +119,7 @@ const ROADS = [
   { name: 'Pasigro · C-5 Road', w: 19, pts: [[1030, 40], [1068, -200], [1110, -520]] },
   { name: 'Pasigro · Kapitolyo Road', w: 10, pts: [[360, 470], [372, 640], [520, 700], [650, 590]] },
   { name: 'San Juanito · Wilson Street', w: 10, pts: [[-455, -112], [-480, -300], [-500, -540]] },
-  { name: 'San Juanito · N. Domingo Street', w: 13, pts: [[30, -250], [-200, -330], [-490, -420], [-700, -470], [-900, -490], [-1120, -440]] },
+  { name: 'San Juanito · N. Domingo Street', w: 13, pts: [[30, -250], [-200, -330], [-490, -420], [-700, -470], [-900, -490], [-1000, -452]] },
   { name: 'San Juanito · Santolan Road', w: 10, pts: [[-1000, -270], [-1010, -380], [-1000, -450]] },
   { name: 'Macati · Makati Avenue', w: 13, pts: [[-725, 1213], [-705, 1120], [-712, 1010], [-760, 930]] },
   { name: 'Macati · Paseo de Roxas', w: 13, pts: [[-598, 1262], [-640, 1165], [-706, 1112]] },
@@ -131,6 +131,10 @@ const ROADS = [
   { name: 'Taguera · 26th Street', w: 11, pts: [[388, 1352], [500, 1358], [700, 1385], [880, 1372], [1042, 1362]] },
   { name: 'Taguera · 9th Avenue', w: 11, pts: [[862, 1125], [868, 1260], [880, 1372]] },
   { name: 'Taguera · Lawton Avenue', w: 13, pts: [[690, 1470], [610, 1600], [560, 1860]] },
+  // closing the network: every street ends at another street
+  { name: 'San Juanito · Ortigas Avenue', w: 15, pts: [[-500, -540], [-200, -548], [55, -520], [400, -530], [700, -540], [1010, -540], [1110, -520]] },
+  { name: 'Macati · Chino Roces Avenue', w: 11, pts: [[-1380, 700], [-1425, 840], [-1475, 975], [-1520, 1100]] },
+  { name: 'Taguera · Bayani Road', w: 11, pts: [[560, 1860], [760, 1885], [940, 1820], [1050, 1640], [1047, 1369]] },
 ];
 
 // Rivers as centre polylines with a half width.

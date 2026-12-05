@@ -426,13 +426,13 @@ function buildNetRoads(net, group, roadMat, walkMat, shoulderMat) {
     }
   }
   // junction patches
+  const hy = (x, z) => net.nearest(x, z, 1).y + 0.03;
   for (const [x, z, r] of net.patches) {
-    const y = Math.max(net.nearest(x, z, 1).y, net.nearest(x, z, 1, 0).y) + 0.03;
     const c = pb.count, seg = 24;
-    pb.vert(x, y, z, 0.31, 0.05);
+    pb.vert(x, hy(x, z), z, 0.31, 0.05);
     for (let k = 0; k <= seg; k++) {
-      const a = k / seg * Math.PI * 2;
-      pb.vert(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0.31, 0.05);
+      const a = k / seg * Math.PI * 2, vx = x + Math.cos(a) * r, vz = z + Math.sin(a) * r;
+      pb.vert(vx, hy(vx, vz), vz, 0.31, 0.05);
     }
     for (let k = 0; k < seg; k++) pb.tri(c, c + 2 + k, c + 1 + k);
   }

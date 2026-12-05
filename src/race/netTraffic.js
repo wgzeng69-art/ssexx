@@ -243,7 +243,8 @@ class NetDriver {
     // end of a dead-end street
     if (!rd.closed && !this.plan && (this.dir > 0 ? rd.N - 1 - i : i) < 8) this.dead = true;
 
-    const la = 5 + Math.max(0, speed) * 0.42;
+    // shorter look-ahead near a turn so cars don't cut across the corner
+    const la = (this.plan ? 3.5 : 5) + Math.max(0, speed) * (this.plan ? 0.3 : 0.42);
     this._target(la, _p);
     const dx = _p.x - car.x, dz = _p.z - car.z;
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
@@ -258,7 +259,12 @@ class NetDriver {
     if (turn > 0.05) vt = Math.min(vt, Math.sqrt(4.5 * Math.abs(15 * rd.step) / turn));
     if (this.plan) {
       const dist = this._ahead(rd, i, this.plan.link.i, this.dir) * rd.step;
-      vt = Math.min(vt, 6.5 + Math.max(0, dist - 6) * 0.3);
+      // sharper turns are taken slower (jeepneys slower still)
+      const pl = this.plan;
+      const dot = (rd.tx[i] * pl.b.tx[pl.j] + rd.tz[i] * pl.b.tz[pl.j]) * this.dir * pl.dir;
+      const ang = Math.acos(Math.max(-1, Math.min(1, dot)));
+      const vTurn = (9.5 - 5.5 * Math.min(1, ang / 1.6)) * (this.jeep ? 0.8 : 1);
+      vt = Math.min(vt, vTurn + Math.max(0, dist - 6) * 0.3);
     }
     let gap = 1e9, gapSpeed = 0;
     const list = ctx.peds ? [...ctx.cars, ...ctx.peds] : ctx.cars;

@@ -27,6 +27,46 @@ export class RoadNet {
       this._index(road);
     }
     this._junctions();
+    this._kerbClear();
+    this._heights(roadY);
+  }
+
+  // A kerb or sidewalk that would lie on another road's pavement (shallow
+  // merges, roads running close) is left out on that side.
+  _kerbClear() {
+    for (const r of this.roads) {
+      const offs = r.loop ? [0.35, 3, 5.9] : [0.3, 2.4, 4.6];
+      for (let i = 0; i < r.N; i++) for (const side of [-1, 1]) {
+        const bit = side < 0 ? 1 : 2;
+        if (r.junction[i] & bit) continue;
+        for (const o of offs) {
+          const lat = (r.width[i] * 0.5 + o) * side;
+          const n = this.nearest(r.px[i] + r.rx[i] * lat, r.pz[i] + r.rz[i] * lat, 1, r.id, _tmp);
+          if (n && n.edge < 0.2) { r.junction[i] |= bit; break; }
+        }
+      }
+    }
+  }
+
+  // Streets meet the loop at the loop's height (it rises onto bridge
+  // ramps): ease each street's profile to it over ~50 m around the link.
+  _heights(roadY) {
+    const loop = this.roads[0];
+    for (const r of this.roads) {
+      if (r.loop) continue;
+      const ls = r.links.filter((l) => l.b === 0);
+      if (!ls.length) continue;
+      for (let k = 0; k < r.N; k++) {
+        let y = roadY;
+        for (const l of ls) {
+          const d = Math.abs(k - l.i) * r.step;
+          const t = Math.max(0, Math.min(1, (d - 4) / 46));
+          const w = 1 - t * t * (3 - 2 * t);
+          y += (loop.py[l.j] - roadY) * w;
+        }
+        r.py[k] = y;
+      }
+    }
   }
 
   _key(cx, cz) { return cx * 100003 + cz; }
