@@ -48,7 +48,7 @@ export class Pedestrians {
       this.peds.push({
         rd: null, s: 0, dir: 1, side: 1, off: 0, speed: 1.3, phase: Math.random() * 6.3, scale: 0.9 + Math.random() * 0.17,
         x: 0, y: 0, z: 0, heading: 0, wait: 0,
-        back: 0, alert: 0, // stepped back from the kerb (m), time left on alert
+        back: 0, alert: 0, maxB: null, facing: false, startle: 0, // stepped back from the kerb (m), time left on alert
         down: 0, lie: 0, kx: 0, kz: 0, dx: 0, dz: 0, // knocked down: timer, pose, slide velocity, offset from the pavement
         skin: C(SKIN), shirt: C(SHIRT), pants: C(PANTS), hair: C(HAIR), isPed: true, dims: { L: 0.5, W: 0.5 },
       });
@@ -97,9 +97,9 @@ export class Pedestrians {
       if (!this._hasWalk(rd, n.i, side)) side = -side;
       if (!this._hasWalk(rd, n.i, side) || !this._hasWalk(rd, n.i - 2, side) || !this._hasWalk(rd, n.i + 2, side)) continue;
       p.rd = rd; p.s = rd.s[n.i]; p.side = side; p.dir = Math.random() < 0.5 ? 1 : -1;
-      p.off = 0.45 + Math.random() * Math.max(0.1, rd.walk - 0.9);
+      p.off = 0.45 + Math.random() * Math.max(0.05, rd.walk - 1.5); // room behind to step back
       p.speed = 1.05 + Math.random() * 0.6;
-      p.back = 0; p.alert = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0;
+      p.back = 0; p.alert = 0; p.maxB = null; p.startle = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0;
       this._spot(p, _v);
       // new arrivals appear out of sight (when possible)
       if (hidden && tries < 40 && this._seen(_v.x, _v.z)) continue;
@@ -150,6 +150,16 @@ export class Pedestrians {
     }
   }
 
+  // how far back from the kerb we can step: a couple of paces, at most just
+  // past the pavement's back edge, and never onto another street
+  _backRoom(p) {
+    const rd = p.rd, pave = Math.max(0, rd.walk - 0.3 - p.off), want = Math.min(Math.max(pave, 0.9), pave + 0.2);
+    if (want <= pave) return pave;
+    const keep = p.back;
+    p.back = want; this._spot(p, _w); p.back = keep;
+    return this.net.roadNear(_w.x, _w.z, 1.0, rd.id) ? pave : want;
+  }
+
   _step(p, dt, cars, walker) {
     const rd = p.rd, ox = p.x, oz = p.z;
     // cars: one coming at us (step back from the kerb); one hitting us (knocked down)
@@ -193,13 +203,15 @@ export class Pedestrians {
       moving = true;
     } else {
       p.dx = p.dz = 0;
-      if (threat) p.alert = 1.4;
-      const maxBack = Math.max(0, rd.walk - 0.3 - p.off); // stay on the pavement
+      if (threat) p.alert = 1.6;
       if (p.alert > 0) {
-        // stepping back toward the buildings, then waiting for the car to pass
+        // turn to face the street, then take a few steps backwards toward
+        // the buildings and wait for the car to pass
         p.alert -= dt;
-        if (p.back < maxBack - 0.02) { p.back = Math.min(maxBack, p.back + 1.8 * dt); moving = true; }
+        if (p.maxB == null) p.maxB = this._backRoom(p);
+        if (p.facing && p.back < p.maxB - 0.02) { p.back = Math.min(p.maxB, p.back + 1.25 * dt); moving = true; }
       } else {
+        p.maxB = null;
         if (p.wait > 0) p.wait -= dt;
         else {
           const ns = p.s + p.dir * p.speed * dt;
@@ -219,18 +231,22 @@ export class Pedestrians {
     p.x = _v.x; p.y = _v.y; p.z = _v.z;
     // face where we're going; when waiting for a car, face the street
     const vx = p.x - ox, vz = p.z - oz, sp = Math.hypot(vx, vz) / Math.max(dt, 1e-4);
+    p.facing = false;
     if (p.down <= 0 && p.lie <= 0) {
       let want = null;
-      if (moving && sp > 0.2) want = Math.atan2(vx, vz);
-      else if (p.alert > 0) want = Math.atan2(-rd.rx[_v.i] * p.side, -rd.rz[_v.i] * p.side);
+      if (p.alert > 0) want = Math.atan2(-rd.rx[_v.i] * p.side, -rd.rz[_v.i] * p.side); // facing the street (stepping back)
+      else if (moving && sp > 0.2) want = Math.atan2(vx, vz);
       if (want !== null) {
         let dh = want - p.heading;
         dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-        p.heading += Math.max(-dt * 7, Math.min(dt * 7, dh));
+        const rate = p.alert > 0 ? 9 : 7;
+        p.heading += Math.max(-dt * rate, Math.min(dt * rate, dh));
+        p.facing = Math.abs(dh) < 0.5;
       }
     }
-    // walk cycle from how fast we actually move
-    if (moving && p.down <= 0 && p.lie <= 0) p.phase += dt * Math.min(3, sp) * 4.2;
+    p.startle += ((p.alert > 0 && p.down <= 0 ? 1 : 0) - p.startle) * Math.min(1, dt * 8);
+    // walk cycle from how fast we actually move (backwards when stepping back)
+    if (moving && p.down <= 0 && p.lie <= 0) p.phase += dt * Math.max(1.1, Math.min(3, sp)) * 4.2 * (p.alert > 0 ? -1 : 1);
     else p.phase += (Math.round(p.phase / Math.PI) * Math.PI - p.phase) * Math.min(1, dt * 6); // ease to standing
   }
 
@@ -250,7 +266,8 @@ export class Pedestrians {
     const spread = lie > 0 ? 0.6 * lie : 0;
     for (const side of [-1, 1]) {
       const j = k * 2 + (side > 0 ? 1 : 0);
-      _m.copy(_base).multiply(_t.makeTranslation(side * 0.25, 1.43, 0)).multiply(_r.makeRotationX(-sw * side * 0.5 - spread * 1.6)).multiply(_r2.makeRotationZ(side * (0.08 + spread)));
+      const st = p.startle * (1 - lie);
+      _m.copy(_base).multiply(_t.makeTranslation(side * 0.25, 1.43, 0)).multiply(_r.makeRotationX(-sw * side * 0.5 * (1 - st * 0.6) - spread * 1.6 - st * 0.75)).multiply(_r2.makeRotationZ(side * (0.08 + spread + st * 0.25)));
       T.arm.setMatrixAt(j, _m); T.arm.setColorAt(j, p.shirt);
       _m.copy(_base).multiply(_t.makeTranslation(side * 0.1, 0.92, 0)).multiply(_r.makeRotationX(sw * side * 0.55)).multiply(_r2.makeRotationZ(side * spread * 0.3));
       T.leg.setMatrixAt(j, _m); T.leg.setColorAt(j, p.pants);
@@ -258,5 +275,5 @@ export class Pedestrians {
   }
 }
 
-const _v = { x: 0, y: 0, z: 0, i: 0 };
+const _v = { x: 0, y: 0, z: 0, i: 0 }, _w = { x: 0, y: 0, z: 0, i: 0 };
 const _base = new THREE.Matrix4(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _r = new THREE.Matrix4(), _r2 = new THREE.Matrix4(), _sc = new THREE.Matrix4();
