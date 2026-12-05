@@ -1,3 +1,4 @@
+import { exitTracks, enterTracks, sample } from './carSeq.js';
 import * as THREE from 'three';
 import { Character } from './character.js';
 
@@ -65,12 +66,11 @@ export class OnFoot {
     this.camPitch = 0.22;
     this.knock = 0;
     this.char.tumble = 0;
-    this.char.sit = 1;
+    this.char.sit = 0;
     this.active = true;
     this.char.root.visible = true;
     this.seq = { type: 'exit', t: 0, car };
-    this._project();
-    this._sync(0, 0);
+    this._updateSeq(0); // seated pose from the first frame
   }
 
   // walk to the door, then climb in; onDone() runs once seated with the door shut
@@ -127,54 +127,43 @@ export class OnFoot {
   _updateSeq(dt) {
     const q = this.seq, car = q.car, side = this.side || 1;
     q.t += dt;
-    const ease = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
-    const seatZ = this._seatZ(car);
-    const seat = this._carPoint(car, side, car.dims.W / 2 - 0.5, seatZ);
-    const out = this._carPoint(car, side, car.dims.W / 2 + 0.75, seatZ + 0.15);
-    const outHead = car.heading + side * Math.PI / 2;
+    const d = car.dims, W2 = d.W / 2, sz = this._seatZ(car);
+    const dR = d.doorR ?? -0.6;
     let sp = 0;
-    const turnTo = (h, k) => { let d = h - this.heading; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.heading += d * Math.min(1, k); };
+    const turnTo = (h, k) => { let a = h - this.heading; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; this.heading += a * Math.min(1, k); };
     if (q.type === 'approach') {
-      const dx = out.x - this.x, dz = out.z - this.z, dist = Math.hypot(dx, dz);
-      if (dist < 0.2 || q.t > 3.5) { this.x = out.x; this.z = out.z; q.type = 'enter'; q.t = 0; }
-      else {
-        const v = Math.min(WALK * 1.1, dist / Math.max(dt, 1e-3));
+      // walk to the door handle, then face the car
+      const to = this._carPoint(car, side, W2 + 0.55, dR + 0.1);
+      const dx = to.x - this.x, dz = to.z - this.z, dist = Math.hypot(dx, dz);
+      const face = car.heading - side * Math.PI / 2;
+      if (dist < 0.12 || q.t > 4) {
+        turnTo(face, dt * 10);
+        let a = face - this.heading; a = Math.atan2(Math.sin(a), Math.cos(a));
+        if (Math.abs(a) < 0.15 || q.t > 4.5) { this.x = to.x; this.z = to.z; q.type = 'enter'; q.t = 0; q.tr = enterTracks({ W2, sz, dR }); }
+      } else {
+        const v = Math.min(WALK, dist * 3);
         this.x += dx / dist * v * dt; this.z += dz / dist * v * dt;
-        turnTo(Math.atan2(dx, dz), dt * 10);
+        turnTo(dist > 0.6 ? Math.atan2(dx, dz) : face, dt * 9);
         sp = v;
-        this.y = this.game.world.groundAt(this.x, this.z, _info, this.y);
       }
+      this.y = this.game.world.groundAt(this.x, this.z, _info, this.y);
       this._setDoor(car, 0);
+      this.char.sit = 0; this.char.ov = null;
+    } else {
+      if (!q.tr) q.tr = exitTracks({ W2, sz });
+      const P = sample(q.tr, q.t);
+      const at = this._carPoint(car, side, P.lat, P.along);
+      this.x = at.x; this.z = at.z;
+      this.heading = car.heading + side * P.yaw;
+      const g = this.game.world.groundAt(this.x, this.z, _info, car.y + 1);
+      this.y = car.y + (g - car.y) * P.gnd;
+      this._setDoor(car, P.door);
       this.char.sit = 0;
-    } else if (q.type === 'exit') {
-      const t = q.t;
-      this._setDoor(car, ease(t / 0.35) * (1 - ease((t - 1.15) / 0.35)));
-      const u = ease((t - 0.3) / 0.8);
-      // legs swing out first, then the body follows
-      const lu = ease((t - 0.3) / 0.5);
-      this.x = seat.x + (out.x - seat.x) * (lu * 0.4 + u * 0.6);
-      this.z = seat.z + (out.z - seat.z) * (lu * 0.4 + u * 0.6);
-      this.char.sit = 1 - ease((t - 0.45) / 0.6);
-      if (t < 0.3) this.heading = car.heading; else turnTo(outHead - side * 0.5 * u, dt * 8);
-      this.y = car.y + (this.game.world.groundAt(this.x, this.z, _info, car.y + 1) - car.y) * u;
-      sp = t > 0.35 && t < 1.0 ? 1.1 : 0;
-      if (t >= 1.5) { this.seq = null; this._setDoor(car, 0); this.char.sit = 0; }
-    } else if (q.type === 'enter') {
-      const t = q.t;
-      this._setDoor(car, ease(t / 0.35) * (1 - ease((t - 1.05) / 0.35)));
-      if (t < 0.3) turnTo(car.heading - side * 0.4, dt * 9);
-      const u = ease((t - 0.25) / 0.75);
-      const lu = ease((t - 0.45) / 0.45);
-      this.x = out.x + (seat.x - out.x) * (u * 0.6 + lu * 0.4);
-      this.z = out.z + (seat.z - out.z) * (u * 0.6 + lu * 0.4);
-      this.char.sit = ease((t - 0.25) / 0.55);
-      if (t > 0.5) turnTo(car.heading, dt * 7);
-      this.y = car.y;
-      sp = t > 0.25 && t < 0.8 ? 1.0 : 0;
-      if (t >= 1.45) {
-        this.seq = null; this._setDoor(car, 0); this.char.sit = 0;
-        q.onDone && q.onDone();
-        return;
+      this.char.ov = { side, wL: P.wL, wU: P.wU, hip: P.hip, lean: P.lean, look: P.look, legD: P.legD, legO: P.legO, armD: P.armD, armO: P.armO };
+      sp = P.walk;
+      if (q.t >= q.tr.end) {
+        this.seq = null; this._setDoor(car, 0); this.char.ov = null;
+        if (q.type === 'enter') { q.onDone && q.onDone(); return; }
       }
     }
     this.dyn.u = this.dyn.speed = 0;
@@ -185,7 +174,7 @@ export class OnFoot {
   hide() {
     this.active = false; this.char.root.visible = false;
     if (this.seq) { const c = this.seq.car; this.seq = null; if (c) this._setDoor(c, 0); }
-    this.char.sit = 0;
+    this.char.sit = 0; this.char.ov = null;
   }
 
   _project() {

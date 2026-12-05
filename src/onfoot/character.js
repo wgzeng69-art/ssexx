@@ -518,6 +518,7 @@ export class Character {
     this.phase = 0;
     this.tumble = 0;
     this.sit = 0; // 0 standing .. 1 seated in a car
+    this.ov = null; // keyframed pose override (getting in / out of a car)
     this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
     this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
   }
@@ -664,6 +665,36 @@ export class Character {
       body.rotation.z *= 1 - k; body.position.x *= 1 - k;
       body.rotation.y *= 1 - k; chest.rotation.y *= 1 - k; neck.rotation.y *= 1 - k;
       body.position.y += (0.5 - body.position.y) * k;
+    }
+
+    // ---- keyframed pose (getting in / out of a car): see carSeq.js.
+    // ov = { side, wL, wU, hip, lean, look, legD, legO, armD, armO }; side 1
+    // means the door-side limbs are the left ones.
+    const O = this.ov;
+    if (O) {
+      const D = O.side >= 0, legs = D ? [[this.legL, O.legD, 1], [this.legR, O.legO, -1]] : [[this.legR, O.legD, -1], [this.legL, O.legO, 1]];
+      const arms = D ? [[this.armL, O.armD, 1], [this.armR, O.armO, -1]] : [[this.armR, O.armD, -1], [this.armL, O.armO, 1]];
+      const mx = (o, ax, v, w) => { o.rotation[ax] += (v - o.rotation[ax]) * w; };
+      const wL = O.wL, wU = O.wU;
+      if (wL > 0.001) {
+        for (const [L, [F, K, P, A], sg] of legs) {
+          mx(L.up, 'x', -F, wL); mx(L.up, 'y', 0, wL); mx(L.up, 'z', sg * A, wL);
+          mx(L.lo, 'x', K, wL); mx(L.end, 'x', P + F - K, wL);
+        }
+        body.position.y += (O.hip - body.position.y) * wL;
+        body.position.x *= 1 - wL;
+        body.rotation.z *= 1 - wL; body.rotation.y *= 1 - wL;
+      }
+      if (wU > 0.001) {
+        for (const [A, [R, Ab, E], sg] of arms) {
+          mx(A.up, 'x', -R, wU); mx(A.up, 'y', 0, wU); mx(A.up, 'z', sg * Ab, wU);
+          mx(A.lo, 'x', -E, wU); mx(A.end, 'x', 0.1, wU);
+        }
+        body.rotation.x += (O.lean - body.rotation.x) * Math.max(wL, wU * 0.5);
+        chest.rotation.y *= 1 - wU;
+        neck.rotation.y += ((D ? 1 : -1) * O.look - neck.rotation.y) * wU;
+        neck.rotation.x += (-body.rotation.x * 0.6 - neck.rotation.x) * wU;
+      }
     }
   }
 }
