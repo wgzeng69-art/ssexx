@@ -3,6 +3,8 @@ import { TRAFFIC_SHAPES } from '../vehicles/carData.js';
 import * as THREE from 'three';
 import { ZONES } from '../world/trackData.js';
 
+import { repairCar } from '../vehicles/damage.js';
+
 const CAR_SPEC = { mass: 1500, hp: 180, redline: 6200, idle: 800, gears: 6, vTop: 58, v1: 14, drive: 'FWD', frontW: 0.58, cgH: 0.55, mu: 1.0, brake: 1.0, cdA: 0.75, cl: 0, steer: 0.6, shift: 0.3 };
 const JEEP_SPEC = { mass: 2200, hp: 110, redline: 4200, idle: 700, gears: 5, vTop: 30, v1: 8, drive: 'RWD', frontW: 0.47, cgH: 0.8, mu: 0.95, brake: 0.9, cdA: 1.6, cl: 0, steer: 0.5, shift: 0.45 };
 const JEEP_SHAPE = { jeepney: true, L: 5.6, W: 1.95, wb: 3.6, R: 0.38 };
@@ -210,6 +212,7 @@ export class NetTraffic {
     let k = list.findIndex((v) => v.kind === p.kind);
     if (k < 0) k = 0;
     const car = list.splice(k, 1)[0];
+    if (car.damage) repairCar(car);
     if (!p.isJeepney && car.model && car.model.mats && car.model.mats.paint) car.model.mats.paint.color.copy(p.color);
     else p.color.set(String(car.paintCol).replace('chrome', '#c9ced6'));
     p.kind = car.kind;

@@ -22,6 +22,7 @@ import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { BigMap } from './ui/bigMap.js';
 import { GPS } from './race/gps.js';
+import { damageCar, repairCar } from './vehicles/damage.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -309,6 +310,7 @@ export class Game {
     const mode = MODES[cfg.mode];
     this.session = new RaceSession(this, cfg);
     const p = this.session.player;
+    repairCar(p);
     // drift events need the sliding model even when Regular handling is chosen
     p.dyn.handling = cfg.mode === 'drift' && this.save.settings.handling === 'casual' ? 'arcade' : this.save.settings.handling;
     // free roam on a city map: leave the race loop and drive any street
@@ -482,6 +484,7 @@ export class Game {
     _v.set(x, y, z);
     const av = a.worldVel({});
     this.effects.sparkBurst(_v, av, Math.min(25, Math.floor(vn * 2)), Math.min(1.5, vn / 8));
+    damageCar(a, x, y, z, vn); damageCar(b, x, y, z, vn);
     if (p && (a === p || b === p) && !this.session.attract) {
       if (vn > 2) this.audio.impact(vn / 14);
       this.cam.bump(Math.min(1, vn / 12));
@@ -507,7 +510,7 @@ export class Game {
         return;
       }
       if (inp.act('camera')) { const l = this.cam.next(); this.hud.hint(l, 1.2); this.save.settings.camera = this.cam.mode; }
-      if (inp.act('reset')) { this.session.resetPlayer(); this.rewindBuf.length = 0; this.cam.snap = true; this.hud.hint('Car reset', 1); }
+      if (inp.act('reset')) { this.session.resetPlayer(); repairCar(this.session.player); this.rewindBuf.length = 0; this.cam.snap = true; this.hud.hint('Car reset & repaired', 1); }
       if (inp.act('shiftUp')) { if (this.save.settings.transmission !== 'manual') p.dyn.manual = false; p.dyn.shiftUp(); }
       if (inp.act('shiftDown')) { p.dyn.shiftDown(); }
       if (inp.act('lights')) {
@@ -973,6 +976,14 @@ export class Game {
           this.cam.bump(Math.min(1, c.wallHit / 12));
           c.wallCooldown = 0.25;
         }
+      }
+      // a wrecked engine smokes (white, then black)
+      if (c.damage > 0.45 && Math.random() < (c.damage - 0.35) * 1.4) {
+        const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+        _v.set(c.x + fx * c.dims.L * 0.32, c.y + 0.95, c.z + fz * c.dims.L * 0.32);
+        const k = c.damage > 0.8 ? 0.18 : 0.75;
+        const col = (this._dmgCol ||= new THREE.Color()).setScalar(k * (1 - env.darkness * 0.6));
+        this.effects.smoke.emit(_v.x, _v.y, _v.z, _vel.x * 0.4 + (Math.random() - 0.5), 1.2 + Math.random(), _vel.z * 0.4 + (Math.random() - 0.5), 1.6 + Math.random(), 0.6, 2.2, 0.35, 1.2, -0.4, col);
       }
       if (d.nitroOn) {
         const bx = c.x - Math.sin(c.heading) * (c.dims.L * 0.5 + 0.3), bz = c.z - Math.cos(c.heading) * (c.dims.L * 0.5 + 0.3);

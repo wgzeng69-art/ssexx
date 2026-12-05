@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildCar } from './carModel.js';
+import { damageCar } from './damage.js';
 import { VehicleDynamics } from './vehiclePhysics.js';
 import { buildJeepney } from './jeepney.js';
 import { ZONES, isWaterAt, MAP } from '../world/trackData.js';
@@ -94,6 +95,7 @@ export class Vehicle {
     // grade along our heading
     const along = Math.sin(this.heading) * t.tx + Math.cos(this.heading) * t.tz;
     const grade = t.grade * along;
+    if (this.dmgCool > 0) this.dmgCool -= h;
     // a wrecked engine loses power
     const thr = this.input.throttle;
     if (this.damage > 0.7) this.input.throttle = thr * Math.max(0.25, 1 - (this.damage - 0.7) * 2.5);
@@ -316,6 +318,7 @@ export class Vehicle {
     this.dyn.r *= 0.5;
     if (vn > this.wallHit) this.wallHit = vn;
     this.wallPoint.set(this.x + nx * this.dims.L * 0.4, this.y + 0.5, this.z + nz * this.dims.L * 0.4);
+    if (vn > 3) damageCar(this, this.wallPoint.x, this.wallPoint.y, this.wallPoint.z, vn);
   }
 
   // Keep the car inside the road's walls, or (out = true) outside a
