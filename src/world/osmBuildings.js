@@ -302,13 +302,42 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     }
     return false;
   };
+  // the smallest rectangle around an outline (tried over every edge direction)
+  const rectOf = (p) => {
+    let best = null;
+    for (let k = 0; k < p.pts.length; k++) {
+      const [ax, az] = p.pts[k], [bx, bz] = p.pts[(k + 1) % p.pts.length];
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.5) continue;
+      const ux = (bx - ax) / l, uz = (bz - az) / l, vx = -uz, vz = ux;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, z] of p.pts) { const a = x * ux + z * uz, b = x * vx + z * vz; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      const area = (a1 - a0) * (b1 - b0);
+      if (!best || area < best.area) {
+        const am = (a0 + a1) / 2, bm = (b0 + b1) / 2;
+        best = { area, x: ux * am + vx * bm, z: uz * am + vz * bm, w: a1 - a0, d: b1 - b0, yaw: Math.atan2(-uz, ux) };
+      }
+    }
+    if (!best || best.w < 2.5 || best.d < 2.5) return null;
+    // L- and U-shaped outlines: keep the rectangle closer to the real floor area
+    const k = Math.sqrt(Math.max(0.55, Math.min(1, p.area / best.area)));
+    return { i: BLD.nBoxes + p.i, poly: p.i, x: best.x, z: best.z, w: best.w * k, d: best.d * k, yaw: best.yaw, hd: p.hd, lv: p.lv, kind: p.kind };
+  };
+  let nFixed = 0;
   for (const p of P) {
     if (skip(p.x, p.z)) { nDrop++; continue; }
+    const orig = p.pts.map((v) => v.slice());
     const r = res.fixPoly(p.pts);
-    if (!r) { nDrop++; continue; }
-    // pushing corners off a street can fold the outline over itself: its
-    // walls would face inward (hollow from outside), so drop it
-    if (r === 2 && (polyArea(p.pts) <= p.area * 0.3 || selfCross(p.pts))) { nDrop++; nFold++; continue; }
+    // an outline that can't be cleared off the street (or folds over itself
+    // when its corners are pushed back, so its walls would face inward)
+    // becomes a box around its shape, which is then trimmed to fit
+    if (!r || (r === 2 && (polyArea(p.pts) <= p.area * 0.3 || selfCross(p.pts)))) {
+      if (r) nFold++;
+      p.pts = orig;
+      const b = rectOf(p);
+      if (b) B.push(b); else nDrop++;
+      continue;
+    }
     if (r === 2) nCut++;
     p.area = polyArea(p.pts);
     res.claimPoly(p.pts);
@@ -316,10 +345,30 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   }
   B.sort((a, b) => b.w * b.d - a.w * a.d);
   const goodB = [];
-  for (const b of B) {
+  // a box that won't fit where it is: nudge it off the street (up to 6 m)
+  // and/or shrink it until it fits, rather than leave a gap
+  const SH = [[0, 0]];
+  for (const m of [3, 6]) for (let a = 0; a < 8; a++) SH.push([Math.cos(a * Math.PI / 4) * m, Math.sin(a * Math.PI / 4) * m]);
+  const rescue = (b) => {
+    if (b.w * b.d < 16 || res.claimed(b.x, b.z)) return null; // tiny, or a duplicate of a building already placed
+    if (res.corridor(b.x, b.z) > 6 + Math.min(b.w, b.d) * 0.5) return null; // standing deep in a street: no nudge saves it
+    for (const sc of [1, 0.7]) for (const [ox, oz] of SH) {
+      if (sc === 1 && !ox && !oz) continue;
+      const t = { ...b, x: b.x + ox, z: b.z + oz, w: b.w * sc, d: b.d * sc };
+      if (res.claimed(t.x, t.z)) continue;
+      const r = res.fixBox(t);
+      if (r && t.w * t.d >= b.w * b.d * 0.3) return t;
+    }
+    return null;
+  };
+  for (let b of B) {
     if (skip(b.x, b.z)) { nDrop++; continue; }
-    const r = res.fixBox(b);
-    if (!r) { nDrop++; continue; }
+    let r = res.fixBox(b);
+    if (!r) {
+      const t = rescue(b);
+      if (!t) { nDrop++; continue; }
+      b = t; r = 2; nFixed++;
+    } else if (b.poly != null) nFixed++;
     if (r === 2) nCut++;
     res.claimBox(b);
     goodB.push(b);
@@ -328,7 +377,8 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   goodP.sort((a, b) => a.i - b.i);
 
   // boxes
-  const emitBox = ({ i, x, z, w, d, yaw, hd, lv, kind }) => {
+  const emitBox = ({ i, x, z, w, d, yaw, hd, lv, kind, poly }) => {
+    if (poly != null) kept.polys[poly] = placed.length; // an outline drawn as a box keeps its sign
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const corner = (a, b) => [x + a * c + b * s, z - a * s + b * c];
     const area = w * d;
@@ -571,7 +621,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const signAnim = signPool(signs, group, mats);
   const shops = createGlassShops(glassList, { group, ATLAS, SHOP, boxGeo: box });
   const animate = (dt, cam) => { signAnim(dt, cam); shops.animate(dt, cam); };
-  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped (${nFold} folded), ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
+  console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nFixed} refitted (${nFold} folded outlines), ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
   return { animate };
 }
 
@@ -837,5 +887,5 @@ export function resolver(net, nearRoad) {
     for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     insert({ pts, x0, x1, z0, z1 }, x0, z0, x1, z1);
   };
-  return { fixBox, claimBox, fixPoly, claimPoly, corridor };
+  return { fixBox, claimBox, fixPoly, claimPoly, corridor, claimed };
 }
