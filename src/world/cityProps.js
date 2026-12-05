@@ -3,6 +3,7 @@ import { MAP } from './trackData.js';
 import { buildManila, LOWRISE, FACADE_TILE } from './manilaProps.js';
 import { FACADES, buildVegetation } from './props.js';
 import { buildOSMBuildings } from './osmBuildings.js';
+import { buildSignals } from './trafficSignals.js';
 import { makeFacadeTextures, makeLightPoolTexture, makeSignTexture, rng } from '../render/textures.js';
 
 // Everything that stands along a real city's streets: buildings on every
@@ -305,6 +306,7 @@ export function buildCity(track, terrain, mats) {
   const animate = [...lm.animate, osm.animate];
   buildMRT(net, terrain, group, obstacles, animate, chunks);
   buildFerry(group, animate);
+  buildSignals(net, group, chunks, obstacles, animate);
 
   // ---------------------------------------------------------------- trees
   const treeSpots = (addTree) => {

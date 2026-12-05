@@ -32,6 +32,7 @@ export class CityNet {
     this._heights(jSamples);
     this._seal(jSamples);
     this._squeeze();
+    this._signals(jSamples);
     this.patches = this.patches.map(([rd, k, r]) => [rd.px[k], rd.pz[k], r, rd.py[k]]);
     for (const rd of this.roads) {
       this._keep(rd);
@@ -222,6 +223,102 @@ export class CityNet {
         arr.push(rd.id, i);
       }
     }
+  }
+
+  // Traffic signals at the big ground-level junctions. Junction nodes close
+  // together (a divided avenue crossing another) form one intersection with
+  // one controller; each road arriving from outside gets a stop line, and
+  // arms are split into two phases by direction.
+  _signals(jSamples) {
+    this.signals = [];
+    this.sigT = 0;
+    for (const rd of this.roads) rd.stops = null;
+    const nodes = [];
+    for (const [id, list] of jSamples) {
+      if (list.length < 2) continue;
+      let ok = true, maxW = 0, big = 0, arms = 0;
+      for (const [rd, k] of list) {
+        if (rd.elevated || rd.waterBridge || rd.py[k] > this.roadY + 0.3 || rd.cls === 6) { ok = false; break; }
+        maxW = Math.max(maxW, rd.width[k]);
+        if (rd.cls <= 3) big++;
+        arms += (k > 0) + (k < rd.N - 1);
+      }
+      if (!ok || arms < 3 || big < 1) continue;
+      const [r0, k0] = list[0];
+      nodes.push({ id, list, maxW, big, x: r0.px[k0], z: r0.pz[k0], c: -1 });
+    }
+    // cluster nodes within 32 m
+    const clusters = [];
+    for (const n of nodes) {
+      if (n.c >= 0) continue;
+      const cl = [n]; n.c = clusters.length;
+      for (let q = 0; q < cl.length; q++) for (const m of nodes) {
+        if (m.c < 0 && (m.x - cl[q].x) ** 2 + (m.z - cl[q].z) ** 2 < 32 * 32) { m.c = n.c; cl.push(m); }
+      }
+      clusters.push(cl);
+    }
+    const cands = [];
+    for (const cl of clusters) {
+      // two different avenues must meet here (a divided avenue's two
+      // carriageways share a name, so they count once)
+      const roads = new Set(), names = new Set();
+      let score = 0;
+      for (const n of cl) for (const [rd] of n.list) {
+        if (roads.has(rd)) continue;
+        roads.add(rd);
+        if (rd.cls <= 3) { names.add(rd.name || '#' + rd.id); score += 4 - rd.cls; }
+      }
+      if (names.size < 2) continue;
+      const at = new Map(); // road -> node samples in this cluster
+      for (const n of cl) for (const [rd, k] of n.list) { if (!at.has(rd)) at.set(rd, []); at.get(rd).push(k); }
+      const arms = [];
+      for (const n of cl) for (const [rd, k] of n.list) for (const dir of [1, -1]) {
+        if (dir > 0 ? k === 0 : k === rd.N - 1) continue;
+        // arms leading to another node of the same intersection are inside it
+        if (at.get(rd).some((k2) => k2 !== k && (k - k2) * dir > 0 && Math.abs(rd.s[k] - rd.s[k2]) < 45)) continue;
+        const hw = n.maxW * 0.5 + 1.5;
+        const D = hw + 4.6; // stop line distance from the node
+        const room = dir > 0 ? rd.s[k] : rd.length - rd.s[k];
+        if (room < D + 6) continue;
+        const at_ = (d) => { const s = rd.s[k] - dir * d; let i = Math.round(s / rd.step); return Math.max(0, Math.min(rd.N - 1, i)); };
+        // the arm points away from the node: -dir along the road
+        const ox = -rd.tx[k] * dir, oz = -rd.tz[k] * dir;
+        arms.push({ rd, k, dir, hw, iStop: at_(D), iWalk: at_(hw + 2.1), ox, oz, inbound: !rd.oneway || dir > 0, w: rd.width[k] });
+      }
+      if (arms.length < 3) continue;
+      // phases: the widest arm's axis vs the cross direction
+      let main = arms[0];
+      for (const a of arms) if (a.w > main.w || (a.w === main.w && a.rd.cls < main.rd.cls)) main = a;
+      for (const a of arms) a.ph = Math.abs(a.ox * main.ox + a.oz * main.oz) > 0.6 ? 0 : 1;
+      const used = [0, 0];
+      for (const a of arms) if (a.inbound) used[a.ph]++;
+      if (!used[0] || !used[1]) continue;
+      let cx = 0, cz = 0;
+      for (const n of cl) { cx += n.x; cz += n.z; }
+      const g0 = 15 + Math.random() * 6, g1 = 10 + Math.random() * 4;
+      cands.push({ x: cx / cl.length, z: cz / cl.length, arms, g: [g0, g1], cycle: g0 + g1 + 10, off: Math.random() * 60, score: score + arms.length });
+    }
+    // biggest first, none closer than 110 m to another
+    cands.sort((a, b) => b.score - a.score);
+    for (const sig of cands) {
+      if (this.signals.some((o) => (o.x - sig.x) ** 2 + (o.z - sig.z) ** 2 < 110 * 110)) continue;
+      sig.id = this.signals.length;
+      this.signals.push(sig);
+      for (const a of sig.arms) if (a.inbound) {
+        if (!a.rd.stops) a.rd.stops = [];
+        a.rd.stops.push({ i: a.iStop, dir: a.dir, sig: sig.id, ph: a.ph });
+      }
+    }
+  }
+
+  // 0 green, 1 amber, 2 red for phase ph of signal id
+  sigState(id, ph) {
+    const g = this.signals[id];
+    const t = (this.sigT + g.off) % g.cycle;
+    const start = ph ? g.g[0] + 5 : 0, end = start + g.g[ph];
+    if (t >= start && t < end) return 0;
+    if (t >= end && t < end + 3) return 1;
+    return 2;
   }
 
   _links(jSamples) {

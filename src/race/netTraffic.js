@@ -359,6 +359,8 @@ class NetDriver {
     this.car.nav.road = rd; this.car.nav.i = i;
     this.dir = dir;
     this.laneK = laneK;
+    this.laneF = laneK; // lane position, eased toward laneK during a lane change
+    this.lc = 0; // lane-change indicator side while moving across
     this.plan = null; // { link, b, j, dir }
     this.decided = -1; // link index already decided on
     this.dead = false;
@@ -373,13 +375,14 @@ class NetDriver {
   // the kerb lane
   lat(i, rd = this.car.nav.road, dir = this.dir) {
     const w = rd.width[i];
+    const kk = rd === this.car.nav.road && this.laneF !== undefined ? this.laneF : this.laneK;
     if (rd.oneway) {
       const n = Math.max(1, Math.round(w / 3.4));
-      const k = this.jeep ? n - 1 : Math.min(n - 1, this.laneK);
+      const k = this.jeep ? n - 1 : Math.min(n - 1, kk);
       return (-0.5 + (k + 0.5) / n) * w * 0.94;
     }
     const n = Math.max(1, Math.round(w / 2 / 3.4));
-    const k = this.jeep ? n - 1 : Math.min(n - 1, this.laneK);
+    const k = this.jeep ? n - 1 : Math.min(n - 1, kk);
     return ((k + 0.5) / n) * w * 0.5 * 0.95 * dir;
   }
 
@@ -482,6 +485,33 @@ class NetDriver {
       const vTurn = (9.5 - 5.5 * Math.min(1, ang / 1.6)) * (this.jeep ? 0.8 : 1);
       vt = Math.min(vt, vTurn + Math.max(0, dist - 6) * 0.3);
     }
+    this._stopD = 1e9;
+    // traffic lights: stop at the line on red, and on amber when there's room
+    if (rd.stops && this.net.sigState) {
+      const half = car.dims.L * 0.5;
+      // how far past sample i the car's centre is, along our direction
+      const along = ((car.x - rd.px[i]) * rd.tx[i] + (car.z - rd.pz[i]) * rd.tz[i]) * this.dir;
+      let best = null, bd = 1e9;
+      for (const st of rd.stops) {
+        if (st.dir !== this.dir) continue;
+        const d = (rd.s[st.i] - rd.s[i]) * this.dir - along - half;
+        if (d > -2.5 && d < 70 && d < bd) { bd = d; best = st; }
+      }
+      this.redStop = false;
+      this._stopD = bd;
+      if (best) {
+        const s = this.net.sigState(best.sig, best.ph);
+        const brakeD = speed * speed / (2 * 3.2);
+        // too close to stop when it turned amber: carry on through
+        if (s === 1 && bd <= brakeD + 2 && speed > 3) this.commit = best;
+        if (s === 0) this.commit = null;
+        if (best !== this.commit && (s === 2 ? bd > (speed < 2 ? -2.5 : -0.2) : s === 1 && bd > brakeD + 2)) {
+          const room = Math.max(0, bd - 0.9);
+          vt = Math.min(vt, Math.sqrt(2 * 2.6 * room), room * 1.1);
+          this.redStop = true;
+        }
+      }
+    }
     let gap = 1e9, gapSpeed = 0;
     const list = ctx.peds ? [...ctx.cars, ...ctx.peds] : ctx.cars;
     for (const o of list) {
@@ -497,20 +527,84 @@ class NetDriver {
     }
     const L = (car.dims.L + 4) * 0.5 + 3;
     if (gap < 40) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - L - 3) * 0.45);
+    this._laneChange(dt, ctx, speed, gap, gapSpeed, this._stopD < 35);
     // jeepneys pull over now and then to load passengers
     if (this.jeep) {
       this.nextStop -= Math.max(0, speed) * dt;
       if (this.nextStop <= 0 && !this.plan) { this.stopT = 3 + Math.random() * 4; this.nextStop = 220 + Math.random() * 380; }
       if (this.stopT > 0) { this.stopT -= dt; vt = 0; car.indicator = 1; } else car.indicator = 0;
-    } else car.indicator = this.plan ? Math.sign(this._turnSide()) : 0;
+    } else car.indicator = this.lc ? this.lc : this.plan ? Math.sign(this._turnSide()) : 0;
     vt = Math.max(0, vt);
     const err = vt - speed;
     car.input.throttle = err > 0 ? Math.min(this.jeep ? 0.8 : 0.6, err * 0.3) : 0;
-    car.input.brake = err < -0.6 ? Math.min(1, -err * 0.25) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
+    car.input.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
     car.input.handbrake = false;
     // stuck (blocked or wedged) counter
     if (speed < 0.6 && vt > 2) this.stuck += dt; else if (speed > 2) this.stuck = 0;
     if (this.dead) this.stuck += dt;
+  }
+
+  lanes(i, rd = this.car.nav.road) {
+    const w = rd.width[i];
+    return Math.max(1, Math.round(rd.oneway ? w / 3.4 : w / 2 / 3.4));
+  }
+
+  // move over a lane when stuck behind something slow, to line up for a
+  // planned turn, or now and then just because; only when the target lane
+  // is clear beside and behind
+  _laneChange(dt, ctx, speed, gap, gapSpeed, nearStop) {
+    const car = this.car, rd = car.nav.road, i = car.nav.i;
+    this.lcCool = (this.lcCool || 0) - dt;
+    // ease across (about 2.4 s for a lane)
+    if (this.laneF !== this.laneK) {
+      const d = this.laneK - this.laneF;
+      this.laneF += Math.sign(d) * Math.min(Math.abs(d), dt / 2.4);
+      this.lc = Math.sign(d);
+      if (this.laneF === this.laneK) this.lcHold = 0.8;
+      return;
+    }
+    if (this.lcHold > 0) { this.lcHold -= dt; if (this.lcHold <= 0) this.lc = 0; } else this.lc = 0;
+    if (this.jeep || this.lcCool > 0 || speed < 3 || nearStop || rd.junction[i]) return;
+    const n = this.lanes(i);
+    if (n < 2) return;
+    // the lane must carry on for a while
+    const i2 = Math.max(0, Math.min(rd.N - 1, i + this.dir * Math.round(45 / rd.step)));
+    if (this.lanes(i2) < n || (!rd.closed && (this.dir > 0 ? rd.N - 1 - i : i) * rd.step < 50)) return;
+    const k = Math.min(n - 1, this.laneK);
+    let want = k;
+    let planD = 1e9;
+    if (this.plan) planD = this._ahead(rd, i, this.plan.link.i, this.dir) * rd.step;
+    if (this.plan && planD > 28) {
+      const side = this._turnSide();
+      if (side > 0 && k < n - 1) want = k + 1; // right turn: kerb lane
+      else if (side < 0 && k > 0) want = k - 1; // left turn: inside lane
+    }
+    if (want === k && planD > 40) {
+      if (gap < 28 && gapSpeed < Math.min(this.cruise * 0.75, speed + 1)) want = k > 0 && (k === n - 1 || Math.random() < 0.6) ? k - 1 : k + 1;
+      else if (Math.random() < dt / 35) want = k > 0 && (k === n - 1 || Math.random() < 0.5) ? k - 1 : k + 1;
+    }
+    want = Math.max(0, Math.min(n - 1, want));
+    if (want === k) return;
+    // is the target lane clear?
+    const save = this.laneF;
+    this.laneF = want;
+    const lt = this.lat(i);
+    this.laneF = save;
+    const fx = rd.tx[i] * this.dir, fz = rd.tz[i] * this.dir;
+    const ahead = Math.max(16, speed * 1.4);
+    for (const o of ctx.cars) {
+      if (o === car) continue;
+      const ox = o.x - rd.px[i], oz = o.z - rd.pz[i];
+      const olat = ox * rd.rx[i] + oz * rd.rz[i];
+      if (Math.abs(olat - lt) > 2.3) continue;
+      const ds = (o.x - car.x) * fx + (o.z - car.z) * fz;
+      const ou = (o.dyn && o.dyn.u) || 0;
+      if (ds > -10 && ds < ahead) { this.lcCool = 1.5; return; }
+      if (ds <= -10 && ds > -35 && ou > speed + 2) { this.lcCool = 1.5; return; }
+    }
+    this.laneK = want;
+    this.laneF = k;
+    this.lcCool = 7 + Math.random() * 8;
   }
 
   // returns true while recovering (it drives the car itself)
