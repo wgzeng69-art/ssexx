@@ -25,6 +25,17 @@ export class Track {
     this.grade = new Float32Array(N);
 
     const nCtrl = pts.length;
+    // place names: a point's 5th entry names the road from there on (wraps around)
+    this.labels = [];
+    this.label = new Uint8Array(N);
+    const ctrlLabel = [];
+    let cur = [...TRACK_POINTS].reverse().find((p) => p[4])?.[4];
+    for (const p of TRACK_POINTS) {
+      if (p[4]) cur = p[4];
+      const l = cur || ZONES[p[3]].label;
+      if (!this.labels.includes(l)) this.labels.push(l);
+      ctrlLabel.push(this.labels.indexOf(l));
+    }
     const v = new THREE.Vector3();
     const rawW = new Float32Array(N);
     for (let i = 0; i < N; i++) {
@@ -35,6 +46,7 @@ export class Track {
       const seg = Math.min(nCtrl - 1, Math.floor(t * nCtrl));
       const zname = TRACK_POINTS[seg][3];
       this.zone[i] = ZONES[zname].id;
+      this.label[i] = ctrlLabel[seg];
       rawW[i] = ZONES[zname].width;
     }
     // Smooth widths so transitions between regions taper naturally.
@@ -72,6 +84,7 @@ export class Track {
   }
 
   zoneName(i) { return ZONE_LIST[this.zone[i]]; }
+  placeName(i) { return this.labels[this.label[i]]; }
 
   wrap(i) { return ((i % this.N) + this.N) % this.N; }
 

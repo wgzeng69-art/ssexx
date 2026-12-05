@@ -3,6 +3,7 @@ import { CARS, STYLE_DEFAULT } from '../vehicles/carData.js';
 const KEY = 'apex-horizon-save-v1';
 
 const DEFAULT_SETTINGS = {
+  map: 'manila',
   quality: 'auto',
   fps60: true,
   showFps: false,

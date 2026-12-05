@@ -1,4 +1,4 @@
-// Event definitions. Track positions are fractions of the island loop.
+// Event definitions. Track positions are fractions of the map's loop.
 export const MODES = {
   freeroam: {
     id: 'freeroam', title: 'Free Roam', tag: 'EXPLORE', icon: '◎',
@@ -55,3 +55,11 @@ export const DIFFICULTY = {
 export const TIMES = { dawn: 6.6, day: 13, sunset: 19.0, night: 23 };
 
 export const POSITION_PAY = [1, 0.62, 0.45, 0.32, 0.22, 0.15, 0.1, 0.06];
+
+// Per-map names and routes for the events (maps/*.js `modes` and `champ`).
+const BASE = Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { title: m.title, desc: m.desc, sprint: m.sprint }]));
+const BASE_CHAMP = CHAMPIONSHIP.map((r) => r.title);
+export function applyMapText(map) {
+  for (const [k, m] of Object.entries(MODES)) Object.assign(m, BASE[k], (map.modes || {})[k] || {});
+  CHAMPIONSHIP.forEach((r, i) => { r.title = (map.champ || BASE_CHAMP)[i]; });
+}

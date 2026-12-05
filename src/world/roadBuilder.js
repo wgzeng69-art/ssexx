@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GeoBuilder, sweepProfile, zoneRuns } from './geomUtil.js';
-import { ZONES } from './trackData.js';
+import { ZONES, MAP } from './trackData.js';
 import {
   makeRoadTexture, makeConcreteTexture, makeSidewalkTexture, makeCurbTexture,
   makeBannerTexture, makeGroundNoise,
@@ -258,7 +258,7 @@ function buildBridge(track, runs, group, concTex, steelMat) {
     }
     // two towers with cables
     const L = run.count;
-    const towers = [Math.floor(L * 0.3), Math.floor(L * 0.7)];
+    const towers = MAP.bridgeTowers === false ? [] : [Math.floor(L * 0.3), Math.floor(L * 0.7)];
     for (const tj of towers) {
       const i = (run.i0 + tj) % N;
       const yaw = Math.atan2(track.tx[i], track.tz[i]);

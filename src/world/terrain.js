@@ -1,44 +1,17 @@
 import * as THREE from 'three';
-import { fbm, ridged, smoothstep, lerp } from '../core/noise.js';
-import { ZONES } from './trackData.js';
+import { fbm, smoothstep, lerp } from '../core/noise.js';
+import { ZONES, MAP } from './trackData.js';
 import { makeGroundNoise, makeWaterNormal } from '../render/textures.js';
 
-// Heightfield terrain shaped around the road: natural landforms (mountain
-// massif, coastline, bay, rolling inland hills), the city plateau, and road
-// cut/fill so the road always sits naturally in the landscape.
-export const TERRAIN = { x0: -1500, z0: -1300, size: 3600, res: 360 };
-
-function naturalHeight(x, z) {
-  let h = 3 + fbm(x * 0.0022, z * 0.0022, 4) * 14;
-  // Mountain massif behind the bay
-  const mdx = (x + 230) / 520, mdz = (z - 760) / 420;
-  const md = mdx * mdx + mdz * mdz;
-  const mmask = Math.exp(-md * 1.6);
-  h += mmask * (150 + ridged(x * 0.004, z * 0.004, 5) * 70);
-  // Far northern hills framing the horizon
-  const north = smoothstep(-450, -900, z);
-  h += north * (40 + ridged(x * 0.003 + 5, z * 0.003, 4) * 90);
-  // Western hills
-  const west = smoothstep(-750, -1150, x);
-  h += west * (30 + fbm(x * 0.004, z * 0.004, 4) * 60);
-  // City plateau
-  const cityMask = smoothstep(-820, -700, x) * (1 - smoothstep(330, 420, x)) * smoothstep(-380, -300, z) * (1 - smoothstep(170, 260, z));
-  h = lerp(h, 2, cityMask);
-  // Coast and bay
-  const coast = smoothstep(1300, 1380, x);
-  const bay = smoothstep(820, 890, z) * smoothstep(520, 600, x) * (1 - smoothstep(1200, 1280, x));
-  const ocean = smoothstep(1250, 1600, z);
-  const water = Math.max(coast, bay, ocean * smoothstep(300, 500, x));
-  // beaches: flatten to ~1m just before water
-  const beach = smoothstep(1240, 1310, x) * (1 - coast);
-  h = lerp(h, 1.2, beach * 0.85);
-  h = lerp(h, -14, water);
-  return h;
-}
+// Heightfield terrain shaped around the road: the active map's natural
+// landforms plus road cut/fill so the road always sits naturally in the
+// landscape.
+export let TERRAIN = MAP.terrain;
 
 export class Terrain {
   constructor(track) {
     this.track = track;
+    TERRAIN = MAP.terrain;
     const { x0, z0, size, res } = TERRAIN;
     this.res = res;
     const n = res + 1;
@@ -56,7 +29,7 @@ export class Terrain {
   }
 
   _shapedHeight(x, z) {
-    let h = naturalHeight(x, z);
+    let h = MAP.height(x, z);
     const tr = this.track;
     const near = tr.nearestIndex(x, z, 3);
     if (near.index < 0) return h;
@@ -120,7 +93,7 @@ export class Terrain {
     const c = new THREE.Color();
     const grass = new THREE.Color('#5b7a35'), grass2 = new THREE.Color('#7b8a3e'), dry = new THREE.Color('#9a8a55');
     const rock = new THREE.Color('#6b655c'), sand = new THREE.Color('#d8c89a'), wetSand = new THREE.Color('#8f7f5a');
-    const snow = new THREE.Color('#e9edf2'), city = new THREE.Color('#5d6150');
+    const snow = new THREE.Color('#e9edf2'), city = new THREE.Color(MAP.cityColor || '#5d6150');
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const k = j * n + i;
       const x = x0 + i * this.cellSize, z = z0 + j * this.cellSize;
@@ -138,8 +111,7 @@ export class Terrain {
       if (h < 0.2) c.lerp(wetSand, smoothstep(0.2, -1.5, h));
       c.lerp(rock, smoothstep(0.45, 0.85, slope));
       if (h > 150) c.lerp(snow, smoothstep(150, 200, h) * (1 - smoothstep(0.6, 1.0, slope)));
-      const cm = smoothstep(-760, -680, x) * (1 - smoothstep(300, 380, x)) * smoothstep(-330, -280, z) * (1 - smoothstep(150, 210, z));
-      c.lerp(city, cm * 0.6);
+      c.lerp(city, MAP.cityMask(x, z) * (MAP.cityColor ? 0.85 : 0.6));
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
     const idx = new Uint32Array(res * res * 6);
@@ -225,7 +197,7 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
     const normal = makeWaterNormal();
     normal.repeat.set(220, 220);
     const mat = new THREE.MeshPhysicalMaterial({
-      color: '#0e4a63',
+      color: MAP.waterColor || '#0e4a63',
       roughness: 0.08,
       metalness: 0.0,
       normalMap: normal,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TERRAIN } from '../world/terrain.js';
-import { isWaterAt } from '../world/trackData.js';
+import { isWaterAt, MAP } from '../world/trackData.js';
 
 // GPU grass: a fixed set of tufts tiled around the camera (positions wrap,
 // so nothing moves while you drive). Height, colour and slope come from the
@@ -43,10 +43,27 @@ function maskTexture(world) {
   const k = S / size;
   const X = (x) => (x - x0) * k, Z = (z) => (z - z0) * k;
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
+  if (MAP.parks) {
+    // a city: grass only in parks, along the riverbanks and out in the hills
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#fff';
+    for (const [x, z, r] of MAP.parks) { ctx.beginPath(); ctx.arc(X(x), Z(z), r * k, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = '#fff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const r of MAP.water.rivers) {
+      ctx.lineWidth = (r.hw + 28) * 2 * k;
+      ctx.beginPath(); r.pts.forEach(([x, z], j) => (j ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.stroke();
+    }
+    ctx.fillRect(X(1400), 0, S, S);
+    ctx.fillRect(0, 0, S, Z(-800));
+  }
   ctx.fillStyle = '#000';
   // water
-  ctx.fillRect(X(1340), 0, S, S);
-  ctx.fillRect(X(560), Z(860), (1220 - 560) * k, S);
+  ctx.strokeStyle = '#000'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [x, z, w, h] of MAP.water.rects) ctx.fillRect(X(x), Z(z), w * k, h * k);
+  for (const r of MAP.water.rivers) {
+    ctx.lineWidth = r.hw * 2 * k;
+    ctx.beginPath(); r.pts.forEach(([x, z], j) => (j ? ctx.lineTo(X(x), Z(z)) : ctx.moveTo(X(x), Z(z)))); ctx.stroke();
+  }
   // roads (with shoulders / sidewalks)
   const tr = world.track;
   ctx.strokeStyle = '#000'; ctx.lineCap = 'round';

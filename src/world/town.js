@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GeoBuilder } from './geomUtil.js';
-import { ZONES, isWaterAt } from './trackData.js';
+import { ZONES, isWaterAt, MAP } from './trackData.js';
 import { makeFacadeTextures } from '../render/textures.js';
 
 // Roadside life: shop fronts on the downtown blocks, and lots along every
@@ -295,6 +295,7 @@ export function buildTown(track, terrain, group, mats, r, obstacles, frontRow) {
     [ZONES.mountain.id]: [['house', 5], ['inn', 2], ['shops', 1], ['gas', 1]],
     [ZONES.city.id]: [['shops', 3], ['hotel', 2]],
   };
+  for (const [k, list] of Object.entries(MAP.townKinds || {})) kinds[ZONES[k].id] = list;
   const sizes = { gas: [22, 26], diner: [26, 12], motel: [40, 14], shops: [30, 14], hotel: [30, 22], inn: [22, 16], house: [12, 11] };
   const weighted = (list) => { let t = 0; for (const [, w] of list) t += w; let v = r() * t; for (const [k, w] of list) { v -= w; if (v <= 0) return k; } return list[0][0]; };
   const stepM = 34;

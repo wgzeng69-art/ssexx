@@ -4,6 +4,8 @@ import { Environment } from './render/environment.js';
 import { FrameGovernor } from './render/governor.js';
 import { CameraRig } from './render/cameraRig.js';
 import { World } from './world/world.js';
+import { setMap, MAP } from './world/trackData.js';
+import { applyMapText } from './race/modes.js';
 import { Effects } from './fx/particles.js';
 import { AudioSystem } from './audio/audio.js';
 import { Input } from './core/input.js';
@@ -61,7 +63,8 @@ export class Game {
     this.env = new Environment(this.renderer.r, this.scene, this.mats);
     this.env.onLightning = () => setTimeout(() => this.audio.thunder(), 600 + Math.random() * 1500);
     const progress = async (p, t) => { this.ui.loading(0.05 + p * 0.85, t); await tick(); };
-    await progress(0.05, 'Surveying the island');
+    applyMapText(setMap(this.save.settings.map));
+    await progress(0.05, MAP.loading);
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     await progress(0.92, 'Preparing traffic');
     this.traffic = new TrafficSystem(this.scene, this.world.track);
@@ -105,6 +108,44 @@ export class Game {
     setTimeout(() => { if (!this._audioUnlocked) this.ui.toast('Tap the screen to turn on sound (and check your iPad is not on silent)'); }, 9000);
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // Swap the whole world for another map, in place (no page reload).
+  async switchMap(id) {
+    if (id === MAP.id) return;
+    const tick = () => new Promise((r) => setTimeout(r, 30));
+    this.state = 'loading';
+    this.hud.show(false);
+    this.ui.loading(0.02, 'Clearing the old map');
+    await tick();
+    this._endSession();
+    this.world.dispose();
+    this.scene.remove(this.grass.mesh);
+    this.grass.mesh.geometry.dispose(); this.grass.mesh.material.dispose();
+    this.scene.remove(this.tokens.group);
+    this.save.settings.map = id;
+    this.save.save();
+    applyMapText(setMap(id));
+    this.ui.loading(0.05, MAP.loading);
+    await tick();
+    this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
+    this.ui.loading(0.92, 'Preparing traffic');
+    await tick();
+    this.traffic.track = this.world.track;
+    const hide = this.carReflect.hide;
+    hide.splice(hide.indexOf(this.grass.mesh), 1);
+    this.grass = new Grass(this.scene, this.world);
+    hide.push(this.grass.mesh);
+    this.tokens = new Collectibles(this.scene, this.world);
+    this.hud.lastZone = -1;
+    this.applySettings();
+    this.ui.loading(0.98, 'Warming up shaders');
+    await tick();
+    this.startAttract();
+    this.renderer.r.compile(this.scene, this.renderer.camera);
+    this.ui.loading(1, 'Ready');
+    await tick();
+    this.toMenu();
   }
 
   // ------------------------------------------------------------------ setup

@@ -57,8 +57,8 @@ button { cursor: pointer; border: 0; background: none; color: inherit; }
 .hero-title span { display: block; font-size: clamp(34px, min(6.5vw, 9vh), 84px); letter-spacing: 3px; }
 .hero-title b { display: block; font-size: clamp(34px, min(6.5vw, 9vh), 84px); color: var(--accent); letter-spacing: 3px; text-shadow: 0 0 50px rgba(255,61,46,.45); }
 .hero-title em { display: block; font-style: normal; font-weight: 500; font-size: 13px; letter-spacing: 5px; color: var(--muted); text-transform: uppercase; margin-top: 14px; }
-.menu { display: flex; flex-direction: column; gap: 6px; }
-.menu-item { position: relative; text-align: left; padding: min(12px, 1.3vh) 22px min(12px, 1.3vh) 26px; display: flex; flex-direction: column; gap: 2px; background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,0)); border-left: 3px solid transparent; transition: all .18s ease; animation: slideIn .5s both; animation-delay: calc(var(--i, 0) * 60ms); }
+.menu { display: flex; flex-direction: column; gap: 4px; }
+.menu-item { position: relative; text-align: left; padding: min(9px, 1vh) 22px min(9px, 1vh) 26px; display: flex; flex-direction: column; gap: 2px; background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,0)); border-left: 3px solid transparent; transition: all .18s ease; animation: slideIn .5s both; animation-delay: calc(var(--i, 0) * 60ms); }
 .menu-item .mi-t { font-family: var(--display); font-weight: 700; font-style: italic; font-size: clamp(18px, 3vh, 24px); letter-spacing: 1.5px; text-transform: uppercase; color: #c8ced8; transition: color .18s; }
 .menu-item .mi-s { font-size: 12.5px; color: var(--muted); letter-spacing: .5px; }
 .menu-item.focus { background: linear-gradient(90deg, rgba(255,61,46,.28), rgba(255,61,46,0) 85%); border-left-color: var(--accent); padding-left: 34px; }
@@ -428,3 +428,4 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 [data-fingers="6"] .tz-ml .t-hb, [data-fingers="6"] .tz-mr .t-hold { width: 80px; height: 80px; }
 [data-fingers="6"] .tz-tl .t-hold, [data-fingers="6"] .tz-tl .t-tap, [data-fingers="6"] .tz-tr .t-tap { width: 72px; height: 72px; font-size: 12px; }
 [data-fingers="6"] .t-steer { width: min(28vw, 300px); }
+@media (max-height: 900px) { .press-hint { display: none; } }

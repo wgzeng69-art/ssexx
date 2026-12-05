@@ -1,5 +1,5 @@
 import { fmtTime, ordinal } from '../race/session.js';
-import { ZONE_LIST, ZONES } from '../world/trackData.js';
+import { MAP } from '../world/trackData.js';
 
 // In-race heads-up display: tachometer/speed cluster, minimap, timing tower,
 // event-specific panels (drift, rush hour), messages, countdown.
@@ -69,7 +69,7 @@ export class HUD {
     this.q('.time').textContent = fmtTime(session.state === 'countdown' ? 0 : r.finished ? r.finishTime : session.time);
     this.q('.best-row').style.display = laps > 0 && !session.mode.sprint ? '' : 'none';
     this.q('.best').textContent = fmtTime(r.bestLap);
-    const rec = session.game.save.data.records.timeattack;
+    const rec = session.game.save.data.records[MAP.recordKey || 'timeattack'];
     this.q('.rec-row').style.display = mode === 'timeattack' ? '' : 'none';
     this.q('.rec').textContent = fmtTime(rec);
 
@@ -139,11 +139,12 @@ export class HUD {
 
     // zone toast
     const foot = this.game.onFoot.active ? this.game.onFoot : null;
-    const z = session.game.world.track.zone[(foot || p).track.index];
-    if (z !== this.lastZone) {
-      this.lastZone = z;
+    const trk = session.game.world.track;
+    const z = trk.label[(foot || p).track.index];
+    if (z !== this.lastZone || trk !== this.lastTrack) {
+      this.lastZone = z; this.lastTrack = trk;
       const zn = this.q('.zone-name');
-      zn.textContent = ZONES[ZONE_LIST[z]].label;
+      zn.textContent = trk.placeName((foot || p).track.index);
       zn.classList.remove('show'); void zn.offsetWidth; zn.classList.add('show');
     }
 
@@ -250,8 +251,12 @@ export class HUD {
     c.translate(-p.x, -p.z);
     // water hint
     c.fillStyle = 'rgba(30,90,130,0.35)';
-    c.fillRect(1340, -3000, 3000, 6000);
-    c.fillRect(560, 860, 660, 3000);
+    for (const [x, z, w, h] of MAP.water.rects) c.fillRect(x, z, w, h);
+    c.strokeStyle = 'rgba(30,90,130,0.35)'; c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const r of MAP.water.rivers) {
+      c.lineWidth = r.hw * 2;
+      c.beginPath(); r.pts.forEach(([x, z], k) => (k ? c.lineTo(x, z) : c.moveTo(x, z))); c.stroke();
+    }
     // track
     c.lineCap = 'round'; c.lineJoin = 'round';
     const path = this._path(tr);
@@ -303,7 +308,8 @@ export class HUD {
   }
 
   _path(tr) {
-    if (!this._p2d) {
+    if (!this._p2d || this._p2dTrack !== tr) {
+      this._p2dTrack = tr;
       const path = new Path2D();
       for (let i = 0; i <= tr.N; i += 3) {
         const k = i % tr.N;

@@ -1,5 +1,7 @@
+import { MAP } from '../world/trackData.js';
 import { CARS, CLASSES, PAINTS, FINISHES, WHEEL_STYLES, RIM_COLORS, UPGRADES, STYLE, STRIPE_COLORS, styleKey, carById, effectiveSpec, perfIndex, perfClass } from '../vehicles/carData.js';
 import { VehicleDynamics } from '../vehicles/vehiclePhysics.js';
+import { MAPS, MAP_LIST } from '../world/trackData.js';
 import { MODES, CHAMPIONSHIP, DIFFICULTY, TIMES, CHAMP_POINTS } from '../race/modes.js';
 import { fmtTime, ordinal } from '../race/session.js';
 import { ACTIONS, keyName } from '../core/bindings.js';
@@ -98,7 +100,8 @@ export class UI {
     const items = [
       ['career', 'Championship', champ ? `Round ${champ.round + 1} of ${CHAMPIONSHIP.length}` : 'Four rounds · biggest payout'],
       ['quick', 'Quick Race', 'Circuit · Sprint · Time Attack · Drift · Rush Hour'],
-      ['freeroam', 'Free Roam', 'Explore the island with live traffic'],
+      ['freeroam', 'Free Roam', `Explore ${MAP.name} with live traffic`],
+      ['map', `Map · ${MAP.name}`, MAP.blurb],
       ['shop', 'Shop', 'Dealership, paint, wheels and style parts'],
       ['garage', 'Garage', 'Your cars: upgrade and tune'],
       ['settings', 'Settings', 'Graphics, handling, audio'],
@@ -107,7 +110,7 @@ export class UI {
     const el = this.mount('main', `
       ${this.topbar()}
       <div class="main-left">
-        <div class="hero-title"><span>APEX</span><b>HORIZON</b><em>Open-world racing · Meridian Island</em></div>
+        <div class="hero-title"><span>APEX</span><b>HORIZON</b><em>Open-world racing · ${MAP.name}</em></div>
         <nav class="menu">
           ${items.map(([k, t, s], i) => `<button class="menu-item" data-k="${k}" style="--i:${i}"><span class="mi-t">${t}</span><span class="mi-s">${s}</span></button>`).join('')}
         </nav>
@@ -126,6 +129,7 @@ export class UI {
       if (k === 'career') this.championship();
       else if (k === 'quick') this.events();
       else if (k === 'freeroam') g.startEvent({ mode: 'freeroam', time: 'day', weather: 'clear' });
+      else if (k === 'map') this.maps();
       else if (k === 'shop') g.openGarage(null, { shop: true });
       else if (k === 'garage') g.openGarage();
       else if (k === 'settings') this.settings(() => this.mainMenu());
@@ -158,6 +162,35 @@ export class UI {
     return false;
   }
 
+  // ---------------------------------------------------------------- maps
+  maps() {
+    const g = this.game;
+    const icons = { meridian: '⛰', manila: '▦' };
+    const el = this.mount('events', `
+      ${this.topbar('Choose Map')}
+      <div class="ev-grid">
+        ${MAP_LIST.map((k, i) => { const m = MAPS[k]; return `
+          <button class="card ${MAP.id === k ? 'sel' : ''}" data-map="${k}" style="--i:${i}">
+            <span class="card-tag">${MAP.id === k ? 'CURRENT' : 'MAP'}</span>
+            <span class="card-icon">${icons[k] || '◎'}</span>
+            <span class="card-title">${m.name}</span>
+            <span class="card-desc">${m.blurb}</span>
+          </button>`; }).join('')}
+      </div>
+      <aside class="ev-panel">
+        <h2>${MAP.name}</h2>
+        <p class="muted">Every event, free roam and the championship run on the map you pick here. Switching rebuilds the world, which takes a few seconds.</p>
+        <div class="btn-row"><button class="btn ghost" data-back>Back</button></div>
+      </aside>`);
+    this._menuNav(el, '.card', (b) => {
+      this.sfx('click');
+      const id = b.dataset.map;
+      if (id === MAP.id) this.mainMenu();
+      else g.switchMap(id);
+    });
+    $('[data-back]', el).addEventListener('click', () => { this.sfx('back'); this.mainMenu(); });
+  }
+
   // ---------------------------------------------------------------- quick race
   events() {
     const g = this.game;
@@ -167,7 +200,7 @@ export class UI {
       const m = MODES[cfg.mode];
       const hasLaps = cfg.mode === 'circuit' || cfg.mode === 'timeattack';
       const hasOpp = !m.solo;
-      const rec = g.save.data.records.timeattack;
+      const rec = g.save.data.records[MAP.recordKey || 'timeattack'];
       const optRow = (label, key, options, fmt = (x) => x) => `
         <div class="opt"><label>${label}</label><div class="seg">${options.map((o) => `<button data-opt="${key}" data-v="${o}" class="${String(cfg[key]) === String(o) ? 'on' : ''}">${fmt(o)}</button>`).join('')}</div></div>`;
       const el = this.mount('events', `

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GeoBuilder } from './geomUtil.js';
-import { ZONES, isWaterAt } from './trackData.js';
+import { ZONES, isWaterAt, MAP } from './trackData.js';
+import { buildManila, buildInfill } from './manilaProps.js';
 import { fbm, smoothstep } from '../core/noise.js';
 import { buildTown } from './town.js';
 import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture, makeFoliageAtlas, makeBarkTexture, makeNoiseTexture } from '../render/textures.js';
@@ -24,20 +25,27 @@ export function buildProps(track, terrain, mats) {
 
   const obstacles = []; // collision shapes for walking: {x,z,w,d,yaw} boxes or {x,z,r} circles
   const frontRow = [];
+  const manila = MAP.id === 'manila';
   const lamps = buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow);
   const lots = buildTown(track, terrain, group, mats, r, obstacles, frontRow);
   buildGrandstand(track, group, mats, r);
   buildSigns(track, group);
-  const turbines = buildLandmarks(track, terrain, group, mats, obstacles);
+  let turbines = [], animate = [];
+  if (manila) {
+    const lm = buildManila(track, terrain, group, mats, obstacles);
+    animate = lm.animate;
+    buildInfill(track, terrain, group, mats, rng(77), obstacles, lots);
+  } else turbines = buildLandmarks(track, terrain, group, mats, obstacles);
   buildVegetation(track, terrain, group, chunks, r, lots, obstacles);
-  return { group, chunks, lamps, turbines, obstacles, lots };
+  return { group, chunks, lamps, turbines, obstacles, lots, animate };
 }
 
 function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, frontRow = []) {
   const N = track.N;
   const builders = FACADES.map(() => new GeoBuilder());
   const roofB = new GeoBuilder();
-  const placed = [];
+  const placed = (MAP.reserved || []).map(([x, z, rad]) => [x, z, rad * 2]);
+  const zoneOk = new Set((MAP.buildZones || ['city']).map((k) => ZONES[k].id));
   const fits = (x, z, w, d, yaw) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const pts = [[0, 0], [w / 2, d / 2], [-w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2], [w / 2, 0], [-w / 2, 0], [0, d / 2], [0, -d / 2]];
@@ -53,7 +61,7 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
   const startProtect = (i) => i < 45 || i > N - 25;
   for (const row of [0, 1, 2]) {
     for (let i = 0; i < N; i += 9) {
-      if (track.zone[i] !== ZONES.city.id) continue;
+      if (!zoneOk.has(track.zone[i])) continue;
       for (const side of [-1, 1]) {
         if (startProtect(i) && side === 1) continue;
         if (r() < 0.15) continue;
@@ -63,8 +71,12 @@ function buildBuildingsAndLamps(track, terrain, group, mats, r, obstacles, front
         const x = track.px[i] + track.rx[i] * lat, z = track.pz[i] + track.rz[i] * lat;
         const yaw = Math.atan2(track.tx[i], track.tz[i]);
         if (!fits(x, z, w, d, yaw)) continue;
-        const centre = 1 - smoothstep(150, 500, Math.hypot(x + 150, z + 60));
-        const h = 12 + r() * 30 + centre * (40 + r() * 110) + row * 10;
+        let h;
+        if (MAP.towerBoost) h = MAP.buildingHeight(MAP.towerBoost(x, z), r, row);
+        else {
+          const centre = 1 - smoothstep(150, 500, Math.hypot(x + 150, z + 60));
+          h = 12 + r() * 30 + centre * (40 + r() * 110) + row * 10;
+        }
         const st = Math.floor(r() * FACADES.length);
         const base = terrain.heightAt(x, z) - 1;
         builders[st].box(x, base + h / 2, z, w, h, d, yaw, FACADES[st].tile);
@@ -199,7 +211,7 @@ function buildGrandstand(track, group, mats, r) {
 }
 
 function buildSigns(track, group) {
-  const signs = [
+  const signs = MAP.signs ? MAP.signs.map(([[x, z], lines]) => [track.nearestIndex(x, z, 4).index / track.N, lines]) : [
     [0.08, ['ROUTE 9', 'EXPRESSWAY  →']],
     [0.2, ['SALTLINE COAST', '2 km']],
     [0.36, ['HARBOR SPAN', 'BRIDGE']],
@@ -489,8 +501,21 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
     if (obstacles) obstacles.push({ x, z, r: type === 'rock' ? s * 1.1 : type === 'palm' ? 0.3 * s : 0.45 * s });
   };
   const step = 13;
-  for (let x = -1450; x < 1700; x += step) {
-    for (let z = -1250; z < 1650; z += step) {
+  const T = MAP.terrain;
+  // buildings on a coarse grid so city trees don't grow through them
+  const BG = 8, bgrid = new Set();
+  if (MAP.treeRule) for (const o of obstacles || []) {
+    if (o.r) continue;
+    const rad = Math.hypot(o.w, o.d) / 2 + 2;
+    for (let gx = Math.floor((o.x - rad) / BG); gx <= Math.floor((o.x + rad) / BG); gx++) for (let gz = Math.floor((o.z - rad) / BG); gz <= Math.floor((o.z + rad) / BG); gz++) {
+      const cx = (gx + 0.5) * BG - o.x, cz = (gz + 0.5) * BG - o.z;
+      const c = Math.cos(o.yaw || 0), sn = Math.sin(o.yaw || 0);
+      const lx = cx * c - cz * sn, lz = cx * sn + cz * c;
+      if (Math.abs(lx) < o.w / 2 + 6 && Math.abs(lz) < o.d / 2 + 6) bgrid.add(gx + ',' + gz);
+    }
+  }
+  for (let x = T.x0 + 50; x < T.x0 + T.size - 50; x += step) {
+    for (let z = T.z0 + 50; z < T.z0 + T.size - 50; z += step) {
       const jx = x + (r() - 0.5) * step, jz = z + (r() - 0.5) * step;
       if (isWaterAt(jx, jz)) continue;
       const h = terrain.heightAt(jx, jz);
@@ -502,6 +527,12 @@ function buildVegetation(track, terrain, group, chunks, r, lots = [], obstacles 
       // keep props off the steep cut-and-cover hillside around tunnels (heightfield is coarse there)
       if (near.index >= 0 && track.zone[near.index] === ZONES.tunnel.id && d < 90) continue;
       const slope = terrain.slopeAt(jx, jz);
+      if (MAP.treeRule) {
+        if (bgrid.has(Math.floor(jx / BG) + ',' + Math.floor(jz / BG))) continue;
+        const t = MAP.treeRule(jx, jz, h, d, slope, r);
+        if (t) add(t[0], jx, h, jz, t[1], r() * 6);
+        continue;
+      }
       const city = jx > -760 && jx < 380 && jz > -330 && jz < 210;
       const dens = fbm(jx * 0.006, jz * 0.006, 3) * 0.5 + 0.5;
       const coastal = jx > 1080 && h < 14;

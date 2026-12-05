@@ -3,7 +3,7 @@ import { Track } from './track.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
-import { ZONES, isWaterAt } from './trackData.js';
+import { ZONES, isWaterAt, MAP } from './trackData.js';
 
 // Owns all static world content and its per-frame upkeep (LOD/visibility,
 // animated landmarks, water).
@@ -11,19 +11,23 @@ export class World {
   constructor(scene, mats, progress = () => {}) {
     this.scene = scene;
     this.mats = mats;
-    progress(0.1, 'Surveying the island');
+    progress(0.1, MAP.loading);
     this.track = new Track();
     progress(0.3, 'Sculpting terrain');
     this.terrain = new Terrain(this.track);
     scene.add(this.terrain.mesh, this.terrain.water);
+    this.objects = [this.terrain.mesh, this.terrain.water];
     progress(0.55, 'Paving roads');
     const road = buildRoad(this.track, mats);
     scene.add(road.group);
+    this.objects.push(road.group);
     this.tunnelRanges = road.tunnelInfo.ranges;
     this.terrain.setPortals(road.tunnelInfo.portals);
     progress(0.75, 'Raising the city');
     const props = buildProps(this.track, this.terrain, mats);
     scene.add(props.group);
+    this.objects.push(props.group);
+    this.animators = props.animate || [];
     this.chunks = props.chunks;
     this.turbines = props.turbines;
     // spatial grid of walking obstacles (buildings, lamp posts, landmarks)
@@ -74,6 +78,26 @@ export class World {
     return y;
   }
 
+  // Take everything this world added out of the scene and free GPU memory.
+  dispose() {
+    const geos = new Set(), mats = new Set(), texs = new Set();
+    for (const o of this.objects) {
+      o.parent?.remove(o);
+      o.traverse((m) => {
+        if (m.geometry) geos.add(m.geometry);
+        if (m.userData.lod) for (const g of m.userData.lod) geos.add(g);
+        for (const mt of [].concat(m.material || [])) {
+          mats.add(mt);
+          for (const k of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'bumpMap']) if (mt[k]) texs.add(mt[k]);
+        }
+      });
+    }
+    for (const g of geos) g.dispose();
+    for (const m of mats) m.dispose();
+    for (const t of texs) t.dispose();
+    for (const k of ['facades', 'lampHead', 'lightPool', 'lighthouse', 'townGlow', 'road', 'barrier', 'steel', 'tunnelLight']) delete this.mats[k];
+  }
+
   inTunnel(index) {
     return this.track.zone[index] === ZONES.tunnel.id;
   }
@@ -81,6 +105,7 @@ export class World {
   update(dt, camPos) {
     this.terrain.update(dt);
     for (const t of this.turbines) t.rotation.z += dt * 0.6;
+    for (const a of this.animators) a(dt);
     const dd = this.drawDistance;
     for (const c of this.chunks) {
       const d = Math.hypot(c.userData.center.x - camPos.x, c.userData.center.y - camPos.z);

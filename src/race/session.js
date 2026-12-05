@@ -1,3 +1,4 @@
+import { MAP } from '../world/trackData.js';
 import { Vehicle } from '../vehicles/vehicle.js';
 import { CARS, carById, effectiveSpec, perfIndex } from '../vehicles/carData.js';
 import { AIDriver, DRIVER_NAMES } from './ai.js';
@@ -255,9 +256,9 @@ export class RaceSession {
     const isBest = r.bestLap === lt;
     if (r.lap < laps) this.msg(r.lap === laps - 1 ? 'FINAL LAP' : `LAP ${r.lap + 1}/${laps}`, 'lap', 2.2);
     if (this.cfg.mode === 'timeattack') {
-      const rec = this.game.save.data.records.timeattack;
+      const rec = this.game.save.data.records[MAP.recordKey || 'timeattack'];
       if (rec == null || lt < rec) {
-        this.game.save.data.records.timeattack = lt;
+        this.game.save.data.records[MAP.recordKey || 'timeattack'] = lt;
         this.game.save.save();
         this.newRecord = true;
         this.msg(`NEW RECORD  ${fmtTime(lt)}`, 'record', 3);

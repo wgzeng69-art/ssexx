@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ZONES } from './trackData.js';
+import { ZONES, MAP } from './trackData.js';
 
 // Glowing tokens hidden off the road around the island. They can only be
 // picked up on foot, so getting out of the car is worth it.
@@ -46,7 +46,7 @@ export class Collectibles {
       const beam = new THREE.Mesh(beamGeo, beamMat);
       g.add(gem, beam);
       this.group.add(g);
-      this.items.push({ id: i, x: pos.x, y: pos.y, z: pos.z, g, gem });
+      this.items.push({ id: (MAP.tokenBase || 0) + i, x: pos.x, y: pos.y, z: pos.z, g, gem });
     }
     this.group.visible = false;
   }
@@ -63,7 +63,7 @@ export class Collectibles {
     let got = null;
     for (const it of this.items) {
       if (!it.g.visible) continue;
-      it.gem.rotation.y = t * 1.8 + it.id;
+      it.gem.rotation.y = t * 1.8 + (it.id % 100);
       it.gem.position.y = 1.1 + Math.sin(t * 2.4 + it.id) * 0.15;
       if (walker && !got && Math.abs(walker.x - it.x) < 1.4 && Math.abs(walker.z - it.z) < 1.4 && Math.abs(walker.y - it.y) < 2.5) {
         it.g.visible = false;
