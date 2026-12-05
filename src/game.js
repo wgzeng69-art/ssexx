@@ -305,7 +305,9 @@ export class Game {
     this.env.timeSpeed = cfg.mode === 'freeroam' ? 1 / 30 : 0; // 1 game hour per 30 s in free roam
     this.env.dynamicWeather = cfg.mode === 'freeroam';
     const trafficN = cfg.mode === 'freeroam' ? 14 : cfg.mode === 'traffic' ? 22 : 0;
-    if (trafficN) this.traffic.start(trafficN, p.track.s, p.free ? p : null);
+    // free roam in a city: busy streets, mostly as lightweight far cars
+    const farN = p.free ? ({ low: 45, medium: 75, high: 100, ultra: 130 }[this.renderer.quality] ?? 60) : 0;
+    if (trafficN) this.traffic.start(p.free ? 26 : trafficN, p.track.s, p.free ? p : null, farN);
     this.cam.mode = this.save.settings.camera || 'chase';
     this.cam.snap = true;
     this.state = 'race';

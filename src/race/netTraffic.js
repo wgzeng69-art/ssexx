@@ -1,5 +1,6 @@
 import { Vehicle } from '../vehicles/vehicle.js';
 import { TRAFFIC_SHAPES } from '../vehicles/carData.js';
+import * as THREE from 'three';
 import { ZONES } from '../world/trackData.js';
 
 const CAR_SPEC = { mass: 1500, hp: 180, redline: 6200, idle: 800, gears: 6, vTop: 58, v1: 14, drive: 'FWD', frontW: 0.58, cgH: 0.55, mu: 1.0, brake: 1.0, cdA: 0.75, cl: 0, steer: 0.6, shift: 0.3 };
@@ -8,6 +9,8 @@ const JEEP_SHAPE = { jeepney: true, L: 5.6, W: 1.95, wb: 3.6, R: 0.38 };
 const JEEP_PAINTS = ['chrome', 'chrome', 'chrome', '#c21d1d', '#1f4e9c', '#0fa36b', '#f5c518', '#7b2cbf', '#e8e4da'];
 
 const _p = { x: 0, z: 0 };
+const _q = {};
+const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _sc = new THREE.Vector3(), _pos = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
 // Traffic for a city with a street map: cars and jeepneys drive every
 // street (the race loop is just road 0), keep right, pick a turn at
@@ -22,17 +25,85 @@ export class NetTraffic {
     this.drivers = [];
     this.pool = [];
     this.jeepPool = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 20; i++) {
       const def = TRAFFIC_SHAPES[i % TRAFFIC_SHAPES.length];
       const color = def.colors[Math.floor(Math.random() * def.colors.length)];
-      this.pool.push(this._make({ shape: def.shape, spec: { ...CAR_SPEC }, paint: color, finish: 'gloss', wheel: 'deep', rim: '#9aa0a6', handling: 'arcade', detail: 0, name: 'Traffic' }));
+      const v = this._make({ shape: def.shape, spec: { ...CAR_SPEC }, paint: color, finish: 'gloss', wheel: 'deep', rim: '#9aa0a6', handling: 'arcade', detail: 0, name: 'Traffic' });
+      v.kind = def.kind; v.paintCol = color;
+      this.pool.push(v);
     }
     for (let i = 0; i < 9; i++) {
       const v = this._make({ shape: JEEP_SHAPE, spec: { ...JEEP_SPEC }, paint: JEEP_PAINTS[i % JEEP_PAINTS.length], handling: 'arcade', detail: i < 4 ? 1 : 0, name: 'Jeepney' });
-      v.isJeepney = true;
+      v.isJeepney = true; v.kind = 'jeepney'; v.paintCol = JEEP_PAINTS[i % JEEP_PAINTS.length];
       this.jeepPool.push(v);
     }
     this.active = false;
+    this.agents = [];
+    this.liteCars = []; // agents currently drawn as distant proxies (for the minimap)
+    this._buildProxies(scene);
+  }
+
+  // Distant traffic: one instanced draw for every far car's body, one for
+  // the jeepneys and one for all their lights, so the streets can be busy
+  // without hundreds of full car models.
+  _buildProxies(scene) {
+    const MAX = (this.maxAgents = 160);
+    const col = (g, c) => {
+      const n = g.attributes.position.count, a = new Float32Array(n * 3), cc = new THREE.Color(c);
+      for (let i = 0; i < n; i++) a.set([cc.r, cc.g, cc.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g.toNonIndexed ? g.toNonIndexed() : g;
+    };
+    const box = (w, h, d, x, y, z, c) => col(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+    const merge = (parts) => {
+      let n = 0; for (const g of parts) n += g.attributes.position.count;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), cl = new Float32Array(n * 3);
+      let o = 0;
+      for (const g of parts) {
+        const gi = g.index ? g.toNonIndexed() : g;
+        pos.set(gi.attributes.position.array, o * 3); nor.set(gi.attributes.normal.array, o * 3); cl.set(gi.attributes.color.array, o * 3);
+        o += gi.attributes.position.count;
+      }
+      const m = new THREE.BufferGeometry();
+      m.setAttribute('position', new THREE.BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); m.setAttribute('color', new THREE.BufferAttribute(cl, 3));
+      return m;
+    };
+    // unit car 4.8 x 1.84 x 1.46 (scaled per car); white parts take the paint
+    const wheels = [];
+    for (const [x, z] of [[-0.8, 1.4], [0.8, 1.4], [-0.8, -1.4], [0.8, -1.4]]) wheels.push(box(0.24, 0.62, 0.62, x, 0.31, z, '#151515'));
+    const carG = merge([
+      box(1.84, 0.5, 4.8, 0, 0.55, 0, '#ffffff'),
+      box(1.6, 0.46, 2.3, 0, 1.03, -0.25, '#2a3038'),
+      box(1.5, 0.06, 2.0, 0, 1.28, -0.3, '#ffffff'),
+      ...wheels,
+    ]);
+    const jw = [];
+    for (const [x, z] of [[-0.85, 1.9], [0.85, 1.9], [-0.85, -1.7], [0.85, -1.7]]) jw.push(box(0.26, 0.76, 0.76, x, 0.38, z, '#151515'));
+    const jeepG = merge([
+      box(1.9, 0.75, 5.6, 0, 0.85, 0, '#ffffff'),
+      box(1.95, 0.55, 4.2, 0, 1.5, -0.5, '#20242a'),
+      box(1.98, 0.12, 4.4, 0, 1.85, -0.5, '#ffffff'),
+      box(1.7, 0.45, 1.1, 0, 1.35, 2.35, '#d8dde3'),
+      ...jw,
+    ]);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 });
+    this.proxyCar = new THREE.InstancedMesh(carG, mat, MAX);
+    this.proxyJeep = new THREE.InstancedMesh(jeepG, mat, MAX);
+    // lights: unit car; front pair white, rear pair red
+    const lq = [];
+    for (const sx of [-0.62, 0.62]) {
+      lq.push(col(new THREE.PlaneGeometry(0.34, 0.16).translate(sx, 0.7, 2.41), '#fff4d6'));
+      lq.push(col(new THREE.PlaneGeometry(0.34, 0.16).rotateY(Math.PI).translate(sx, 0.72, -2.41), '#ff2a1a'));
+    }
+    const lightG = merge(lq.map((g) => { g.computeVertexNormals(); return g; }));
+    this.lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+    this.proxyLight = new THREE.InstancedMesh(lightG, this.lightMat, MAX * 2);
+    for (const m of [this.proxyCar, this.proxyJeep, this.proxyLight]) {
+      m.frustumCulled = false; m.count = 0;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(m);
+    }
+    this.proxyCar.setColorAt(0, new THREE.Color()); this.proxyJeep.setColorAt(0, new THREE.Color());
   }
 
   _make(opts) {
@@ -50,73 +121,187 @@ export class NetTraffic {
       this.scene.remove(c.root);
       c.root.traverse((m) => { m.geometry?.dispose(); });
     }
+    for (const m of [this.proxyCar, this.proxyJeep, this.proxyLight]) { this.scene.remove(m); m.geometry.dispose(); m.dispose?.(); }
     this.pool = []; this.jeepPool = [];
   }
 
-  start(count, playerS, focus = null) {
+  // count: how many full cars may be near you at once (they are the ones
+  // you can hit); far: how many lightweight cars fill the streets beyond.
+  start(count, playerS, focus = null, far = 0) {
     this.stop();
-    const nJ = Math.min(this.jeepPool.length, Math.round(count * 0.45));
-    const nC = Math.min(this.pool.length, count);
-    const list = [...this.pool.slice(0, nC), ...this.jeepPool.slice(0, nJ)];
     this.active = true;
     const f = focus ? { x: focus.x, z: focus.z } : this.track.pointAt(playerS, 0, {});
-    for (const car of list) {
-      car.root.visible = true;
-      const d = new NetDriver(car, this);
-      this.cars.push(car);
-      this.drivers.push(d);
+    const nJ = Math.min(this.jeepPool.length, Math.round(count * 0.45));
+    const nC = Math.min(this.pool.length, count);
+    this.freeCars = this.pool.slice(0, nC);
+    this.freeJeeps = this.jeepPool.slice(0, nJ);
+    const total = Math.min(this.maxAgents, nC + nJ + far);
+    const jeepShare = (nJ / Math.max(1, nC + nJ)) * 0.8;
+    for (let k = 0; k < total; k++) {
+      const jeep = Math.random() < jeepShare;
+      const def = TRAFFIC_SHAPES[Math.floor(Math.random() * TRAFFIC_SHAPES.length)];
+      const proxy = {
+        x: 0, y: 0, z: 0, heading: 0, isLite: true, isJeepney: jeep,
+        dims: jeep ? { L: 5.6, W: 1.95, H: 2.2 } : { L: def.shape.L, W: def.shape.W, H: def.shape.roofY },
+        dyn: { u: 0, r: 0, speed: 0 }, input: { throttle: 0, brake: 0, steer: 0 }, indicator: 0,
+        nav: { road: null, i: 0 },
+        kind: jeep ? 'jeepney' : def.kind,
+        color: new THREE.Color(jeep ? JEEP_PAINTS[k % JEEP_PAINTS.length].replace('chrome', '#c9ced6') : def.colors[Math.floor(Math.random() * def.colors.length)]),
+      };
+      const ag = { proxy, full: null };
+      ag.driver = new NetDriver(proxy, this);
+      this.agents.push(ag);
     }
-    for (const d of this.drivers) this._respawn(d, f, true);
+    // the closest ones first get the full cars
+    for (const ag of this.agents) this._place(ag, f, 20, 400, true);
+    this._assign(f, true);
   }
 
   stop() {
-    for (const c of this.cars) c.root.visible = false;
-    this.cars = []; this.drivers = [];
+    for (const ag of this.agents) if (ag.full) ag.full.root.visible = false;
+    for (const c of [...this.pool, ...this.jeepPool]) c.root.visible = false;
+    this.agents = [];
+    this.cars = []; this.drivers = []; this.liteCars = [];
     this.active = false;
+    if (this.proxyCar) { this.proxyCar.count = 0; this.proxyJeep.count = 0; this.proxyLight.count = 0; }
   }
 
-  // Put a driver somewhere on the street map within a ring around the focus.
-  _respawn(d, focus, initial = false) {
-    const net = this.net, car = d.car;
-    for (let tries = 0; tries < 40; tries++) {
+  // Put an agent (as a far proxy) on the street map within a ring around
+  // the focus, mostly on highways and avenues.
+  _place(ag, focus, rMin, rMax, initial = false) {
+    if (ag.full) this._release(ag);
+    const net = this.net, d = ag.driver, car = ag.proxy;
+    const W = [1, 1, 0.6, 0.3, 0.05, 0.015, 0.4];
+    for (let tries = 0; tries < 50; tries++) {
       const a = Math.random() * Math.PI * 2;
-      const r = initial ? 30 + Math.random() * 380 : 200 + Math.random() * 230;
+      const r = rMin + Math.random() * (rMax - rMin); // denser close in
       const n = net.nearest(focus.x + Math.cos(a) * r, focus.z + Math.sin(a) * r, 2);
       if (!n || n.dist > 40) continue;
       const rd = n.road;
       if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
-      // mostly on the main roads; side streets get the odd car
-      if (net.city && rd.cls >= 4 && tries < 30 && Math.random() < 0.8) continue;
+      if (net.city && tries < 42 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;
       const dir = rd.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
-      const x = rd.px[n.i], z = rd.pz[n.i];
-      let clear = true;
-      for (const o of this.cars) if (o !== car && Math.hypot(o.x - x, o.z - z) < 22) { clear = false; break; }
-      if (!clear) continue;
-      d.setRoad(rd, n.i, dir, Math.random() < 0.5 ? 0 : 1);
+      d.setRoad(rd, n.i, dir, Math.floor(Math.random() * 4));
       const lat = d.lat(n.i);
-      car.x = x + rd.rx[n.i] * lat; car.z = z + rd.rz[n.i] * lat; car.y = rd.py[n.i];
+      const x = rd.px[n.i] + rd.rx[n.i] * lat, z = rd.pz[n.i] + rd.rz[n.i] * lat;
+      let clear = true;
+      for (const o of this.agents) {
+        if (o === ag || !o.proxy.nav.road) continue;
+        const c = o.full || o.proxy;
+        if ((c.x - x) ** 2 + (c.z - z) ** 2 < 100) { clear = false; break; }
+      }
+      if (!clear) continue;
+      car.x = x; car.z = z; car.y = rd.py[n.i];
       car.heading = Math.atan2(rd.tx[n.i] * dir, rd.tz[n.i] * dir);
-      car.dyn.reset();
-      car.dyn.u = d.cruise * 0.8;
-      car.track.index = rd.loop ? n.i : car.track.index;
-      if (rd.loop) this.track.project(car.x, car.z, n.i, car.track);
-      else { car.track.lat = 1e3; car.track.grade = 0; }
-      car.pitch = car.roll = car.pitchV = car.rollV = 0;
-      car.nearMissArmed = true;
-      d.stuck = 0;
+      car.dyn.u = d.cruise * (initial ? 0.6 + Math.random() * 0.4 : 0.85);
+      d.stuck = 0; d.stopT = 0;
       return true;
     }
     return false;
   }
 
+  // a near agent takes over a full car (so it can be hit and has detail)
+  _attach(ag) {
+    const p = ag.proxy, list = p.isJeepney ? this.freeJeeps : this.freeCars;
+    if (!list.length) return false;
+    let k = list.findIndex((v) => v.kind === p.kind);
+    if (k < 0) k = 0;
+    const car = list.splice(k, 1)[0];
+    if (!p.isJeepney && car.model && car.model.mats && car.model.mats.paint) car.model.mats.paint.color.copy(p.color);
+    else p.color.set(String(car.paintCol).replace('chrome', '#c9ced6'));
+    p.kind = car.kind;
+    const rd = p.nav.road;
+    car.nav.road = rd; car.nav.i = p.nav.i;
+    car.x = p.x; car.z = p.z; car.y = p.y; car.heading = p.heading;
+    car.dyn.reset(); car.dyn.u = p.dyn.u;
+    if (rd.loop) this.track.project(car.x, car.z, p.nav.i, car.track);
+    else { car.track.lat = 1e3; car.track.grade = 0; }
+    car.pitch = car.roll = car.pitchV = car.rollV = 0;
+    car.nearMissArmed = true;
+    car.root.visible = true;
+    ag.full = car; ag.driver.car = car; ag.driver.jeep = !!car.isJeepney;
+    return true;
+  }
+
+  // ...and gives it back when it is far away again
+  _release(ag) {
+    const car = ag.full, p = ag.proxy;
+    p.x = car.x; p.z = car.z; p.y = car.y; p.heading = car.heading;
+    p.dyn.u = Math.max(0, car.dyn.u);
+    p.nav.road = car.nav.road; p.nav.i = car.nav.i;
+    car.root.visible = false;
+    (car.isJeepney ? this.freeJeeps : this.freeCars).push(car);
+    ag.full = null; ag.driver.car = p; ag.driver.jeep = p.isJeepney;
+  }
+
+  _assign(focus, initial = false) {
+    const d2 = (ag) => { const c = ag.full || ag.proxy; return (c.x - focus.x) ** 2 + (c.z - focus.z) ** 2; };
+    for (const ag of this.agents) if (ag.full && d2(ag) > 175 * 175) this._release(ag);
+    const near = this.agents.filter((ag) => !ag.full && ag.proxy.nav.road && d2(ag) < (initial ? 160 : 135) ** 2);
+    near.sort((a, b) => d2(a) - d2(b));
+    for (const ag of near) this._attach(ag);
+    this.cars = this.agents.filter((ag) => ag.full).map((ag) => ag.full);
+    this.drivers = this.agents.filter((ag) => ag.full).map((ag) => ag.driver);
+  }
+
   update(dt, ctx, player, focus = player) {
     if (!this.active) return;
-    for (const d of this.drivers) {
-      const c = d.car;
+    this._assignT = (this._assignT || 0) - dt;
+    if (this._assignT <= 0) { this._assignT = 0.25; this._assign(focus); }
+    const lite = (this.liteCars = []);
+    for (const ag of this.agents) if (!ag.full) lite.push(ag.proxy);
+    const all = { ...ctx, cars: lite.length ? [...ctx.cars, ...lite] : ctx.cars };
+    for (const ag of this.agents) {
+      const d = ag.driver, c = ag.full || ag.proxy;
       const far = Math.hypot(c.x - focus.x, c.z - focus.z);
-      if (far > 480 || (d.dead && far > 90) || (d.stuck > 14 && far > 40) || d.stuck > 40) { this._respawn(d, focus); continue; }
-      d.update(dt, ctx);
+      if (far > 440 || (d.dead && far > 90) || (d.stuck > 14 && far > 40) || d.stuck > 40) { this._place(ag, focus, 230, 420); continue; }
+      d.update(dt, all);
+      if (!ag.full) this._liteStep(ag, dt);
+    }
+    this._drawProxies();
+  }
+
+  // kinematic driving for a far car: speed from the driver's pedals, steer
+  // straight at its lane target, height from the road
+  _liteStep(ag, dt) {
+    const p = ag.proxy, d = ag.driver, inp = p.input;
+    const acc = inp.throttle * (p.isJeepney ? 4 : 6) - inp.brake * 8;
+    p.dyn.u = Math.max(0, p.dyn.u + acc * dt);
+    if (inp.brake > 0.5 && p.dyn.u < 0.5) p.dyn.u = 0;
+    p.dyn.speed = p.dyn.u;
+    const t = d._target(4 + p.dyn.u * 0.35, _p);
+    const dx = t.x - p.x, dz = t.z - p.z;
+    if (dx * dx + dz * dz > 0.01) {
+      let dh = Math.atan2(dx, dz) - p.heading;
+      while (dh > Math.PI) dh -= Math.PI * 2;
+      while (dh < -Math.PI) dh += Math.PI * 2;
+      p.heading += dh * Math.min(1, dt * 6);
+    }
+    p.x += Math.sin(p.heading) * p.dyn.u * dt;
+    p.z += Math.cos(p.heading) * p.dyn.u * dt;
+    const q = this.net.local(p.nav.road, p.nav.i, p.x, p.z, _q, 3);
+    p.nav.i = q.i;
+    p.y += (q.y - p.y) * Math.min(1, dt * 10);
+  }
+
+  _drawProxies() {
+    let nc = 0, nj = 0, nl = 0;
+    for (const p of this.liteCars) {
+      const L = p.dims.L, s = p.isJeepney ? 1 : L / 4.8;
+      _q4.setFromAxisAngle(_up, p.heading);
+      _sc.set(p.isJeepney ? 1 : p.dims.W / 1.84, p.isJeepney ? 1 : p.dims.H / 1.46, s);
+      _pos.set(p.x, p.y, p.z);
+      _m4.compose(_pos, _q4, _sc);
+      if (p.isJeepney) { this.proxyJeep.setMatrixAt(nj, _m4); this.proxyJeep.setColorAt(nj++, p.color); }
+      else { this.proxyCar.setMatrixAt(nc, _m4); this.proxyCar.setColorAt(nc++, p.color); }
+      if (p.isJeepney) { _sc.set(1.05, 1.25, 5.6 / 4.8); _m4.compose(_pos, _q4, _sc); }
+      this.proxyLight.setMatrixAt(nl++, _m4);
+    }
+    this.proxyCar.count = nc; this.proxyJeep.count = nj; this.proxyLight.count = nl;
+    for (const m of [this.proxyCar, this.proxyJeep, this.proxyLight]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
 
@@ -166,16 +351,21 @@ class NetDriver {
     const CLS = [21, 16, 14, 12, 9, 7, 12];
     const base = rd.loop ? (this.track.zone[i] === ZONES.highway.id ? 24 : 17) : rd.cls !== undefined ? CLS[rd.cls] : w >= 15 ? 15 : w >= 12 ? 13 : 10.5;
     this.cruise = (base + Math.random() * 3) * (this.jeep ? 0.82 : 1);
-    if (this.jeep) this.laneK = 1; // jeepneys hug the kerb
   }
 
-  // lateral offset on the road for our lane (keep right)
+  // lateral offset on the road for our lane (keep right): wide roads get a
+  // lane per ~3.4 m; laneK counts from the inside lane, jeepneys keep to
+  // the kerb lane
   lat(i, rd = this.car.nav.road, dir = this.dir) {
     const w = rd.width[i];
-    if (rd.oneway) return w >= 6.5 ? (this.laneK ? 0.22 : -0.18) * w : 0;
-    const two = w >= 14;
-    const off = two ? (this.laneK ? 0.375 : 0.125) * w : 0.25 * w;
-    return off * dir;
+    if (rd.oneway) {
+      const n = Math.max(1, Math.round(w / 3.4));
+      const k = this.jeep ? n - 1 : Math.min(n - 1, this.laneK);
+      return (-0.5 + (k + 0.5) / n) * w * 0.94;
+    }
+    const n = Math.max(1, Math.round(w / 2 / 3.4));
+    const k = this.jeep ? n - 1 : Math.min(n - 1, this.laneK);
+    return ((k + 0.5) / n) * w * 0.5 * 0.95 * dir;
   }
 
   // samples ahead (in our direction) from i to j on road rd
