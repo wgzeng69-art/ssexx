@@ -260,7 +260,9 @@ export class Game {
 
   // cities with a street map get traffic (and jeepneys) on every street
   _makeTraffic() {
-    return this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
+    const t = this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
+    t.cam = this.renderer.camera; // stuck cars are only cleared away out of sight
+    return t;
   }
 
   // people on the pavements of city maps
@@ -784,7 +786,7 @@ export class Game {
     s.update(dt, controls);
     if (this.peds?.active) {
       const foot = this.onFoot.active ? this.onFoot : null;
-      this.peds.update(dt, foot || p, foot ? this.traffic.cars : [p, ...this.traffic.cars], foot);
+      this.peds.update(dt, foot || p, foot ? this.traffic.cars : [p, ...this.traffic.cars], foot, this.renderer.camera);
     }
     if (!s.attract && this.state === 'race') {
       if (p.wallHit > 3) this.input.rumble(1, 0.7, 220);

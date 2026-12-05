@@ -59,6 +59,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     const walkProf = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
     const plainProf = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
     rd.par = new Uint8Array(N); // parapet bits per sample: 1 left, 2 right
+    rd.kerb = new Uint8Array(N); // pavement built, same bits (pedestrians keep to these)
     for (const side of [-1, 1]) {
       const flush = (a, b, mode) => {
         if (b - a < 1) return;
@@ -93,6 +94,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
           }
           mode = open ? 0 : dk ? 2 : 1;
           if (mode === 2) rd.par[i] |= side < 0 ? 1 : 2;
+          if (mode === 1 && walkW) rd.kerb[i] |= side < 0 ? 1 : 2;
         }
         if (mode !== runMode) {
           if (runMode) flush(runStart, mode ? i : i - 1, runMode);

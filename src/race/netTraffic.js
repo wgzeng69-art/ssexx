@@ -172,7 +172,7 @@ export class NetTraffic {
     if (ag.full) this._release(ag);
     const net = this.net, d = ag.driver, car = ag.proxy;
     const W = [1, 1, 0.6, 0.3, 0.05, 0.015, 0.4];
-    for (let tries = 0; tries < 50; tries++) {
+    for (let tries = 0; tries < 70; tries++) {
       const a = Math.random() * Math.PI * 2;
       const r = rMin + Math.random() * (rMax - rMin); // denser close in
       const n = net.nearest(focus.x + Math.cos(a) * r, focus.z + Math.sin(a) * r, 2);
@@ -180,11 +180,13 @@ export class NetTraffic {
       const rd = n.road;
       if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
-      if (net.city && tries < 42 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;
+      if (net.city && tries < 55 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;
       const dir = rd.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
       d.setRoad(rd, n.i, dir, Math.floor(Math.random() * 4));
       const lat = d.lat(n.i);
       const x = rd.px[n.i] + rd.rx[n.i] * lat, z = rd.pz[n.i] + rd.rz[n.i] * lat;
+      // new arrivals appear out of sight when possible (no popping in ahead of you)
+      if (!initial && tries < 60 && this._seen(x, z)) continue;
       let clear = true;
       for (const o of this.agents) {
         if (o === ag || !o.proxy.nav.road) continue;
@@ -219,6 +221,7 @@ export class NetTraffic {
     else { car.track.lat = 1e3; car.track.grade = 0; }
     car.pitch = car.roll = car.pitchV = car.rollV = 0;
     car.nearMissArmed = true;
+    car.carHit = 0; ag.driver._hit = 0; ag.driver.rec = null;
     car.root.visible = true;
     ag.full = car; ag.driver.car = car; ag.driver.jeep = !!car.isJeepney;
     return true;
@@ -231,6 +234,7 @@ export class NetTraffic {
     p.dyn.u = Math.max(0, car.dyn.u);
     p.nav.road = car.nav.road; p.nav.i = car.nav.i;
     car.root.visible = false;
+    ag.driver.rec = null; ag.driver._hit = 0;
     (car.isJeepney ? this.freeJeeps : this.freeCars).push(car);
     ag.full = null; ag.driver.car = p; ag.driver.jeep = p.isJeepney;
   }
@@ -255,11 +259,22 @@ export class NetTraffic {
     for (const ag of this.agents) {
       const d = ag.driver, c = ag.full || ag.proxy;
       const far = Math.hypot(c.x - focus.x, c.z - focus.z);
-      if (far > 440 || (d.dead && far > 90) || (d.stuck > 14 && far > 40) || d.stuck > 40) { this._place(ag, focus, 230, 420); continue; }
+      // recycle cars that are far away, or stuck / at a dead end, but only out of sight
+      const hidden = !this._seen(c.x, c.z);
+      if (far > 440 || (hidden && ((d.dead && far > 60) || (d.stuck > 8 && far > 25)))) { this._place(ag, focus, 230, 420); continue; }
       d.update(dt, all);
       if (!ag.full) this._liteStep(ag, dt);
     }
     this._drawProxies();
+  }
+
+  // roughly in the camera's view?
+  _seen(x, z) {
+    const cam = this.cam;
+    if (!cam) return false;
+    const e = cam.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1;
+    const dx = x - cam.position.x, dz = z - cam.position.z, d = Math.hypot(dx, dz);
+    return d < 700 && -(dx * e[8] + dz * e[10]) / l > d * 0.45 - 8;
   }
 
   // kinematic driving for a far car: speed from the driver's pedals, steer
@@ -423,7 +438,13 @@ class NetDriver {
   }
 
   update(dt, ctx) {
-    const car = this.car, nav = car.nav, rd = nav.road, i = nav.i;
+    const car = this.car;
+    // just been hit: stop, then straighten back into the lane and carry on
+    const hit = car.carHit || 0;
+    if (hit > (this._hit || 0) + 1.5) this.rec = { t: 0, u: 0, wait: 0, goal: null };
+    this._hit = hit;
+    if (this.rec && this._recover(dt, ctx)) return;
+    const nav = car.nav, rd = nav.road, i = nav.i;
     const speed = car.dyn.u;
     // reached the planned junction: carry on along the new road
     if (this.plan && this._ahead(rd, i, this.plan.link.i, this.dir) <= 1) {
@@ -490,6 +511,48 @@ class NetDriver {
     // stuck (blocked or wedged) counter
     if (speed < 0.6 && vt > 2) this.stuck += dt; else if (speed > 2) this.stuck = 0;
     if (this.dead) this.stuck += dt;
+  }
+
+  // returns true while recovering (it drives the car itself)
+  _recover(dt, ctx) {
+    const car = this.car, r = this.rec, rd = car.nav.road, inp = car.input;
+    r.t += dt;
+    inp.throttle = 0; inp.steer = 0; inp.handbrake = false; inp.brake = 1;
+    car.indicator = 0;
+    if (!rd) { this.rec = null; return false; }
+    if (r.t < 0.8) return true; // come to a stop
+    if (!r.goal) {
+      // our lane, a few metres on from where we ended up
+      let bi = 0, bd = 1e9;
+      for (let k = 0; k < rd.N; k++) { const d = (rd.px[k] - car.x) ** 2 + (rd.pz[k] - car.z) ** 2; if (d < bd) { bd = d; bi = k; } }
+      const i = Math.max(0, Math.min(rd.N - 1, bi + this.dir * Math.max(1, Math.round(2.5 / rd.step))));
+      const lt = this.lat(i);
+      const g = { x: rd.px[i] + rd.rx[i] * lt, z: rd.pz[i] + rd.rz[i] * lt, h: Math.atan2(rd.tx[i] * this.dir, rd.tz[i] * this.dir), x0: car.x, z0: car.z, h0: car.heading, i };
+      const dist = Math.hypot(g.x - car.x, g.z - car.z);
+      let dh = g.h - car.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      if (dist < 1.2 && Math.abs(dh) < 0.3) { this.rec = null; return false; } // still fine: just drive on
+      if (dist > 14) { this.rec = null; this.stuck = 99; return false; } // thrown far: cleared away once out of sight
+      g.dh = dh;
+      r.goal = g;
+    }
+    const g = r.goal;
+    // wait while another car sits where we want to be
+    for (const o of ctx.cars) {
+      if (o === car || !o.dims) continue;
+      if ((o.x - g.x) ** 2 + (o.z - g.z) ** 2 < 3.2 * 3.2 && (o.x - car.x) ** 2 + (o.z - car.z) ** 2 > 1) {
+        r.wait += dt;
+        if (r.wait > 5) { this.rec = null; this.stuck = 99; }
+        return true;
+      }
+    }
+    // ease back into the lane
+    r.u = Math.min(1, r.u + dt / 1.3);
+    const e = r.u * r.u * (3 - 2 * r.u);
+    car.x = g.x0 + (g.x - g.x0) * e; car.z = g.z0 + (g.z - g.z0) * e;
+    car.heading = g.h0 + g.dh * e;
+    car.dyn.u = 0; car.dyn.v = 0; car.dyn.r = 0;
+    if (r.u >= 1) { car.nav.i = g.i; this.rec = null; this.stuck = 0; car.dyn.u = 1.5; inp.brake = 0; }
+    return true;
   }
 
   // +1 = turning right, -1 = left (for the indicator)
