@@ -584,7 +584,8 @@ export class UI {
           <button class="menu-item" data-k="photo"><span class="mi-t">Photo Mode</span></button>
           <button class="menu-item" data-k="settings"><span class="mi-t">Settings</span></button>
           <button class="menu-item" data-k="controls"><span class="mi-t">Controls</span></button>
-          <button class="menu-item" data-k="quit"><span class="mi-t">Quit to Menu</span></button>
+          ${sess.cfg.mode === 'freeroam' ? '<button class="menu-item" data-k="garage"><span class="mi-t">Garage</span></button><button class="menu-item" data-k="shop"><span class="mi-t">Shop</span></button>' : ''}
+          <button class="menu-item" data-k="quit"><span class="mi-t">${sess.cfg.mode === 'freeroam' ? 'Main Menu' : 'Quit Race'}</span></button>
         </nav>
       </div>`, 'dim');
     this._menuNav(el, '.menu-item', (b) => {
@@ -598,7 +599,8 @@ export class UI {
       else if (k === 'photo') { g.resume(); g.enterPhoto(); }
       else if (k === 'settings') this.settings(() => this.pause());
       else if (k === 'controls') this.controls(() => this.pause());
-      else if (k === 'quit') g.quitToMenu();
+      else if (k === 'garage' || k === 'shop') { const pose = g._pose(); g.openGarage(() => g.toWorld(pose), { shop: k === 'shop' }); }
+      else if (k === 'quit') { if (sess.cfg.mode === 'freeroam') g.quitToMenu(); else { g._endSession(); g.toWorld(); } }
     });
   }
 

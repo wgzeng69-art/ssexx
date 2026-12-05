@@ -100,7 +100,7 @@ export class Game {
     this.renderer.r.compile(this.scene, this.renderer.camera);
     this.ui.loading(1, 'Ready');
     await tick();
-    this.toMenu();
+    this.toWorld();
     // audio needs a user gesture
     // iOS only allows audio to start from touchend / click / keydown, so listen to all of them
     // and keep trying until the audio context is really running.
@@ -162,7 +162,7 @@ export class Game {
     this.renderer.r.compile(this.scene, this.renderer.camera);
     this.ui.loading(1, 'Ready');
     await tick();
-    this.toMenu();
+    this.toWorld();
   }
 
   // ------------------------------------------------------------------ setup
@@ -298,6 +298,18 @@ export class Game {
     this.cam.snap = true;
   }
 
+  // no title screen: the game opens in free roam. `pose` puts the car back
+  // where it was (coming back from the garage or shop)
+  toWorld(pose) {
+    this.startEvent({ mode: 'freeroam', time: pose ? pose.time : 'day', weather: pose ? pose.weather : 'clear', pose });
+  }
+
+  _pose() {
+    const p = this.session && this.session.player;
+    if (!p || this.session.attract) return null;
+    return { x: p.x, z: p.z, heading: p.heading, time: this.env.time, weather: this.env.weather };
+  }
+
   toMenu() {
     this.state = 'menu';
     this.hud.show(false);
@@ -320,6 +332,10 @@ export class Game {
     // free roam on a city map: leave the race loop and drive any street
     p.free = cfg.mode === 'freeroam' && !!this.world.net;
     if (this.world.city) this._citySpawn(p);
+    if (cfg.pose && p.free) {
+      const q = this.world.nearestRoadPose(cfg.pose.x, cfg.pose.z, cfg.pose.heading, 400);
+      if (q) p.placeFree(this.world.track, q.x, q.z, q.y, q.heading);
+    }
     this._applyAids(p);
     this.rewindBuf.length = 0;
     this.cam.lookBack = false;
