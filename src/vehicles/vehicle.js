@@ -94,7 +94,11 @@ export class Vehicle {
     // grade along our heading
     const along = Math.sin(this.heading) * t.tx + Math.cos(this.heading) * t.tz;
     const grade = t.grade * along;
+    // a wrecked engine loses power
+    const thr = this.input.throttle;
+    if (this.damage > 0.7) this.input.throttle = thr * Math.max(0.25, 1 - (this.damage - 0.7) * 2.5);
     this.dyn.step(h, this.input, grade, this.gripScale);
+    this.input.throttle = thr;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const lx = fz, lz = -fx;
     this.x += (fx * this.dyn.u + lx * this.dyn.v) * h;
@@ -121,6 +125,8 @@ export class Vehicle {
       this.y = q.y;
       t.lat = 1e3; t.grade = 0;
       t.tx = n.road.tx[q.i]; t.tz = n.road.tz[q.i];
+      // knocked off its lane (a crash): buildings, posts and walls stop it too
+      if (tr.world && q.edge > -1.5) this._obstacles(tr.world);
     }
   }
 
@@ -268,6 +274,28 @@ export class Vehicle {
           nx = ux * c + uz * s; nz = -ux * s + uz * c;
         }
         // nx,nz point away from the obstacle: the wall normal points into it
+        this.x += nx * pen; this.z += nz * pen;
+        this.worldVel(_v);
+        const vn = -(_v.x * nx + _v.z * nz);
+        if (vn > 0) this._hit(-nx, -nz, 0, vn, 0.25);
+      }
+    }
+    // the circles leave the body's corners uncovered: push corners out of boxes too
+    const L = this.dims.L * 0.5, Wd = this.dims.W * 0.5;
+    for (let q = 0; q < 4; q++) {
+      const a = q < 2 ? L : -L, b = q % 2 ? Wd : -Wd;
+      const px = this.x + fx * a + fz * b, pz = this.z + fz * a - fx * b;
+      for (const o of world.obstaclesNear(px, pz)) {
+        if (o.r || (o.y0 !== undefined && o.y0 > this.y + 3) || (o.top !== undefined && this.y > o.top - 0.5)) continue;
+        if (o.h !== undefined && o.h < this.y + 0.3) continue;
+        const c = Math.cos(o.yaw || 0), sn = Math.sin(o.yaw || 0);
+        const dx = px - o.x, dz = pz - o.z;
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+        const ex = o.w * 0.5 - Math.abs(lx), ez = o.d * 0.5 - Math.abs(lz);
+        if (ex <= 0 || ez <= 0) continue;
+        let ux, uz, pen;
+        if (ex < ez) { ux = Math.sign(lx) || 1; uz = 0; pen = ex; } else { ux = 0; uz = Math.sign(lz) || 1; pen = ez; }
+        const nx = ux * c + uz * sn, nz = -ux * sn + uz * c;
         this.x += nx * pen; this.z += nz * pen;
         this.worldVel(_v);
         const vn = -(_v.x * nx + _v.z * nz);
