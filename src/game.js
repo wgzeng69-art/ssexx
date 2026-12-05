@@ -672,7 +672,7 @@ export class Game {
         for (let i = 0; i < n && buf.length > 1; i++) q = buf.pop();
         if (q) {
           this._lastQ = q;
-          p.x = q.x; p.y = q.y; p.z = q.z; p.heading = q.h;
+          p.x = q.x; p.y = q.y; p.z = q.z; p.heading = q.h; p._inside = undefined;
           p.dyn.u = q.u; p.dyn.v = q.v; p.dyn.r = q.r; p.dyn.steerAngle = q.st; p.dyn.gear = q.g; p.dyn.rpm = q.rpm;
           const ni = p.free ? this.world.track.nearestIndex(p.x, p.z, 3).index : -1;
           this.world.track.project(p.x, p.z, ni >= 0 ? ni : p.track.index, p.track);

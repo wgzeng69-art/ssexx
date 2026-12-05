@@ -48,6 +48,7 @@ export class Vehicle {
   }
 
   placeAt(trackObj, s, lat) {
+    this._inside = undefined;
     const p = trackObj.pointAt(s, lat, {});
     this.x = p.x; this.z = p.z; this.y = p.y;
     this.heading = p.heading;
@@ -60,6 +61,7 @@ export class Vehicle {
 
   // drop the car at a world position (free-driving cars only)
   placeFree(trackObj, x, z, y, heading) {
+    this._inside = undefined;
     this.x = x; this.z = z; this.y = y; this.heading = heading;
     this.dyn.reset();
     const r = trackObj.nearestIndex(x, z, 3);
@@ -127,36 +129,58 @@ export class Vehicle {
   // river edge stop the car.
   _freeStep(h, tr, ox, oz) {
     const t = this.track, g = this.ground;
+    const prevIndex = t.index;
     // drifted far from the loop: find the nearest loop sample again
     if (Math.abs(t.lat) > 45 && ++this._reacq % 8 === 0) {
       const r = tr.nearestIndex(this.x, this.z, 3);
       if (r.index >= 0) tr.project(this.x, this.z, r.index, t);
     }
+    if (Math.abs(tr.deltaS(prevIndex * tr.step, t.index * tr.step)) > 60) this._inside = undefined;
     const zone = tr.zone[t.index];
     const deck = zone === ZONES.bridge.id || zone === ZONES.tunnel.id;
-    if (deck && Math.abs(t.lat) < t.halfW + 14) {
+    // the loop's barriers (kerb rail, jersey wall, parapet) are solid from
+    // both sides, except where a side street opens them
+    const bar = t.halfW + (zone === ZONES.city.id ? 0.85 : zone === ZONES.tunnel.id ? 1.0 : 0.6);
+    const jn = tr.net.roads[0].junction[t.index];
+    const open = zone !== ZONES.tunnel.id && (jn & (t.lat < 0 ? 1 : 2));
+    if (this._inside === undefined || Math.abs(t.lat) > bar + 20) this._inside = Math.abs(t.lat) < bar;
+    if (!open && Math.abs(t.lat) < bar + 8) this._walls(h, this._inside ? bar - 0.4 : bar + 0.4, !this._inside);
+    if (open) this._inside = Math.abs(t.lat) < bar;
+    if (deck && this._inside) {
       this.y = t.y; g.road = tr.net.roads[0]; g.name = null;
-      this._walls(h);
       return;
     }
     let y, onRoad = false;
     g.road = null; g.name = null;
-    if (Math.abs(t.lat) < t.halfW + 0.8) { y = t.y; onRoad = true; g.road = tr.net.roads[0]; }
+    if (this._inside && Math.abs(t.lat) < t.halfW + 0.8) { y = t.y; onRoad = true; g.road = tr.net.roads[0]; }
     const n = tr.net.nearest(this.x, this.z, 1, -1, this._nn);
-    if (n && n.edge < 0.8 && (!onRoad || n.road.id)) {
+    if (n && n.edge < 0.8 && (!onRoad || n.road.id) && (n.road.id || this._inside)) {
       if (!onRoad) y = n.y;
       onRoad = true;
       if (n.road.id) { g.road = n.road; g.name = n.road.name; }
     }
-    if (!onRoad) {
+    // sidewalks are solid ground a kerb's height above the road (the car
+    // mounts them instead of sinking into the slab)
+    let walk = false;
+    if (!onRoad && n) {
+      const rd = n.road, bit = n.lat < 0 ? 1 : 2;
+      const w0 = rd.loop ? 0.35 : 0.3, w1 = rd.loop ? 5.95 : 4.6;
+      const hasWalk = !rd.loop || tr.zone[n.i] === ZONES.city.id;
+      if (hasWalk && n.edge > w0 - 0.3 && n.edge < w1 && !(rd.junction[n.i] & bit) && (!rd.loop || !this._inside)) { y = n.y + 0.2; walk = true; }
+    }
+    if (!onRoad && !walk) {
       t.grade = 0;
       if (isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
       y = tr.world ? tr.world.terrain.heightAt(this.x, this.z) : t.y;
-    } else if (g.road && !g.road.loop) t.grade = 0;
+    } else if (walk) t.grade = 0;
+    else if (g.road && !g.road.loop) t.grade = 0;
+    // no driving off a ledge or up a step (bridge ends, ramps, kerbs of
+    // raised ground): treat a sudden height change as a wall
+    if (y - this.y > 0.9 || y - this.y < -1.1) { this._bounce(ox, oz, h); return; }
     // stay inside the map
     const T = MAP.terrain;
     if (this.x < T.x0 + 30 || this.x > T.x0 + T.size - 30 || this.z < T.z0 + 30 || this.z > T.z0 + T.size - 30) { this._bounce(ox, oz, h); return; }
-    this.y += (y - this.y) * (onRoad ? 1 : Math.min(1, h * 14));
+    this.y += (y - this.y) * (onRoad ? 1 : Math.min(1, h * (walk ? 20 : 14)));
     if (tr.world) this._obstacles(tr.world);
   }
 
@@ -224,18 +248,19 @@ export class Vehicle {
     this.wallPoint.set(this.x + nx * this.dims.L * 0.4, this.y + 0.5, this.z + nz * this.dims.L * 0.4);
   }
 
-  _walls(h) {
+  // Keep the car inside the road's walls, or (out = true) outside a
+  // barrier at lateral distance `limit` when it is beside the road.
+  _walls(h, limit = this.track.halfW + 0.45, out = false) {
     const t = this.track;
     const rel = this.heading - Math.atan2(t.tx, t.tz);
     const ext = Math.abs(Math.sin(rel)) * this.dims.L * 0.5 + Math.abs(Math.cos(rel)) * this.dims.W * 0.5;
-    const limit = t.halfW + 0.45;
-    const over = Math.abs(t.lat) + ext - limit;
+    const over = out ? limit - (Math.abs(t.lat) - ext) : Math.abs(t.lat) + ext - limit;
     this.wallCooldown = Math.max(0, this.wallCooldown - h);
     if (over <= 0) return;
-    const side = Math.sign(t.lat); // +1 = right side wall
-    const nx = t.rx * side, nz = t.rz * side; // outward normal
+    const side = Math.sign(t.lat) || 1; // +1 = right side wall
+    const nx = t.rx * side * (out ? -1 : 1), nz = t.rz * side * (out ? -1 : 1); // normal into the wall
     this.x -= nx * over; this.z -= nz * over;
-    t.lat -= side * over;
+    t.lat -= side * over * (out ? -1 : 1);
     this.worldVel(_v);
     const vn = _v.x * nx + _v.z * nz;
     if (vn > 0) {
