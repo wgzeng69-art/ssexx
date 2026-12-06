@@ -507,7 +507,7 @@ class NetDriver {
       if (back >= 0) this.decided.add(back);
     } else if (!this.plan) this._choose(rd, i);
     // end of a dead-end street
-    if (!rd.closed && !this.plan && (this.dir > 0 ? rd.N - 1 - i : i) < 8) this.dead = true;
+    if (!rd.closed && !this.plan && (this.dir > 0 ? rd.N - 1 - i : i) < 8) { if (!this.dead) { const L = (this.sys._deadLog ||= []); if (L.length < 30) L.push([rd.id, rd.N, i, this.dir, rd.oneway ? 1 : 0, [...this.decided].join(','), rd.links.filter((l) => (l.i - i) * this.dir > -3).map((l) => l.i + ':' + this._opts(l).join('/')).join(' ')]); } this.dead = true; }
     // stopped at the dead end: turn round and head back the way we came
     if (this.dead && speed < 0.8) {
       this.deadT = (this.deadT || 0) + dt;
