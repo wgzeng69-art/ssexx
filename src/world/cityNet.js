@@ -416,6 +416,33 @@ export class CityNet {
     return this._fill(best[0], best[1], x, z, out);
   }
 
+  // The built pavement under (x, z), if any: a ground street's kerbed
+  // sidewalk (see cityRoads), at its top surface. { road, i, y } or null.
+  pavement(x, z, yRef, out = {}) {
+    const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
+    let best = null, ba = Infinity;
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        const rd = this.roads[arr[k]];
+        if (!rd.walk || !rd.kerb || rd.elevated) continue;
+        const i = arr[k + 1];
+        const dx = x - rd.px[i], dz = z - rd.pz[i];
+        const along = Math.abs(dx * rd.tx[i] + dz * rd.tz[i]);
+        if (along > rd.step * 0.6 + 0.15 || along >= ba) continue;
+        const lat = dx * rd.rx[i] + dz * rd.rz[i], e = Math.abs(lat) - rd.width[i] * 0.5;
+        if (e < -0.05 || e > rd.walk + 0.1) continue;
+        if (!(rd.kerb[i] & (lat < 0 ? 1 : 2))) continue;
+        if (rd.py[i] > yRef + 0.9 || rd.py[i] < yRef - 2) continue;
+        ba = along; best = rd; out.i = i;
+      }
+    }
+    if (!best) return null;
+    out.road = best; out.y = best.py[out.i] + (best.walkH || 0.2);
+    return out;
+  }
+
   // Side-by-side roads at different heights (a ramp leaving a flyover, a
   // deck running above the edge of the avenue below) are drawn from OSM
   // centre lines with nominal widths, so their slabs and parapets cut into

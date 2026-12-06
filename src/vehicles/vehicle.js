@@ -202,7 +202,8 @@ export class Vehicle {
     if (this._nn.block && !(this._nn.deep < -1)) { this._bounce(ox, oz, h); return; }
     let y, onRoad = false, walk = false;
     g.road = null; g.name = null;
-    if (n && n.edge < 0.6) {
+    const pave = !(n && n.edge < 0.1) && net.pavement(this.x, this.z, this.y, this._pv || (this._pv = {})) && this._pv.y < net.roadY + 0.6;
+    if (n && n.edge < 0.6 && !pave) {
       y = n.y; onRoad = true; g.road = n.road; g.name = n.road.name;
       // grade along the car for the engine
       const rd = n.road, j = Math.min(rd.N - 1, n.i + 1), k = Math.max(0, n.i - 1);
@@ -219,8 +220,8 @@ export class Vehicle {
           t.lat = 1e3;
         }
       }
-    } else if (n && n.road.walk && n.edge < n.road.walk + 0.4 && !n.road.junction[n.i] && n.y < net.roadY + 0.3) {
-      y = n.y + 0.2; walk = true; g.name = n.road.name;
+    } else if (pave) {
+      y = this._pv.y; walk = true; g.name = this._pv.road.name;
     } else {
       if (MAP.isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
       y = tr.world.terrain.heightAt(this.x, this.z);

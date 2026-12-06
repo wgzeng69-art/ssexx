@@ -56,7 +56,9 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
       const h = rd.py[i] - net.roadY, bot = h < 5 && !rd.waterBridge && !over[i] ? -(h + 0.4) : -1.3;
       return [[0, 0], [0, 1.05], [0.35, 1.05], [0.35, bot]];
     };
-    const walkProf = [[0, 0], [0, 0.18], [0.1, 0.2], [walkW, 0.2], [walkW + 0.1, -0.9]];
+    const wy = 0.2 + (rd.id % 3) * 0.004;
+    rd.walkH = wy;
+    const walkProf = [[0, 0], [0, wy - 0.02], [0.1, wy], [walkW, wy], [walkW + 0.1, -0.9]];
     const plainProf = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
     rd.par = new Uint8Array(N); // parapet bits per sample: 1 left, 2 right
     rd.kerb = new Uint8Array(N); // pavement built, same bits (pedestrians keep to these)
@@ -81,11 +83,15 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
         let mode = 0;
         if (i < N) {
           const dk = deckAt(i);
-          let open = !dk && rd.junction[i];
-          if (!open && !dk) {
-            // a kerb that would land on another street (dual carriageways, ramps)
-            const lat = (rd.width[i] * 0.5 + Math.max(1.2, walkW) * 0.6) * side;
-            open = !!net.roadNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, 0.3, rd.id);
+          let open = false;
+          if (!dk) {
+            // the pavement runs on until it would land on another street's
+            // carriageway (the crossing street at a junction, the other half of
+            // a dual carriageway, a ramp), so corners keep their sidewalk
+            for (const f of [0.08, 0.55, 1]) {
+              const lat = (rd.width[i] * 0.5 + Math.max(1.2, walkW) * f) * side;
+              if (net.roadNear(rd.px[i] + rd.rx[i] * lat, rd.pz[i] + rd.rz[i] * lat, 0.25, rd.id)) { open = true; break; }
+            }
           }
           if (dk) {
             // two decks side by side at the same height: no wall between them

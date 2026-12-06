@@ -504,7 +504,7 @@ export function buildVegetation(track, terrain, group, chunks, r, lots = [], obs
     let b = buckets.get(key);
     if (!b) { b = { pine: [], broad: [], palm: [], rock: [], cx: (Math.floor(x / CH) + 0.5) * CH, cz: (Math.floor(z / CH) + 0.5) * CH }; buckets.set(key, b); }
     b[type].push([x, y, z, s, rot]);
-    if (obstacles) obstacles.push({ x, z, r: type === 'rock' ? s * 1.1 : type === 'palm' ? 0.3 * s : 0.45 * s, y0: y });
+    if (obstacles) obstacles.push({ x, z, r: type === 'rock' ? s * 1.1 : type === 'palm' ? 0.28 * s : 0.32 * s, y0: y });
   };
   const step = 13;
   const T = MAP.terrain;

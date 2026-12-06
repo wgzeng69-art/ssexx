@@ -247,7 +247,7 @@ export function buildCity(track, terrain, mats) {
       const hx = x - rd.rx[i] * side * arm, hz = z - rd.rz[i] * side * arm;
       t.head.push([hx, y + 8.6, hz, yaw]);
       t.pool.push([hx, rd.py[i] + 0.06, hz]);
-      if (!deck) obstacles.push({ x, z, r: 0.25, y0: y });
+      if (!deck) obstacles.push({ x, z, r: 0.16, y0: y }); // the 22 cm pole
     }
   }
 
