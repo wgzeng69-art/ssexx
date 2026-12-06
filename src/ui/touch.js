@@ -176,7 +176,6 @@ export class TouchControls {
     let dx = (x - c[0]) / (w * 0.4), dy = (y - c[1]) / (w * 0.4);
     const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
     const f = this.game.onFoot; f.touchMove.x = dx; f.touchMove.y = -dy;
-    f.touchRunAuto = m > 0.95;
     knob.style.transform = `translate(${dx * w * 0.32}px, ${dy * w * 0.32}px)`;
   }
   // 'race' | 'freeroam' (shows EXIT CAR) | 'foot' (walking controls)

@@ -407,7 +407,8 @@ export class OnFoot {
     }
     mx += this.touchMove.x; my += this.touchMove.y;
     const mag = Math.min(1, Math.hypot(mx, my));
-    const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun || (this.touchRunAuto && Math.hypot(this.touchMove.x, this.touchMove.y) > 0.95);
+    // run only while the run button is held (the stick alone always walks)
+    const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun;
     if (this.boostT > 0) this.boostT -= dt;
     const want = this.knock > 0 || this.eatT > 0 ? 0 : mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
     // world direction: camera forward = (sin camYaw, cos camYaw); right = (-cos, sin)
