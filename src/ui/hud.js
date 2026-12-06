@@ -291,6 +291,7 @@ export class HUD {
     c.lineCap = 'round'; c.lineJoin = 'round';
     if (city) {
       drawOverview(c);
+      if (MAP.edge) { const E = MAP.edge; c.drawImage(E.mapImage(), E.x0, E.z0, E.W * E.R, E.H * E.R); }
       const img = this._cityMap(tr.net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
@@ -370,6 +371,7 @@ export class HUD {
     const g = cv.getContext('2d');
     g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
     g.lineCap = 'round'; g.lineJoin = 'round';
+    if (MAP.edge) { const E = MAP.edge; g.imageSmoothingEnabled = true; g.drawImage(E.mapImage(), E.x0, E.z0, E.W * E.R, E.H * E.R); }
     g.fillStyle = 'rgba(60,110,60,0.35)';
     for (const pk of MAP.data.parks) {
       g.beginPath();

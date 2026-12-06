@@ -1,10 +1,13 @@
 import { exitTracks, enterTracks, sample } from './carSeq.js';
 import * as THREE from 'three';
 import { Character } from './character.js';
+import { MAP } from '../world/trackData.js';
 
 // Walking around the island: character physics, collisions with the world
 // and cars, third-person orbit camera, and getting in/out of your car.
 const G = 22, WALK = 2.3, RUN = 6.4, JUMP = 7.2, RADIUS = 0.35, PUNCH = 0.42;
+// swimming (not well): slow, tiring, head just out of the water
+const WATER_Y = -0.6, SWIM = 0.95, SWIM_FAST = 1.45, SWIM_Y = WATER_Y - 1.0;
 const _info = {}, _info2 = {};
 
 export class OnFoot {
@@ -306,7 +309,18 @@ export class OnFoot {
   _blocked(x, z) {
     const w = this.game.world;
     w.groundAt(x, z, _info2, this.y);
-    return _info2.wall;
+    return _info2.wall && !_info2.water; // you can wade (then swim) into water
+  }
+
+  // thrown into the water from a sinking car: straight out, already swimming
+  bailOut(car) {
+    this.exitCar(car);
+    this.seq = null; this._setDoor(car, 0);
+    this.char.ov = null; this.char.sit = 0;
+    const lx = Math.cos(car.heading), lz = -Math.sin(car.heading);
+    this.x = car.x + lx * (car.dims.W / 2 + 0.9); this.z = car.z + lz * (car.dims.W / 2 + 0.9);
+    this.y = SWIM_Y; this.vx = this.vz = this.vy = 0;
+    this.swimming = true; this.char.swim = 1;
   }
 
   // push the character out of buildings, posts and landmarks
@@ -433,7 +447,13 @@ export class OnFoot {
     if (this._standT > 0) this._standT -= dt;
     const still = this.sitting || this._standT > 0;
     if (this.punchT > 0) this.punchT -= dt;
-    const want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
+    let want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
+    // in the water: a slow paddle, and only while you've got the energy
+    if (this.swimming) {
+      want = this.drownT > 0 ? 0 : mag * (sprint ? SWIM_FAST : SWIM);
+      this.stam = Math.max(0, (this.stam ?? 1) - dt * (sprint && mag > 0.1 ? 1 / 16 : 1 / 38));
+      if (this.stam <= 0) this.drownT = (this.drownT || 0) + dt;
+    } else { this.stam = Math.min(1, (this.stam ?? 1) + dt / 5); this.drownT = 0; }
     // world direction: camera forward = (sin camYaw, cos camYaw); right = (-cos, sin)
     let dirX = 0, dirZ = 0;
     if (mag > 0.05) {
@@ -442,7 +462,7 @@ export class OnFoot {
       const l = Math.hypot(dirX, dirZ); dirX /= l; dirZ /= l;
     }
     // --- horizontal velocity ---
-    const acc = this.air ? 4 : 14;
+    const acc = this.swimming ? 2.2 : this.air ? 4 : 14;
     const tvx = dirX * want, tvz = dirZ * want;
     if (this.knock <= 0 || !this.air) {
       this.vx += (tvx - this.vx) * Math.min(1, dt * acc);
@@ -456,7 +476,7 @@ export class OnFoot {
       this.heading += d * Math.min(1, dt * 12);
     }
     // jump
-    if (!this.air && this.knock <= 0 && !still && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
+    if (!this.air && !this.swimming && this.knock <= 0 && !still && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
       this.vy = JUMP; this.air = true;
     }
     this.touchJump = false;
@@ -475,7 +495,23 @@ export class OnFoot {
     this._px = this.x; this._pz = this.z;
     const gy = this.game.world.groundAt(this.x, this.z, _info, this.y);
     // too steep a step up (cliff / building roof edge from below): block
-    if (!this.air && gy > this.y + 1.2) { this.x = ox; this.z = oz; }
+    if (!this.air && !this.swimming && gy > this.y + 1.2) { this.x = ox; this.z = oz; }
+    // deep water: swim (float with your head out; sink if you run out of energy)
+    const deep = _info.water && gy < SWIM_Y + 0.2;
+    if (deep && !this.swimming && this.y < WATER_Y + 0.3) {
+      this.swimming = true; this.sitting = false;
+      this.game.audio.impact?.(0.25);
+      this.game.hud?.hint?.('Swimming... not very well. Get back to land before you tire out', 3);
+    } else if (!deep && this.swimming && gy > SWIM_Y + 0.1) this.swimming = false;
+    if (this.swimming) {
+      const t = performance.now() / 1000;
+      const ty = SWIM_Y + Math.sin(t * 2.6) * 0.07 - Math.min(2.5, (this.drownT || 0) * 1.1);
+      this.y += (ty - this.y) * Math.min(1, dt * 5);
+      this.vy = 0; this.air = false;
+      if (this.stam < 0.3 && !this._tiredHint) { this._tiredHint = true; this.game.hud?.hint?.('You are getting tired... swim to shore!', 2.5); }
+      if (this.drownT > 2.6) this._washAshore();
+    } else {
+    this._tiredHint = false;
     this.vy -= G * dt;
     this.y += this.vy * dt;
     const ground = this.game.world.groundAt(this.x, this.z, _info, this.y);
@@ -484,6 +520,8 @@ export class OnFoot {
       this.y = ground; this.vy = 0; this.air = false;
     } else if (this.y > ground + 0.35) this.air = true;
     else if (!this.air) { this.y = ground; this.vy = 0; }
+    }
+    this.char.swim += ((this.swimming ? 1 : 0) - this.char.swim) * Math.min(1, dt * 4);
     if (this.knock > 0) {
       this.knock -= dt;
       if (!this.air) { this.vx *= 1 - Math.min(1, dt * 5); this.vz *= 1 - Math.min(1, dt * 5); }
@@ -495,7 +533,7 @@ export class OnFoot {
     // footsteps
     const prev = Math.floor(this.char.phase / Math.PI);
     this._sync(dt, sp);
-    if (!this.air && sp > 0.8 && Math.floor(this.char.phase / Math.PI) !== prev) this.game.audio.footstep(sp > 4);
+    if (!this.air && !this.swimming && sp > 0.8 && Math.floor(this.char.phase / Math.PI) !== prev) this.game.audio.footstep(sp > 4);
     // the camera stays where you point it (no auto-swing behind the character)
   }
 
@@ -563,6 +601,28 @@ export class OnFoot {
       if (Math.abs(dx * c - dz * s) < o.w / 2 + 0.2 && Math.abs(dx * s + dz * c) < o.d / 2 + 0.2) return true;
     }
     return false;
+  }
+
+  // too tired to swim any more: you black out and wash up on the nearest shore
+  _washAshore() {
+    const w = this.game.world;
+    let q = null;
+    // drift in towards the middle of the map until there's a street nearby
+    const B = w.MAPB || (w.MAPB = (MAP.bounds || [this.x, this.z, this.x, this.z]));
+    const cx = (B[0] + B[2]) / 2, cz = (B[1] + B[3]) / 2, L = Math.hypot(cx - this.x, cz - this.z) || 1;
+    for (let d = 0; d < L + 400 && !q; d += 150) q = w.nearestRoadPose?.(this.x + (cx - this.x) / L * d, this.z + (cz - this.z) / L * d, this.heading, 400);
+    this.swimming = false; this.drownT = 0; this.stam = 0.35; this.char.swim = 0;
+    this.vx = this.vz = this.vy = 0;
+    if (q) {
+      // the pavement beside the road
+      const lx = Math.cos(q.heading), lz = -Math.sin(q.heading);
+      this.x = q.x + lx * 5; this.z = q.z + lz * 5;
+      this.y = w.groundAt(this.x, this.z, _info, q.y + 1);
+      if (_info.water) { this.x = q.x; this.z = q.z; this.y = q.y; }
+    }
+    this.knock = 1.6;
+    this._cam = null;
+    this.game.hud?.hint?.('You nearly drowned and washed up on shore', 3);
   }
 
   distTo(car) { return Math.hypot(car.x - this.x, car.z - this.z); }

@@ -1,4 +1,5 @@
 import { makeCityMap, projectLL, coreOf } from './cityMap.js';
+import { loadEdge } from './edge.js';
 import { DISTRICTS as CORE_DISTRICTS } from './manila.js';
 
 // The regions around the Metro Manila core map. Each one is a separate data
@@ -87,7 +88,12 @@ export function loadMetro() {
     metro = fetch('world/metro.json').then((r) => {
       if (!r.ok) throw new Error(`world/metro.json: ${r.status}`);
       return r.json();
-    }).then((data) => makeCityMap(data, NO_BLD, {
+    }).then(async (data) => {
+      // sea and hills round the edge (the map still works without them)
+      const edge = await loadEdge(data.bounds).catch((e) => { console.warn('map edge', e); return null; });
+      return [data, edge];
+    }).then(([data, edge]) => makeCityMap(data, NO_BLD, {
+      edge,
       ...METRO_INFO, stream: true, rc: 16, loading: 'Mapping the whole metro',
       districts: [...CORE_DISTRICTS.filter((d) => d[0] !== 'Quezon City' && d[0] !== 'Manila'), ...DISTRICTS],
       cbds: [], desc: 'Every street from Makati and BGC to Quezon City, Caloocan, Valenzuela, Marikina, San Mateo and Antipolo in one map with no loading screens. Streets only for now: buildings come next.',

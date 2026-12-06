@@ -119,13 +119,14 @@ export class BigMap {
     if (this.cv.width !== Math.round(W * dpr) || this.cv.height !== Math.round(H * dpr)) { this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr); }
     const c = this.c, v = this.view;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = '#0b1016';
+    c.fillStyle = MAP.edge && game.world.city ? 'rgb(32,86,124)' : '#0b1016'; // open sea all round the metro
     c.fillRect(0, 0, W, H);
     c.save();
     c.translate(W / 2, H / 2); c.scale(v.s, v.s); c.translate(-v.x, -v.z);
     const net = game.world.track.net;
     if (game.world.city && net) {
       drawOverview(c);
+      if (MAP.edge) { const E = MAP.edge; c.imageSmoothingEnabled = true; c.drawImage(E.mapImage(), E.x0, E.z0, E.W * E.R, E.H * E.R); }
       const img = game.hud._cityMap(net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.imageSmoothingEnabled = true;

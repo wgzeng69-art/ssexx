@@ -188,7 +188,7 @@ export class World {
   }
 
   update(dt, camPos) {
-    this.terrain.update(dt);
+    this.terrain.update(dt, camPos);
     this.roadStream?.update(dt, camPos.x, camPos.z);
     this.cityStream?.update(dt, camPos.x, camPos.z);
     for (const t of this.turbines) t.rotation.z += dt * 0.6;

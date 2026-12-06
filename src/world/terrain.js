@@ -201,17 +201,21 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
   }
 
   _buildWater() {
-    const geo = new THREE.PlaneGeometry(12000, 12000, 1, 1);
+    // a city map ringed by sea needs the water to reach the horizon
+    // (fog is worked out per vertex, so a big sheet needs a fine grid or it
+    // fogs over right in front of you; it follows the camera instead)
+    const big = MAP.edge ? 24000 : 12000;
+    const geo = new THREE.PlaneGeometry(big, big, MAP.edge ? 96 : 1, MAP.edge ? 96 : 1);
     geo.rotateX(-Math.PI / 2);
     const normal = makeWaterNormal();
-    normal.repeat.set(220, 220);
+    normal.repeat.set(220 * big / 12000, 220 * big / 12000);
     const mat = new THREE.MeshPhysicalMaterial({
       color: MAP.waterColor || '#0e4a63',
       roughness: 0.08,
       metalness: 0.0,
       normalMap: normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
-      envMapIntensity: 1.2,
+      envMapIntensity: MAP.edge ? 0.75 : 1.2,
       transparent: true,
       opacity: 0.93,
       clearcoat: 1,
@@ -219,13 +223,20 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
     });
     const m = new THREE.Mesh(geo, mat);
     m.position.set(400, -0.6, 400);
+    m.userData.follow = !!MAP.edge;
+    m.userData.tile = big / normal.repeat.x;
     m.name = 'water';
     m.userData.normal = normal;
     return m;
   }
 
-  update(dt) {
-    const n = this.water.userData.normal;
+  update(dt, camPos) {
+    const W = this.water, n = W.userData.normal;
+    if (W.userData.follow && camPos) {
+      // move in whole texture tiles so the ripples don't slide
+      const t = W.userData.tile * 4;
+      W.position.x = Math.round(camPos.x / t) * t; W.position.z = Math.round(camPos.z / t) * t;
+    }
     n.offset.x += dt * 0.004;
     n.offset.y += dt * 0.0025;
   }

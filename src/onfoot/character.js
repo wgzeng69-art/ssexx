@@ -520,6 +520,7 @@ export class Character {
     this.sit = 0; // 0 standing .. 1 seated in a car
     this.gsit = 0; // 0 standing .. 1 sitting on the ground
     this.punch = 0; // 0 none, else 0..1 through a right jab
+    this.swim = 0; // 0..1 swimming
     this.ov = null; // keyframed pose override (getting in / out of a car)
     this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
     this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
@@ -695,6 +696,22 @@ export class Character {
       body.rotation.z *= 1 - gk; body.position.x *= 1 - gk;
       body.rotation.y *= 1 - gk; chest.rotation.y *= 1 - gk;
       body.position.y += (0.17 - body.position.y) * gk;
+    }
+
+    // ---- swimming, badly: a panicky doggy paddle, head craned up out of the water
+    const sw = this.swim || 0;
+    if (sw > 0.01) {
+      const s = t * 5.2, mx = (o, ax, v) => { o.rotation[ax] += (v - o.rotation[ax]) * sw; };
+      mx(body, 'x', 0.55 + Math.sin(s * 0.5) * 0.08); mx(body, 'z', Math.sin(s * 0.5) * 0.12); mx(body, 'y', 0);
+      mx(this.armL.up, 'x', -1.7 + Math.sin(s) * 0.9); mx(this.armR.up, 'x', -1.7 + Math.sin(s + Math.PI) * 0.9);
+      mx(this.armL.up, 'z', 0.55 + Math.cos(s) * 0.3); mx(this.armR.up, 'z', -0.55 + Math.cos(s) * 0.3);
+      mx(this.armL.up, 'y', 0); mx(this.armR.up, 'y', 0);
+      mx(this.armL.lo, 'x', -0.7 - Math.max(0, Math.cos(s)) * 0.9); mx(this.armR.lo, 'x', -0.7 - Math.max(0, -Math.cos(s)) * 0.9);
+      mx(this.legL.up, 'x', -0.35 + Math.sin(s * 1.7) * 0.45); mx(this.legR.up, 'x', -0.35 - Math.sin(s * 1.7) * 0.45);
+      mx(this.legL.up, 'z', 0.15); mx(this.legR.up, 'z', -0.15);
+      mx(this.legL.lo, 'x', 0.6 + Math.max(0, Math.sin(s * 1.7)) * 0.5); mx(this.legR.lo, 'x', 0.6 + Math.max(0, -Math.sin(s * 1.7)) * 0.5);
+      mx(chest, 'y', Math.sin(s) * 0.15);
+      mx(neck, 'x', -0.85); mx(neck, 'y', 0);
     }
 
     // ---- keyframed pose (getting in / out of a car): see carSeq.js.

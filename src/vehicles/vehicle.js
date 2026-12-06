@@ -63,6 +63,7 @@ export class Vehicle {
   // drop the car at a world position (free-driving cars only)
   placeFree(trackObj, x, z, y, heading) {
     this._inside = undefined;
+    this.sink = 0; this.sunk = false;
     this.x = x; this.z = z; this.y = y; this.heading = heading;
     this.dyn.reset();
     const r = trackObj.nearestIndex(x, z, 3);
@@ -223,14 +224,32 @@ export class Vehicle {
     } else if (pave) {
       y = this._pv.y; walk = true; g.name = this._pv.road.name;
     } else {
-      if (MAP.isWaterAt(this.x, this.z)) { this._bounce(ox, oz, h); return; }
+      if (MAP.isWaterAt(this.x, this.z)) { this._sinking(h, tr); return; }
       y = tr.world.terrain.heightAt(this.x, this.z);
     }
-    if (y - this.y > 0.9 || y - this.y < -1.1) { this._bounce(ox, oz, h); return; }
+    if (this.sink > 0 && !this.sunk) this.sink = Math.max(0, this.sink - h * 0.5); // dragged back out in time
+    // (you can drop off the seawall onto the beach or into the water)
+    if (y - this.y > 0.9 || (y - this.y < -1.1 && !(MAP.edge && !onRoad && !walk && y < 1.3))) { this._bounce(ox, oz, h); return; }
     const T = MAP.terrain;
     if (this.x < T.x0 + 60 || this.x > T.x0 + T.size - 60 || this.z < T.z0 + 60 || this.z > T.z0 + T.size - 60) { this._bounce(ox, oz, h); return; }
     this.y += (y - this.y) * (onRoad ? 1 : Math.min(1, h * (walk ? 20 : 14)));
     this._obstacles(tr.world);
+  }
+
+  // Driven into the sea or a river: it floats for a moment, wallows to a
+  // stop and goes down. A sunk car stays on the bottom until it's called back.
+  _sinking(h, tr) {
+    const g = this.ground;
+    g.road = null; g.name = null;
+    if (!this.sink) { this.sink = 0; this.splash = (this.splash || 0) + 1; }
+    this.sink = Math.min(1, this.sink + h / 3.2);
+    if (this.sink >= 1) this.sunk = true;
+    const drag = Math.min(1, h * (1.2 + this.sink * 4));
+    this.dyn.u *= 1 - drag; this.dyn.v *= 1 - drag; this.dyn.r *= 1 - Math.min(1, h * 2.5);
+    if (this.sunk) this.dyn.u = this.dyn.v = this.dyn.r = 0;
+    const floor = tr.world.terrain.heightAt(this.x, this.z);
+    const ty = Math.max(floor + 0.3, -0.75 - this.sink * this.sink * 2.6);
+    this.y += (ty - this.y) * Math.min(1, h * 2.5);
   }
 
   _bounce(ox, oz, h) {

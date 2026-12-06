@@ -90,14 +90,17 @@ const inPark = (x, z, pad = 0) => !!(parkAt(x, z) || pad && (parkAt(x + pad, z) 
 
 // ---------------------------------------------------------------- ground
 const GROUND = 1.62; // streets sit at y = 2
+// the sea, lakes and hills round the metro (seamless map only)
+const EDGE = meta.edge || null;
 function height(x, z) {
   let h = GROUND + fbm(x * 0.01, z * 0.01, 2) * 0.08;
+  if (EDGE) h = EDGE.height(x, z, h);
   // river channels with short embankments
   const d = riverEdge(x, z);
   h = lerp(-4.5, h, smoothstep(-8, 5, d));
   return h;
 }
-const isWaterAt = (x, z) => riverEdge(x, z) < -2;
+const isWaterAt = EDGE ? (x, z) => riverEdge(x, z) < -2 || EDGE.isSea(x, z) : (x, z) => riverEdge(x, z) < -2;
 
 // ---------------------------------------------------------------- districts
 // High-rise districts: [x, z, radius, strength]
@@ -135,6 +138,7 @@ const POINTS = pairs(DATA.route).map(([x, z], k) => (k ? [x, 2, z, 'city'] : [x,
 const T = { x0: Math.floor(BX0 - 200), z0: Math.floor(BZ0 - 200) };
 T.size = Math.ceil(Math.max(BX1 - BX0, BZ1 - BZ0) + 400);
 T.res = 400;
+if (EDGE) { T.x0 = EDGE.x0; T.z0 = EDGE.z0; T.size = EDGE.size; T.res = 560; } // ~76 m cells, as before
 
 // one label per district for the full-screen map: the middle of its anchors
 const DISTRICT_LABELS = [...new Set(DISTRICTS.map((d) => d[0]))].map((n) => {
@@ -156,10 +160,11 @@ return {
   roadY: 2,
   terrain: T,
   height,
-  cityMask: (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)),
+  cityMask: EDGE ? (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)) * smoothstep(20, 60, EDGE.shore(x, z)) * (1 - smoothstep(2.4, 6, height(x, z))) : (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)),
   cityColor: '#55565a',
   waterColor: '#2c4f4c',
   isWaterAt,
+  edge: EDGE,
   riverDist: (x, z) => [riverEdge(x, z), 0],
   riverEdge,
   water: { rects: [], rivers: RIVERS },

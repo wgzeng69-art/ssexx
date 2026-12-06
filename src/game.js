@@ -831,6 +831,7 @@ export class Game {
       const d = f.distTo(c);
       if (d > c.dims.L / 2 + 3 || Math.abs(f.y - c.y) > 2.5 || d >= bd) return;
       if (jack && (c.isJeepney || c.dyn.u > 9)) return;
+      if (c.sink > 0.3) return; // under water
       bd = d; best = { car: c, jack };
     };
     for (const c of s.cars) consider(c, false);
@@ -900,6 +901,16 @@ export class Game {
     if (this.onFoot.active) {
       this.onFoot.update(dt, inp, [...s.cars, ...this.traffic.cars]);
       this.cam.nitro = 0; this.flashing = false;
+      return;
+    }
+    // driven into the water: out through the window and swim for it
+    if (p.sink > 0.5 && s.cfg.mode === 'freeroam') {
+      this.gpsPilot?.stop?.();
+      if (this._hornOn) { this._hornOn = false; this.audio.horn(false); }
+      this.cam.lookBack = false;
+      this.onFoot.bailOut(p);
+      this._footUI(true);
+      this.hud.hint(`Your car is sinking! Swim to shore · ${this.touchEnabled ? 'RUN' : 'Shift'} to swim faster (tires you out) · call your car back from land`, 4);
       return;
     }
     this.cam.lookBack = inp.held('lookBack');
