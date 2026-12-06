@@ -3,7 +3,8 @@ import { CARS, STYLE_DEFAULT } from '../vehicles/carData.js';
 const KEY = 'apex-horizon-save-v1';
 
 const DEFAULT_SETTINGS = {
-  map: 'manila',
+  map: 'metro',
+  seamlessDefault: true,
   quality: 'auto',
   fps60: true,
   showFps: false,
@@ -76,6 +77,8 @@ export class SaveSystem {
       this.data = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) }, stats: { ...base.stats, ...(d.stats || {}) } };
       // regular grip driving replaced the drifty arcade model as the default
       if (!this.data.settings.handlingV2) { if (this.data.settings.handling === 'arcade') this.data.settings.handling = 'casual'; this.data.settings.handlingV2 = true; }
+      // the seamless whole-metro map became the default (once; the player can switch back)
+      if (!this.data.settings.seamlessDefault) { this.data.settings.map = 'metro'; this.data.settings.seamlessDefault = true; }
       // make sure new cars appear for old saves
       for (const c of CARS) if (!this.data.cars[c.id]) this.data.cars[c.id] = base.cars[c.id];
       for (const c of CARS) this.data.cars[c.id].style = { ...STYLE_DEFAULT, ...(this.data.cars[c.id].style || {}) };

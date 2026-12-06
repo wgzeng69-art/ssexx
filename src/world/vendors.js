@@ -106,13 +106,29 @@ export class Vendors {
     const w = game.world, net = w.net;
     this.spots = [];
     if (!net || !net.city) return;
-    this._findSpots(w, net);
+    this._id = 0;
+    this.byTile = new Map(); // seamless map: tile key -> { spots, obstacles }
+    const cs = w.cityStream;
+    if (cs) {
+      // the seamless map: carts come and go with the tiles of buildings
+      // (a tile's carts need its pavements and buildings in place)
+      this._wait = [];
+      this._hook = {
+        built: (key, box, roads) => this._wait.push([key, box, roads]),
+        dropped: (key) => this._dropTile(key),
+      };
+      cs.listeners.add(this._hook);
+      for (const key of cs.loaded.keys()) {
+        const [i, j] = key.split(':').map(Number), T = 600;
+        this._wait.push([key, [i * T, j * T, (i + 1) * T, (j + 1) * T], w.roadStream._roadsNear(key).roads]);
+      }
+    } else this._findSpots(w, net);
     const scene = game.scene;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1, side: THREE.DoubleSide });
     this.carts = {};
     this.signs = {};
     for (const t of TYPES) {
-      const n = this.spots.filter((s) => s.type === t).length;
+      const n = cs ? 60 : this.spots.filter((s) => s.type === t).length;
       if (!n) continue;
       const m = new THREE.InstancedMesh(cartGeo(t), mat, Math.min(n, 60));
       m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
@@ -144,9 +160,9 @@ export class Vendors {
 
   // every ~150 m along the avenues' wide pavements, clear of junctions,
   // other streets and buildings
-  _findSpots(w, net) {
-    let id = 0;
-    for (const rd of net.roads) {
+  _findSpots(w, net, roads = net.roads, box = null, out = null) {
+    let id = this._id;
+    for (const rd of roads) {
       if (!rd.kerb || rd.cls > 3 || rd.elevated || rd.walk < 2.5 || rd.length < 120) continue;
       const step = 130 + hash(rd.id) * 80;
       for (let s = 40 + hash(rd.id + 7) * 60; s < rd.length - 30; s += step) {
@@ -158,6 +174,7 @@ export class Vendors {
         if (jn) continue;
         const lat = rd.width[i] / 2 + rd.walk - 0.75;
         const x = rd.px[i] + rd.rx[i] * lat * side, z = rd.pz[i] + rd.rz[i] * lat * side;
+        if (box && (x < box[0] || x >= box[2] || z < box[1] || z >= box[3])) continue;
         if (net.roadNear(x, z, 2.5, rd.id)) continue;
         let hit = false;
         for (const o of w.obstaclesNear(x, z)) {
@@ -170,13 +187,39 @@ export class Vendors {
         const sp = { id: id++, type, label: FOOD[type].label, price: FOOD[type].price, x, z, y: rd.py[i] + 0.2, yaw: Math.atan2(fx, fz) - Math.PI / 2, fx, fz, tx: rd.tx[i], tz: rd.tz[i], walk: rd.walk, rd: rd.id, side, cust: Math.floor(hash(id * 9.3) * 3), look: Math.floor(hash(id * 2.2) * 5) };
         this.spots.push(sp);
         // solid for cars and walkers; box local x runs across the cart
-        w.addObstacle?.({ x, z, w: 0.9, d: type === 'taho' ? 1.5 : 1.6, yaw: Math.atan2(-fz, fx), h: sp.y + 1.2 });
+        const ob = { x, z, w: 0.9, d: type === 'taho' ? 1.5 : 1.6, yaw: Math.atan2(-fz, fx), h: sp.y + 1.2 };
+        w.addObstacle?.(ob);
+        if (out) { out.spots.push(sp); out.obstacles.push(ob); }
       }
     }
-    console.log(`vendors: ${this.spots.length} street food spots`);
+    this._id = id;
+    if (!box) console.log(`vendors: ${this.spots.length} street food spots`);
+  }
+
+  _addTile(key, box, roads) {
+    if (this.byTile.has(key)) return;
+    const t = { spots: [], obstacles: [] };
+    this.byTile.set(key, t);
+    this._findSpots(this.game.world, this.game.world.net, roads, box, t);
+  }
+
+  _dropTile(key) {
+    this._wait = this._wait.filter((e) => e[0] !== key);
+    const t = this.byTile.get(key);
+    if (!t) return;
+    this.byTile.delete(key);
+    const gone = new Set(t.spots);
+    // (in place: the walkers hold this same list)
+    let n = 0;
+    for (const s of this.spots) if (!gone.has(s)) this.spots[n++] = s;
+    this.spots.length = n;
+    this.near = this.near.filter((s) => !gone.has(s));
+    for (const f of this.full) if (gone.has(f.spot)) { f.spot = null; f.char.root.visible = false; }
+    if (t.obstacles.length) this.game.world.removeObstacles(t.obstacles);
   }
 
   dispose() {
+    if (this._hook) this.game.world.cityStream?.listeners.delete(this._hook);
     const objs = [...Object.values(this.carts || {}), ...Object.values(this.signs || {}), ...(this.people || []), ...(this.full || []).map((f) => f.char.root)];
     for (const o of objs) o.parent?.remove(o);
   }
@@ -186,6 +229,18 @@ export class Vendors {
   _buyPos(sp) { return { x: sp.x + sp.fx * 0.9, z: sp.z + sp.fz * 0.9 }; }
 
   update(dt, focus) {
+    // seamless map: place the carts of tiles whose pavements are built
+    if (this._wait && this._wait.length) {
+      const rs = this.game.world.roadStream;
+      for (let k = 0; k < this._wait.length; k++) {
+        const [key, box, roads] = this._wait[k];
+        if (!rs.loaded.has(key)) continue;
+        this._wait.splice(k, 1);
+        this._addTile(key, box, roads);
+        this._scan = 0;
+        break; // one tile a frame
+      }
+    }
     if (!this.spots.length) return;
     this._t += dt;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);

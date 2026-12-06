@@ -20,6 +20,7 @@ export class CityStream {
     this.files = new Map(); // super key -> data | 'loading' | 'error'
     this.feet = new Map(); // tile key -> raw footprints (for the neighbours)
     this.pending = [];
+    this.listeners = new Set(); // { built(key, box, roads), dropped(key) } (street vendors)
     this._t = 0;
     this._gap = 0;
     this.stats = { built: 0, dropped: 0, maxMs: 0, totalMs: 0, fetched: 0, failed: 0 };
@@ -95,7 +96,7 @@ export class CityStream {
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) near.push(...this._feet((i + a) + ':' + (j + b)));
     const tile = {
       key, box: [i * T, j * T, (i + 1) * T, (j + 1) * T],
-      roads: this.roads._roadsNear(key).roads, bld: this._slice(key), near, signs: [],
+      roads: this.roads._roadsNear(key).roads, bld: this._slice(key), near, signs: [], lmObs: this.global.lmObs,
       seed: (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0,
     };
     shared.set(this.shared);
@@ -106,6 +107,7 @@ export class CityStream {
     for (const o of res.obstacles) this.world.addObstacle(o);
     this.loaded.set(key, { group: res.group, obstacles: res.obstacles, chunks: res.chunks, animate: res.animate.filter(Boolean), signs: tile.signs });
     this._signsDirty = true;
+    for (const l of this.listeners) l.built(key, tile.box, tile.roads);
     const ms = performance.now() - t0, st = this.stats;
     st.built++; st.totalMs += ms; st.maxMs = Math.max(st.maxMs, ms);
   }
@@ -131,6 +133,7 @@ export class CityStream {
     if (t.chunks.length) { const gone = new Set(t.chunks); this.world.chunks = this.world.chunks.filter((c) => !gone.has(c)); }
     if (t.obstacles.length) this.world.removeObstacles(t.obstacles);
     this._signsDirty = true;
+    for (const l of this.listeners) l.dropped(key);
   }
 
   _syncSigns() {

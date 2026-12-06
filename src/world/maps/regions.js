@@ -79,7 +79,7 @@ export function forgetRegion(id) { delete loading[id]; }
 
 // The seamless map (beta): every street of the core and all the regions in
 // one network, built around you as you drive; no buildings yet.
-export const METRO_INFO = { id: 'metro', name: 'Seamless Metro (beta)', blurb: 'Makati to Antipolo, Valenzuela to BGC · no loading · streets only for now' };
+export const METRO_INFO = { id: 'metro', name: 'Seamless Metro', blurb: 'Makati to Antipolo, Valenzuela to BGC · one map, no loading between cities' };
 const NO_BLD = { boxes: '', nBoxes: 0, polys: '', nPolys: 0, names: [], pois: [] };
 let metro = null;
 export function loadMetro() {
@@ -88,7 +88,7 @@ export function loadMetro() {
       if (!r.ok) throw new Error(`world/metro.json: ${r.status}`);
       return r.json();
     }).then((data) => makeCityMap(data, NO_BLD, {
-      ...METRO_INFO, stream: true, rc: 16, landmarks: false, loading: 'Mapping the whole metro',
+      ...METRO_INFO, stream: true, rc: 16, loading: 'Mapping the whole metro',
       districts: [...CORE_DISTRICTS.filter((d) => d[0] !== 'Quezon City' && d[0] !== 'Manila'), ...DISTRICTS],
       cbds: [], desc: 'Every street from Makati and BGC to Quezon City, Caloocan, Valenzuela, Marikina, San Mateo and Antipolo in one map with no loading screens. Streets only for now: buildings come next.',
     }));

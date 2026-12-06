@@ -60,7 +60,8 @@ export function buildCity(track, terrain, mats, tile = null) {
   // ---------------------------------------------------------------- landmarks
   const lmFrom = obstacles.length;
   const lm = MAP.landmarks === false || tile ? { animate: [] } : buildManila(track, terrain, group, mats, obstacles);
-  const lmObs = obstacles.slice(lmFrom);
+  // (a streamed tile gets the landmarks built once for the whole map)
+  const lmObs = tile ? tile.lmObs || [] : obstacles.slice(lmFrom);
 
   // ---------------------------------------------------------------- occupancy
   const [BX0, BZ0, BX1, BZ1] = tile ? [tile.box[0] - 40, tile.box[1] - 40, tile.box[2] + 40, tile.box[3] + 40] : MAP.bounds;
@@ -99,7 +100,8 @@ export function buildCity(track, terrain, mats, tile = null) {
     const cc = cellOf(px, pz);
     return cc >= 0 && occ[cc] === 0;
   }) && rect(x, z, w, d, yaw, (px, pz) => !net.roadNear(px, pz, 0.4, -1, false));
-  for (const o of obstacles) {
+  for (const o of tile ? lmObs : obstacles) {
+    if (tile && (o.x < BX0 - 200 || o.x > BX1 + 200 || o.z < BZ0 - 200 || o.z > BZ1 + 200)) continue;
     if (o.r) { for (let a = 0; a < 6.28; a += 0.5) mark(o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r); mark(o.x, o.z); }
     else rect(o.x, o.z, o.w + 4, o.d + 4, o.yaw || 0, (px, pz) => { mark(px, pz); });
   }
@@ -379,10 +381,27 @@ export function buildCity(track, terrain, mats, tile = null) {
 export function buildCityShared(track, terrain, mats) {
   const net = track.net, group = new THREE.Group(), chunks = [], obstacles = [], animate = [];
   group.name = 'cityShared';
+  // the landmarks (their facades are the city's own)
+  let lmObs = [];
+  if (MAP.landmarks !== false) {
+    if (!mats.facades) mats.facades = [];
+    FACADES.forEach((f, k) => sh(`facade:${100 + k}:false`, () => {
+      const tex = makeFacadeTextures(100 + k, f);
+      const m = new THREE.MeshStandardMaterial({
+        map: tex.map, emissiveMap: tex.emissive, emissive: '#ffffff', emissiveIntensity: 0,
+        roughnessMap: tex.rm, metalnessMap: tex.rm, roughness: 1, metalness: 1, envMapIntensity: 1.2,
+      });
+      mats.facades.push(m);
+      return m;
+    }));
+    const lm = buildManila(track, terrain, group, mats, obstacles);
+    animate.push(...lm.animate);
+    lmObs = obstacles.slice();
+  }
   buildMRT(net, terrain, group, obstacles, animate, chunks);
   buildFerry(group, animate);
   buildSignals(net, group, chunks, obstacles, animate);
-  return { group, chunks, obstacles, animate };
+  return { group, chunks, obstacles, animate, lmObs };
 }
 
 // Facade texture on instanced unit boxes: scale the UVs by each instance's
