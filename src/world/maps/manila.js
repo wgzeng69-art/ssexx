@@ -18,7 +18,7 @@ const CBDS = [
   [350, -3450, 420, 0.3], // Greenhills
 ];
 // nearest anchor names the district (city) for the HUD
-const DISTRICTS = [
+export const DISTRICTS = [
   ['Makati', -2300, 1300], ['Makati', -1300, 900], ['Makati', -3300, 300], ['Makati', -1000, 2600],
   ['Mandaluyong', -900, -1100], ['Mandaluyong', 500, -900], ['Mandaluyong', -200, -2100], ['Mandaluyong', -1600, -1800],
   ['San Juan', -1300, -3500], ['San Juan', 200, -3800], ['San Juan', -2200, -2800],

@@ -22,7 +22,7 @@ const RIVERS = DATA.rivers.map((r) => ({ name: r.n, hw: r.hw, pts: pairs(r.p) })
 // ---------------------------------------------------------------- rasters
 // signed distance to the nearest river bank (negative = on the water), and
 // park cover, both on a grid so lookups are cheap enough for physics
-const RC = 8, PAD = 400;
+const RC = meta.rc || 8, PAD = 400;
 const GX0 = BX0 - PAD, GZ0 = BZ0 - PAD;
 const GW = Math.ceil((BX1 - BX0 + 2 * PAD) / RC) + 1, GH = Math.ceil((BZ1 - BZ0 + 2 * PAD) / RC) + 1;
 let RD = null, PK = null;
@@ -175,7 +175,8 @@ return {
   recordKey: 'timeattack_' + meta.id,
   modes: { freeroam: { desc: meta.desc || 'Metro Manila street for street at real scale: Makati, Mandaluyong, San Juan, Pasig and BGC. Cars and jeepneys fill the roads, with weather and a day-night cycle.' } },
   bld: BLD,
-  core: coreOf(meta.coreLL),
+  core: meta.coreLL ? coreOf(meta.coreLL) : null,
+  stream: !!meta.stream,
   coreLL: meta.coreLL,
   landmarks: meta.landmarks !== false,
   region: meta.region || null,

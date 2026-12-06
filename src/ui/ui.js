@@ -1,7 +1,7 @@
 import { MAP } from '../world/trackData.js';
 import { CARS, CLASSES, PAINTS, FINISHES, WHEEL_STYLES, RIM_COLORS, UPGRADES, STYLE, STRIPE_COLORS, styleKey, carById, effectiveSpec, perfIndex, perfClass } from '../vehicles/carData.js';
 import { VehicleDynamics } from '../vehicles/vehiclePhysics.js';
-import { MAPS, MAP_LIST } from '../world/trackData.js';
+import { MAPS, MAP_LIST, MAP_STUBS } from '../world/trackData.js';
 import { MODES, CHAMPIONSHIP, DIFFICULTY, TIMES, CHAMP_POINTS } from '../race/modes.js';
 import { fmtTime, ordinal } from '../race/session.js';
 import { ACTIONS, keyName } from '../core/bindings.js';
@@ -168,11 +168,11 @@ export class UI {
   // ---------------------------------------------------------------- maps
   maps() {
     const g = this.game;
-    const icons = { meridian: '⛰', manila: '▦' };
+    const icons = { meridian: '⛰', manila: '▦', metro: '∞' };
     const el = this.mount('events', `
       ${this.topbar('Choose Map')}
       <div class="ev-grid">
-        ${MAP_LIST.map((k, i) => { const m = MAPS[k]; return `
+        ${MAP_LIST.map((k, i) => { const m = MAPS[k] || MAP_STUBS[k]; return `
           <button class="card ${MAP.id === k ? 'sel' : ''}" data-map="${k}" style="--i:${i}">
             <span class="card-tag">${MAP.id === k ? 'CURRENT' : 'MAP'}</span>
             <span class="card-icon">${icons[k] || '◎'}</span>

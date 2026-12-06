@@ -1,6 +1,6 @@
 import { MERIDIAN } from './maps/meridian.js';
 import { MANILA } from './maps/manila.js';
-import { REGIONS, loadRegion, forgetRegion } from './maps/regions.js';
+import { REGIONS, loadRegion, forgetRegion, loadMetro, METRO_INFO } from './maps/regions.js';
 
 // Road zone types. Every map is one continuous closed road; each stretch of
 // it has a zone type that decides its width, barriers and roadside dressing.
@@ -16,7 +16,9 @@ export const ZONES = {
 export const ZONE_LIST = Object.keys(ZONES);
 
 export const MAPS = { meridian: MERIDIAN, manila: MANILA };
-export const MAP_LIST = ['meridian', 'manila'];
+export const MAP_LIST = ['meridian', 'manila', 'metro'];
+// maps that load on demand, for the map menu before they are loaded
+export const MAP_STUBS = { metro: METRO_INFO };
 
 // The active map. These are live bindings: setMap() before building a World.
 export let MAP = MERIDIAN;
@@ -27,6 +29,7 @@ export let isWaterAt = MAP.isWaterAt;
 export const isRegion = (id) => REGIONS.some((r) => r.id === id);
 export async function ensureMap(id) {
   if (!MAPS[id] && isRegion(id)) MAPS[id] = await loadRegion(id);
+  if (!MAPS[id] && id === 'metro') MAPS[id] = await loadMetro();
   return MAPS[id];
 }
 // drop downloaded regions other than `keep` (they hold their data in memory)

@@ -259,6 +259,8 @@ export class Game {
     const q = s.quality === 'auto' ? (['high', 'medium', 'low'][this.qualityStep] || 'low') : s.quality;
     this.renderer.setQuality(q, this.env);
     this.world.drawDistance = this.renderer.drawDistance;
+    // seamless map: how far around you the streets are built
+    if (this.world.roadStream) this.world.roadStream.range = { low: 1000, medium: 1300, high: 1600, ultra: 2000 }[this.renderer.quality] ?? 1300;
     if (this.grass) this.grass.setDensity(this.renderer.grassDensity);
     if (this.carReflect) this.carReflect.setEnabled(this.renderer.reflections);
     this.renderer.camera.far = Math.max(3000, this.renderer.drawDistance * 2.6);
@@ -390,6 +392,8 @@ export class Game {
       const q = this.world.nearestRoadPose(cfg.pose.x, cfg.pose.z, cfg.pose.heading, 400);
       if (q) p.placeFree(this.world.track, q.x, q.z, q.y, q.heading);
     }
+    // seamless map: pave the streets around the start before the first frame
+    this.world.roadStream?.fill(p.x, p.z);
     this._applyAids(p);
     this.rewindBuf.length = 0;
     this.cam.lookBack = false;

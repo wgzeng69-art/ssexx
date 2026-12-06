@@ -9,17 +9,25 @@ import { GeoBuilder } from './geomUtil.js';
 //  - plain asphalt patches over junctions
 const TILE = 600;
 
-export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles) {
-  const tiles = new Map();
+// opt (streaming one tile at a time): `want(key)` limits the output to
+// those tiles, `roads` and `patches` to what touches them.
+export const tileKey = (x, z) => Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+export const ROAD_TILE = TILE;
+export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles, opt = {}) {
+  const tiles = new Map(), want = opt.want;
+  // with opt.box, per-sample work is limited to samples in [x0, z0, x1, z1]
+  const box = opt.box;
+  let trash = null; // what falls outside the wanted tiles is built into this and dropped
   const T = (x, z) => {
     const k = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+    if (want && !want(k)) return trash || (trash = { road: new GeoBuilder(), walk: new GeoBuilder(), conc: new GeoBuilder() });
     let t = tiles.get(k);
     if (!t) tiles.set(k, (t = { k, cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE, road: new GeoBuilder(), walk: new GeoBuilder(), conc: new GeoBuilder() }));
     return t;
   };
   const pillars = [];
 
-  for (const rd of net.roads) {
+  for (const rd of opt.roads || net.roads) {
     const N = rd.N, keep = rd.keep;
     const w0 = rd.width[0];
     // which part of the 4-lane texture to use
@@ -29,9 +37,11 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     const walkW = rd.walk;
     const ks = [];
     for (let i = 0; i < N; i++) if (keep[i]) ks.push(i);
+    const inB = box ? (i) => rd.px[i] > box[0] && rd.px[i] < box[2] && rd.pz[i] > box[1] && rd.pz[i] < box[3] : () => true;
     // ---- ribbon, segment by segment into the tile of its midpoint
     for (let q = 0; q < ks.length - 1; q++) {
       const i = ks[q], j = ks[q + 1];
+      if (!inB(i) && !inB(j)) continue;
       const t = T((rd.px[i] + rd.px[j]) / 2, (rd.pz[i] + rd.pz[j]) / 2);
       const b = t.road, base = b.count;
       for (const k of [i, j]) {
@@ -48,6 +58,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     // there (it would box in the street below), just the deck edge
     const over = new Uint8Array(N);
     if (rd.elevated && !rd.waterBridge) for (let i = 0; i < N; i++) {
+      if (!inB(i)) continue;
       const h = rd.py[i] - net.roadY;
       if (h > 0.3 && h < 5 && net.roadBelow(rd.px[i], rd.pz[i], rd.width[i] * 0.5 + 1, rd.id, rd.py[i] - 1.5)) over[i] = 1;
     }
@@ -60,8 +71,9 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     rd.walkH = wy;
     const walkProf = [[0, 0], [0, wy - 0.02], [0.1, wy], [walkW, wy], [walkW + 0.1, -0.9]];
     const plainProf = [[0, 0], [1.2, -0.05], [2.5, -0.9]];
-    rd.par = new Uint8Array(N); // parapet bits per sample: 1 left, 2 right
-    rd.kerb = new Uint8Array(N); // pavement built, same bits (pedestrians keep to these)
+    // (kept across tile builds: each tile fills in its own samples)
+    if (!rd.par) rd.par = new Uint8Array(N); // parapet bits per sample: 1 left, 2 right
+    if (!rd.kerb) rd.kerb = new Uint8Array(N); // pavement built, same bits (pedestrians keep to these)
     for (const side of [-1, 1]) {
       const flush = (a, b, mode) => {
         if (b - a < 1) return;
@@ -81,7 +93,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
       let runStart = -1, runMode = 0;
       for (let i = 0; i <= N; i++) {
         let mode = 0;
-        if (i < N) {
+        if (i < N && inB(i)) {
           const dk = deckAt(i);
           let open = false;
           if (!dk) {
@@ -112,6 +124,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     if (deck || rd.approach) {
       for (let q = 0; q < ks.length - 1; q++) {
         const i = ks[q], j = ks[q + 1];
+        if (!inB(i) && !inB(j)) continue;
         if (!rd.waterBridge && rd.py[i] - net.roadY < 5 && rd.py[j] - net.roadY < 5 && !over[i] && !over[j]) continue;
         const t = T(rd.px[i], rd.pz[i]), b = t.conc, base = b.count;
         for (const k of [i, j]) {
@@ -125,6 +138,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
       for (let s = every * 0.5; s < rd.length - 10; s += every) {
         let i = 0;
         while (i < N - 1 && rd.s[i] < s) i++;
+        if (want && !want(tileKey(rd.px[i], rd.pz[i]))) continue;
         const top = rd.py[i] - 1.3;
         if (top - net.roadY < 3.7 && !rd.waterBridge) continue;
         // keep pillars off every street underneath (ramps still at ground
@@ -146,7 +160,7 @@ export function buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles)
     }
   }
   // ---- junction patches
-  for (const [x, z, r, y] of net.patches) {
+  for (const [x, z, r, y] of opt.patches || net.patches) {
     const b = T(x, z).road, c = b.count, seg = 12;
     b.vert(x, y + 0.03, z, 0.31, 0.05);
     for (let k = 0; k <= seg; k++) {

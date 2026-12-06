@@ -71,6 +71,9 @@ export function buildRoad(track, mats, net = null) {
     const concMat = new THREE.MeshStandardMaterial({ map: concTex, color: '#b9b6ae', roughness: 0.9, side: THREE.DoubleSide });
     const walkMat = new THREE.MeshStandardMaterial({ map: makeSidewalkTexture(), roughness: 0.9, side: THREE.DoubleSide });
     mats.barrier = concMat;
+    mats.city = { road: roadMat, walk: walkMat, conc: concMat };
+    // seamless map: the tiles are built around the camera as you go (RoadStream)
+    if (net.stream) return { group, chunks: [], obstacles: [], tunnelInfo: { ranges: [], portals: [] } };
     const obstacles = [];
     const { chunks } = buildCityRoads(net, group, roadMat, walkMat, concMat, obstacles);
     return { group, chunks, obstacles, tunnelInfo: { ranges: [], portals: [] } };

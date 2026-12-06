@@ -846,7 +846,7 @@ export function resolver(net, nearRoad) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     let best = 0;
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = net.fine.get(net._key(cx + ix, cz + iz));
+      const arr = net.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         const rd = net.roads[arr[k]], i = arr[k + 1];

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Track } from './track.js';
 import { RoadNet } from './roadNet.js';
 import { CityNet } from './cityNet.js';
+import { RoadStream } from './roadStream.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
@@ -21,6 +22,7 @@ export class World {
     this.city = !!MAP.city;
     this.net = MAP.city ? new CityNet(MAP.data, MAP.roadY) : MAP.roads ? new RoadNet(this.track, MAP.roads, MAP.roadY) : null;
     this.track.net = this.net;
+    if (this.net && MAP.stream) this.net.stream = true;
     progress(0.3, 'Sculpting terrain');
     this.terrain = new Terrain(this.track);
     scene.add(this.terrain.mesh, this.terrain.water);
@@ -32,7 +34,8 @@ export class World {
     this.tunnelRanges = road.tunnelInfo.ranges;
     this.terrain.setPortals(road.tunnelInfo.portals);
     progress(0.75, 'Raising the city');
-    const props = buildProps(this.track, this.terrain, mats);
+    // (the seamless map has no buildings or props yet: stage 2)
+    const props = MAP.stream ? { group: new THREE.Group(), animate: [], chunks: [], obstacles: [], lots: [], turbines: [] } : buildProps(this.track, this.terrain, mats);
     scene.add(props.group);
     this.objects.push(props.group);
     this.animators = props.animate || [];
@@ -58,6 +61,7 @@ export class World {
     this._nn = {};
     this._proj = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1 };
     this.drawDistance = this.city ? 2600 : 3200;
+    if (MAP.stream) this.roadStream = new RoadStream(this, this.net, mats, scene);
     progress(0.9, 'Final touches');
   }
 
@@ -71,6 +75,22 @@ export class World {
         this.obGrid.get(k).push(o);
       }
     }
+  }
+
+  removeObstacles(list) {
+    const gone = new Set(list), CELL = this._cell;
+    for (const o of list) {
+      const rad = o.r || Math.hypot(o.w, o.d) / 2;
+      for (let gx = Math.floor((o.x - rad) / CELL); gx <= Math.floor((o.x + rad) / CELL); gx++) {
+        for (let gz = Math.floor((o.z - rad) / CELL); gz <= Math.floor((o.z + rad) / CELL); gz++) {
+          const k = gx + ',' + gz, arr = this.obGrid.get(k);
+          if (!arr) continue;
+          const left = arr.filter((q) => !gone.has(q));
+          if (left.length) this.obGrid.set(k, left); else this.obGrid.delete(k);
+        }
+      }
+    }
+    this.obstacles = this.obstacles.filter((q) => !gone.has(q));
   }
 
   obstaclesNear(x, z) {
@@ -136,7 +156,9 @@ export class World {
 
   // Take everything this world added out of the scene and free GPU memory.
   dispose() {
+    this.roadStream?.dispose();
     const geos = new Set(), mats = new Set(), texs = new Set();
+    if (this.roadStream) for (const m of Object.values(this.mats.city || {})) { mats.add(m); if (m.map) texs.add(m.map); }
     for (const o of this.objects) {
       o.parent?.remove(o);
       o.traverse((m) => {
@@ -152,6 +174,7 @@ export class World {
     for (const m of mats) m.dispose();
     for (const t of texs) t.dispose();
     for (const k of ['facades', 'lampHead', 'lightPool', 'lighthouse', 'townGlow', 'road', 'barrier', 'steel', 'tunnelLight']) delete this.mats[k];
+    delete this.mats.city;
   }
 
   inTunnel(index) {
@@ -160,6 +183,7 @@ export class World {
 
   update(dt, camPos) {
     this.terrain.update(dt);
+    this.roadStream?.update(dt, camPos.x, camPos.z);
     for (const t of this.turbines) t.rotation.z += dt * 0.6;
     for (const a of this.animators) a(dt, camPos);
     const dd = this.drawDistance;

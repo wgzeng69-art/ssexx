@@ -4,6 +4,8 @@
 // traffic can treat any street alike. Junctions come from the map's
 // topology (roads sharing a node), not from geometry, so flyovers pass over
 // the streets below without joining them.
+import { CellIndex } from './cellIndex.js';
+
 const STEP = 3;
 const DECK = 6.5; // height of one flyover level
 
@@ -12,8 +14,8 @@ export class CityNet {
     this.city = true;
     this.roadY = roadY;
     this.cell = 40;
-    this.hash = new Map();
-    this.fine = new Map(); // 16 m cells for short-range "is there a road here" checks
+    this.hash = new CellIndex(this.cell);
+    this.fine = new CellIndex(16); // 16 m cells for short-range "is there a road here" checks
     this.roads = [];
     const jSamples = new Map(); // junction id -> [[road, sample], ...]
     for (const d of data.roads) {
@@ -26,7 +28,8 @@ export class CityNet {
         arr.push([rd, k]);
       }
     }
-    for (const rd of this.roads) this._index(rd);
+    this.hash.build(this.roads);
+    this.fine.build(this.roads);
     this._links(jSamples);
     this._rank();
     this._heights(jSamples);
@@ -42,7 +45,7 @@ export class CityNet {
   // samples the renderer needs: ends, polyline corners (and their rounded
   // neighbours), junction edges, and a sample every ~30 m (~9 m on ramps)
   _keep(rd) {
-    const k = new Uint8Array(rd.N), N = rd.N;
+    const k = this._u8(rd.N), N = rd.N;
     k[0] = k[N - 1] = 1;
     for (const v of rd.vtx) for (let q = Math.max(0, v - 2); q <= Math.min(N - 1, v + 2); q++) k[q] = 1;
     const every = rd.elevated ? 3 : 10;
@@ -67,11 +70,12 @@ export class CityNet {
     const r = {
       id: this.roads.length, name: d.n || null, cls: d.c, oneway: !!d.o, elevated: d.e || 0, waterBridge: !!d.b,
       closed: false, N, vtx,
-      px: Float32Array.from(xs), pz: Float32Array.from(zs), py: new Float32Array(N).fill(roadY),
-      tx: new Float32Array(N), tz: new Float32Array(N), rx: new Float32Array(N), rz: new Float32Array(N),
-      s: new Float32Array(N), width: new Float32Array(N).fill(d.w),
-      junction: new Uint8Array(N), links: [],
+      px: this._f32(N), pz: this._f32(N), py: this._f32(N).fill(roadY),
+      tx: this._f32(N), tz: this._f32(N), rx: this._f32(N), rz: this._f32(N),
+      s: this._f32(N), width: this._f32(N).fill(d.w),
+      junction: this._u8(N), links: [],
     };
+    r.px.set(xs); r.pz.set(zs);
     // sidewalk width: avenues get proper pavements, side streets a narrow one
     r.walk = r.elevated || r.waterBridge || r.cls === 6 ? 0 : r.cls <= 3 ? 3.0 : 1.4;
     for (let i = 1; i < N; i++) r.s[i] = r.s[i - 1] + Math.hypot(r.px[i] - r.px[i - 1], r.pz[i] - r.pz[i - 1]);
@@ -100,7 +104,7 @@ export class CityNet {
       for (let i = 0; i < rd.N; i += 2) {
         const c = 16, cx = Math.floor(rd.px[i] / c), cz = Math.floor(rd.pz[i] / c);
         for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-          const arr = this.fine.get(this._key(cx + ix, cz + iz));
+          const arr = this.fine.at(cx + ix, cz + iz);
           if (!arr) continue;
           for (let k = 0; k < arr.length; k += 2) {
             const o = this.roads[arr[k]];
@@ -212,18 +216,23 @@ export class CityNet {
     }
   }
 
+  // per-road sample arrays are views into big shared blocks: thousands of
+  // small typed arrays each carry their own object and allocation overhead
+  _f32(n) {
+    if (!this._fp || this._fo + n > this._fp.length) { this._fp = new Float32Array(Math.max(n, 1 << 20)); this._fo = 0; }
+    const v = this._fp.subarray(this._fo, this._fo + n); this._fo += n; return v;
+  }
+  _u8(n) {
+    if (!this._bp || this._bo + n > this._bp.length) { this._bp = new Uint8Array(Math.max(n, 1 << 20)); this._bo = 0; }
+    const v = this._bp.subarray(this._bo, this._bo + n); this._bo += n; return v;
+  }
+
   _key(cx, cz) { return cx * 100003 + cz; }
 
   _index(rd) {
-    for (let i = 0; i < rd.N; i++) {
-      for (const [map, c] of [[this.hash, this.cell], [this.fine, 16]]) {
-        const k = this._key(Math.floor(rd.px[i] / c), Math.floor(rd.pz[i] / c));
-        let arr = map.get(k);
-        if (!arr) map.set(k, (arr = []));
-        arr.push(rd.id, i);
-      }
-    }
+    for (let i = 0; i < rd.N; i++) { this.hash.add(rd.id, i, rd.px[i], rd.pz[i]); this.fine.add(rd.id, i, rd.px[i], rd.pz[i]); }
   }
+
 
   // Traffic signals at the big ground-level junctions. Junction nodes close
   // together (a divided avenue crossing another) form one intersection with
@@ -372,7 +381,7 @@ export class CityNet {
     const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
     let bd = Infinity, br = -1, bi = -1;
     for (let ix = -ring; ix <= ring; ix++) for (let iz = -ring; iz <= ring; iz++) {
-      const arr = this.hash.get(this._key(cx + ix, cz + iz));
+      const arr = this.hash.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         if (arr[k] === skip) continue;
@@ -398,7 +407,7 @@ export class CityNet {
     out.block = false;
     out.deep = 1e9; // how far inside the nearest road surface at our level
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      const arr = this.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         const rd = this.roads[arr[k]], i = arr[k + 1];
@@ -422,7 +431,7 @@ export class CityNet {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     let best = null, ba = Infinity;
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      const arr = this.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         const rd = this.roads[arr[k]];
@@ -455,7 +464,7 @@ export class CityNet {
       for (let i = 0; i < rd.N; i++) {
         const c = 16, cx = Math.floor(rd.px[i] / c), cz = Math.floor(rd.pz[i] / c);
         for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-          const arr = this.fine.get(this._key(cx + ix, cz + iz));
+          const arr = this.fine.at(cx + ix, cz + iz);
           if (!arr) continue;
           for (let k = 0; k < arr.length; k += 2) {
             const b = arr[k]; if (b === a) continue;
@@ -492,7 +501,7 @@ export class CityNet {
   deckNear(x, z, y, r, skip = -1) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      const arr = this.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         if (arr[k] === skip) continue;
@@ -511,7 +520,7 @@ export class CityNet {
   roadBelow(x, z, r, skip, yMax) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      const arr = this.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         if (arr[k] === skip) continue;
@@ -528,7 +537,7 @@ export class CityNet {
   roadNear(x, z, r, skip = -1, ground = true) {
     const c = 16, cx = Math.floor(x / c), cz = Math.floor(z / c);
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
-      const arr = this.fine.get(this._key(cx + ix, cz + iz));
+      const arr = this.fine.at(cx + ix, cz + iz);
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         if (arr[k] === skip) continue;
