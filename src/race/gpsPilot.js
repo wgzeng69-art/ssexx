@@ -225,8 +225,21 @@ export class GPSPilot {
     this.off += (offT - this.off) * Math.min(1, dt * 1.6);
     const err = vt - speed;
     inp.throttle = err > 0 ? Math.min(1, err * 0.25) : 0;
-    inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
+    inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : 0;
     inp.handbrake = false; inp.nitro = false;
+    // waiting at a standstill: hold it on the handbrake (the brake pedal
+    // held at a standstill would put it in reverse)
+    if (vt < 0.3 && Math.abs(speed) < 1.2) { inp.brake = 0; inp.throttle = 0; inp.handbrake = true; }
+    // pushing at full throttle and not moving (wedged on a car or a kerb in a
+    // turn): back up a couple of metres, then try again
+    if (this.backT > 0) {
+      this.backT -= dt;
+      inp.throttle = 0; inp.brake = 1; inp.handbrake = false; inp.steer = -this.backSteer;
+      if (this.backT <= 0) inp.brake = 0;
+    } else if (inp.throttle > 0.5 && Math.abs(speed) < 0.4) {
+      this.wedgeT = (this.wedgeT || 0) + dt;
+      if (this.wedgeT > 1.2) { this.wedgeT = 0; this.backT = 1.6; this.backSteer = inp.steer; this.stuck = Math.max(0, this.stuck - 2); }
+    } else this.wedgeT = 0;
     this.dbg = { vt: +vt.toFixed(1), gap: +gap.toFixed(1), gobj: gapObj ? (gapObj.isPed ? 'ped' : 'car u' + (gapObj.dyn?.u || 0).toFixed(1)) : '', red, pass: !!this.passCar, off: +this.off.toFixed(1), thr: +inp.throttle.toFixed(2), brk: +inp.brake.toFixed(2), steer: +inp.steer.toFixed(2), cls, k: this.k, n, wall: p.wallHit };
     // wedged against something for a while: hand back control
     if (speed < 0.5 && (vt > 3 || this.passCar)) this.stuck += dt; else this.stuck = 0;

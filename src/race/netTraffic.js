@@ -579,8 +579,11 @@ class NetDriver {
     vt = Math.max(0, vt);
     const err = vt - speed;
     car.input.throttle = err > 0 ? Math.min(this.jeep ? 0.8 : 0.6, err * 0.3) : 0;
-    car.input.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
+    car.input.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : 0;
     car.input.handbrake = false;
+    // stopped and waiting: on the handbrake (a held brake pedal at a
+    // standstill engages reverse and the car creeps backwards)
+    if (vt < 0.3 && Math.abs(speed) < 1.2) { car.input.brake = 0; car.input.throttle = 0; car.input.handbrake = true; }
     // stuck (blocked or wedged) counter
     if (speed < 0.6 && vt > 2) this.stuck += dt; else if (speed > 2) this.stuck = 0;
     if (this.dead) this.stuck += dt;
