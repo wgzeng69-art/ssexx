@@ -162,6 +162,7 @@ export class GPSPilot {
     };
     for (const o of g.traffic.cars) consider(o);
     if (g.peds?.active) for (let q = 0; q < g.peds.n; q++) consider(g.peds.peds[q]);
+    const vFree = vt;
     // stop ~2.5 m short of whatever's ahead, following at its speed
     if (gap < look) {
       const gs = Math.max(0, gapSpeed);
@@ -212,15 +213,41 @@ export class GPSPilot {
       this.off = keep;
       if (clear) {
         this.blockT = 0; this.passT = 0;
-        this.passCar = gapObj; this.passOff = off;
+        this.passCar = gapObj; this.passOff = off; this.passMoving = false;
       } else this.blockT = 2;
+    }
+    // stuck behind a slower car on a road with more than one lane our way:
+    // move over a lane and overtake it
+    if (!this.passCar && gapObj && !gapObj.isPed && !red && gap < 45 && speed > 7 && nr) {
+      const gs = gapObj.dyn?.u || 0;
+      const rd = nr.road, w = rd.width[nr.i];
+      const n = rd.oneway ? Math.round(w / 3.4) : Math.round(w / 2 / 3.4);
+      if (n >= 2 && gs > 1 && gs < vFree - 4) {
+        this.slowT = (this.slowT || 0) + dt;
+        if (this.slowT > 0.8) {
+          this.slowT = 0;
+          const lw = rd.oneway ? w / n : w / 2 / n;
+          // two-way: we keep to the inside lane, so the free lane is to the right
+          for (const off of rd.oneway ? [lw, -lw] : [-lw]) {
+            let clear = true;
+            for (const o of g.traffic.cars) {
+              if (o === gapObj || o === p) continue;
+              const rx = o.x - p.x, rz = o.z - p.z, ds = rx * fx + rz * fz, dl = rx * fz - rz * fx;
+              if (Math.abs(dl - off) > 2.4) continue;
+              const ou = (o.dyn?.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
+              if ((ds > -16 && ds < 25) || (ds >= 25 && ds < 70 && ou < vFree - 3) || (ds <= -16 && ds > -50 && ou > speed + 3)) { clear = false; break; }
+            }
+            if (clear) { this.passCar = gapObj; this.passOff = off; this.passT = 0; this.passMoving = true; break; }
+          }
+        }
+      } else this.slowT = 0;
     }
     let offT = 0;
     if (this.passCar) {
       this.passT += dt;
       const c = this.passCar, behind = (c.x - p.x) * fx + (c.z - p.z) * fz < -(p.dims.L * 0.5 + (c.dims ? c.dims.L * 0.5 : 2.3) + 2);
-      if (behind || this.passT > 14 || !g.traffic.cars.includes(c)) this.passCar = null;
-      else { offT = this.passOff; vt = Math.min(vt, 6); }
+      if (behind || this.passT > (this.passMoving ? 25 : 14) || !g.traffic.cars.includes(c)) this.passCar = null;
+      else { offT = this.passOff; if (!this.passMoving) vt = Math.min(vt, 6); }
     }
     this.off += (offT - this.off) * Math.min(1, dt * 1.6);
     const err = vt - speed;

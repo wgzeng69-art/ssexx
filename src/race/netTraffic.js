@@ -673,7 +673,7 @@ class NetDriver {
     if (u.t > 22) { if (this.sys._ut) this.sys._ut.gaveUp++; this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
     const q = this.net.local(rd, car.nav.i, car.x, car.z, _q, 4);
     car.nav.i = q.i;
-    const i = q.i, half = rd.width[i] * 0.5 + (rd.walk ? 0.3 : 0);
+    const i = q.i, half = rd.width[i] * 0.5 + Math.min(rd.walk || 0, 2) * 0.7; // (over the kerb a little, as people do)
     const lat = (x, z) => (x - rd.px[i]) * rd.rx[i] + (z - rd.pz[i]) * rd.rz[i];
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading), L2 = car.dims.L * 0.5 + 0.5;
     const c = lat(car.x, car.z);
