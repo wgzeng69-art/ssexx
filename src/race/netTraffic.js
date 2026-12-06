@@ -543,7 +543,7 @@ class NetDriver {
         // nowhere legal to go back that way either (a one-way stub): head out any way at all
         if (!this._wayOn(rd, i, -this.dir)) this.relax = true;
         if (car.isLite) this.setRoad(rd, i, -this.dir, this.laneK);
-        else { (this.sys._ut ||= { start: 0, done: 0, gaveUp: 0, maxT: 0 }).start++; this.ut = { h: car.heading + Math.PI, ph: 1, next: 1, t: 0, pt: 0, dir: -this.dir }; this._uturn(dt); }
+        else { this.ut = { h: car.heading + Math.PI, ph: 1, next: 1, t: 0, pt: 0, dir: -this.dir }; this._uturn(dt); }
         return;
       }
     } else this.deadT = 0;
@@ -619,7 +619,7 @@ class NetDriver {
       } else if (hc < 0.8 && Math.abs(o.dyn.u || 0) > 2.5 && ds > 9) continue; // crossing and moving: it'll be gone by the time we get there
       if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = hc > 0.8 ? 'car-same' : hc < -0.5 ? 'car-onc' : 'car-cross'; }
     }
-    this._go = gapObj; const L = (car.dims.L + 4) * 0.5 + 3;
+    const L = (car.dims.L + 4) * 0.5 + 3;
     if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = gapObj ? this._gw + (gapObj.isPlayer || gapObj === this.sys._player ? '-PLAYER' : '') + (gapObj.isLite ? '-lite' : '') : 'ped'; vt = Math.min(vt, v2); }
     // held up by a car across our path or coming the other way (a junction
     // standoff): after a few seconds, go anyway
@@ -662,7 +662,7 @@ class NetDriver {
       if (this.stopT > 0) { this.stopT -= dt; vt = 0; car.indicator = 1; } else car.indicator = 0;
     } else car.indicator = this.lc ? this.lc : this.plan ? Math.sign(this._turnSide()) : 0;
     vt = Math.max(0, vt);
-    this._vt = vt; const err = vt - speed;
+    const err = vt - speed;
     car.input.throttle = err > 0 ? Math.min(this.jeep ? 0.8 : 0.6, err * 0.3) : 0;
     car.input.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : 0;
     car.input.handbrake = false;
@@ -765,8 +765,8 @@ class NetDriver {
     inp.handbrake = false;
     car.indicator = -1;
     let e = u.h - car.heading; e = Math.atan2(Math.sin(e), Math.cos(e));
-    if (Math.abs(e) < 0.3 && speed > -0.3) { const S = this.sys._ut; if (S) { S.done++; S.maxT = Math.max(S.maxT, u.t); } this._utDone(); return; }
-    if (u.t > 13) { if (this.sys._ut) this.sys._ut.gaveUp++; this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
+    if (Math.abs(e) < 0.3 && speed > -0.3) { this._utDone(); return; }
+    if (u.t > 13) { this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
     const q = this.net.local(rd, car.nav.i, car.x, car.z, _q, 4);
     car.nav.i = q.i;
     const i = q.i, half = rd.width[i] * 0.5 + Math.min(rd.walk || 0, 2) * 0.7; // (over the kerb a little, as people do)
