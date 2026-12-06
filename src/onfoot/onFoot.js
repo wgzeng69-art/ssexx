@@ -505,8 +505,9 @@ export class OnFoot {
     } else if (!deep && this.swimming && gy > SWIM_Y + 0.1) this.swimming = false;
     if (this.swimming) {
       const t = performance.now() / 1000;
-      const ty = SWIM_Y + Math.sin(t * 2.6) * 0.07 - Math.min(2.5, (this.drownT || 0) * 1.1);
-      this.y += (ty - this.y) * Math.min(1, dt * 5);
+      const wy = this.game.world.terrain.waterY?.(this.x, this.z) ?? WATER_Y;
+      const ty = wy - 1.0 + Math.sin(t * 2.6) * 0.07 - Math.min(2.5, (this.drownT || 0) * 1.1);
+      this.y += (ty - this.y) * Math.min(1, dt * 6);
       this.vy = 0; this.air = false;
       if (this.stam < 0.3 && !this._tiredHint) { this._tiredHint = true; this.game.hud?.hint?.('You are getting tired... swim to shore!', 2.5); }
       if (this.drownT > 2.6) this._washAshore();

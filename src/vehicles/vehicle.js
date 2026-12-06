@@ -248,7 +248,8 @@ export class Vehicle {
     this.dyn.u *= 1 - drag; this.dyn.v *= 1 - drag; this.dyn.r *= 1 - Math.min(1, h * 2.5);
     if (this.sunk) this.dyn.u = this.dyn.v = this.dyn.r = 0;
     const floor = tr.world.terrain.heightAt(this.x, this.z);
-    const ty = Math.max(floor + 0.3, -0.75 - this.sink * this.sink * 2.6);
+    const wy = (tr.world.terrain.waterY?.(this.x, this.z) ?? -0.6) + 0.6;
+    const ty = Math.max(floor + 0.3, -0.75 + wy * (1 - this.sink) - this.sink * this.sink * 2.6);
     this.y += (ty - this.y) * Math.min(1, h * 2.5);
   }
 

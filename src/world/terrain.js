@@ -8,6 +8,14 @@ import { makeGroundNoise, makeWaterNormal } from '../render/textures.js';
 // landscape.
 export let TERRAIN = MAP.terrain;
 const _nn = {};
+// the swell: [direction x, direction z, wavenumber (2 pi / wavelength), height m, choppiness]
+const WAVES = [
+  [1, 0.35, 2 * Math.PI / 64, 0.34, 0.55],
+  [0.75, 0.66, 2 * Math.PI / 37, 0.2, 0.6],
+  [-0.25, 1, 2 * Math.PI / 21, 0.11, 0.7],
+  [0.95, -0.3, 2 * Math.PI / 11, 0.05, 0.8],
+  [0.3, 0.95, 2 * Math.PI / 6.5, 0.025, 0.8],
+];
 
 export class Terrain {
   constructor(track) {
@@ -201,21 +209,18 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
   }
 
   _buildWater() {
-    // a city map ringed by sea needs the water to reach the horizon
-    // (fog is worked out per vertex, so a big sheet needs a fine grid or it
-    // fogs over right in front of you; it follows the camera instead)
-    const big = MAP.edge ? 24000 : 12000;
-    const geo = new THREE.PlaneGeometry(big, big, MAP.edge ? 96 : 1, MAP.edge ? 96 : 1);
+    if (MAP.edge) return this._buildSea();
+    const geo = new THREE.PlaneGeometry(12000, 12000, 1, 1);
     geo.rotateX(-Math.PI / 2);
     const normal = makeWaterNormal();
-    normal.repeat.set(220 * big / 12000, 220 * big / 12000);
+    normal.repeat.set(220, 220);
     const mat = new THREE.MeshPhysicalMaterial({
       color: MAP.waterColor || '#0e4a63',
       roughness: 0.08,
       metalness: 0.0,
       normalMap: normal,
       normalScale: new THREE.Vector2(0.35, 0.35),
-      envMapIntensity: MAP.edge ? 0.75 : 1.2,
+      envMapIntensity: 1.2,
       transparent: true,
       opacity: 0.93,
       clearcoat: 1,
@@ -223,19 +228,160 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
     });
     const m = new THREE.Mesh(geo, mat);
     m.position.set(400, -0.6, 400);
-    m.userData.follow = !!MAP.edge;
-    m.userData.tile = big / normal.repeat.x;
     m.name = 'water';
     m.userData.normal = normal;
     return m;
   }
 
+  // The open sea round the metro: rolling Gerstner swell (moving crests, not
+  // just a scrolling texture), turquoise shallows and deep blue offshore, surf
+  // where it meets the beach and foam on the crests. A disc of rings that gets
+  // finer towards the camera and travels with it.
+  _buildSea() {
+    // rings: fine close in, coarse far out
+    const ANG = 128, radii = [0];
+    for (let r = 1.2; r < 12000; r = r * 1.075 + 0.5) radii.push(r);
+    radii.push(12000);
+    const nV = 1 + (radii.length - 1) * ANG;
+    const pos = new Float32Array(nV * 3), idx = [];
+    for (let k = 1; k < radii.length; k++) for (let a = 0; a < ANG; a++) {
+      const t = a / ANG * Math.PI * 2, v = 1 + (k - 1) * ANG + a;
+      pos[v * 3] = Math.cos(t) * radii[k]; pos[v * 3 + 2] = Math.sin(t) * radii[k];
+    }
+    for (let a = 0; a < ANG; a++) idx.push(0, 1 + (a + 1) % ANG, 1 + a);
+    for (let k = 1; k < radii.length - 1; k++) for (let a = 0; a < ANG; a++) {
+      const i0 = 1 + (k - 1) * ANG, i1 = i0 + ANG, b = (a + 1) % ANG;
+      idx.push(i0 + a, i0 + b, i1 + a, i0 + b, i1 + b, i1 + a);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nV * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nV * 2), 2));
+    geo.setIndex(idx);
+
+    // water depth (R) and open-water-ness (G: sea and lakes, not rivers) from the terrain
+    const n = this.res + 1, dd = new Uint8Array(n * n * 4);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, x = TERRAIN.x0 + i * this.cellSize, z = TERRAIN.z0 + j * this.cellSize;
+      dd[k * 4] = Math.round(Math.max(0, Math.min(1, (-0.6 - this.heights[k]) / 15)) * 255);
+      dd[k * 4 + 1] = Math.round(smoothstep(-3, -80, MAP.edge.shore(x, z)) * 255);
+      dd[k * 4 + 3] = 255;
+    }
+    const depthTex = new THREE.DataTexture(dd, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+    depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
+    depthTex.needsUpdate = true;
+    this._depth = { d: dd, n };
+
+    const normal = makeWaterNormal();
+    const U = {
+      uTime: { value: 0 }, uDepth: { value: depthTex },
+      uDX: { value: new THREE.Vector3(TERRAIN.x0, TERRAIN.z0, TERRAIN.size) },
+      uOff: { value: new THREE.Vector2() },
+    };
+    this.seaU = U;
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: '#0b3f52', roughness: 0.06, metalness: 0,
+      normalMap: normal, normalScale: new THREE.Vector2(0.28, 0.28),
+      envMapIntensity: 0.85, transparent: true, opacity: 0.95,
+      clearcoat: 0.6, clearcoatRoughness: 0.08,
+    });
+    const W = WAVES.map((w) => `    gw(${w[0].toFixed(3)}, ${w[1].toFixed(3)}, ${w[2].toFixed(4)}, ${w[3].toFixed(3)}, ${w[4].toFixed(3)}, p, amp, disp, nrm);`).join('\n');
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+uniform float uTime; uniform sampler2D uDepth; uniform vec3 uDX; uniform vec2 uOff;
+varying vec2 vDUv; varying float vCrest; varying vec2 vWXZ;
+// one Gerstner wave: direction, wavenumber k, height a, choppiness q
+void gw(float dx, float dz, float k, float a, float q, vec2 p, float amp, inout vec3 disp, inout vec3 nrm) {
+  vec2 d = normalize(vec2(dx, dz));
+  float c = sqrt(9.8 / k), f = k * (dot(d, p) - c * uTime);
+  // the rings get coarser with distance: drop each wave before the mesh is too coarse to draw it
+  float L = 6.2832 / k, far = distance(p, cameraPosition.xz);
+  float A = a * amp * (1.0 - smoothstep(3.0 * L, 6.0 * L, far)), s = sin(f), co = cos(f);
+  disp += vec3(d.x * q * A * co, A * s, d.y * q * A * co);
+  nrm -= vec3(d.x * k * A * co, q * k * A * s, d.y * k * A * co);
+}`)
+        .replace('#include <beginnormal_vertex>', `
+  vec3 wp0 = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec2 p = wp0.xz;
+  vWXZ = p;
+  vDUv = (p - uDX.xy) / uDX.z;
+  vec4 dg = texture2D(uDepth, vDUv);
+  float depth = dg.r * 15.0;
+  // calm in rivers and the shallows; no swell far off where the mesh is coarse
+  float amp = smoothstep(0.2, 3.5, depth) * mix(0.12, 1.0, dg.g);
+  vec3 disp = vec3(0.0), nrm = vec3(0.0, 1.0, 0.0);
+${W}
+  vCrest = disp.y;
+  vec3 objectNormal = normalize(nrm);
+  #ifdef USE_NORMALMAP
+    vNormalMapUv = p / 30.0 + uOff;
+  #endif`)
+        .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + disp;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform sampler2D uDepth; uniform float uTime; uniform vec2 uOff;
+varying vec2 vDUv; varying float vCrest; varying vec2 vWXZ;
+float hsh(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hsh(i), hsh(i + vec2(1, 0)), f.x), mix(hsh(i + vec2(0, 1)), hsh(i + vec2(1, 1)), f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  vec4 dg = texture2D(uDepth, vDUv);
+  float dep = dg.r * 15.0;
+  vec3 shallowC = vec3(0.09, 0.34, 0.33), deepC = vec3(0.012, 0.09, 0.13);
+  diffuseColor.rgb = mix(shallowC, deepC, smoothstep(0.4, 9.0, dep));
+  // surf along the beach (breaking in and out) and foam on the crests
+  float fn = vn(vWXZ * 0.35 + uTime * 0.25) * 0.6 + vn(vWXZ * 1.3 - uTime * 0.4) * 0.4;
+  float surfBand = 1.0 - smoothstep(0.0, 0.7 + 0.35 * sin(uTime * 0.9 + vWXZ.x * 0.05 + vWXZ.y * 0.04), dep);
+  float foam = clamp(surfBand * smoothstep(0.35, 0.8, fn) * 1.1 + smoothstep(0.45, 0.85, vCrest) * smoothstep(0.5, 0.8, fn), 0.0, 1.0) * dg.g;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 0.95), foam * 0.85);
+  diffuseColor.a = mix(0.55, 0.96, smoothstep(0.1, 2.5, dep)) + foam * 0.3;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, 0.85, foam);`)
+        .replace('#include <normal_fragment_maps>', `
+  vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+  vec3 mapN2 = texture2D(normalMap, vNormalMapUv * 0.31 + vec2(-uOff.y, uOff.x) * 1.7).xyz * 2.0 - 1.0;
+  mapN = normalize(vec3(mapN.xy + mapN2.xy, mapN.z * mapN2.z));
+  // ripples fade out with distance (they only alias into dark streaks at the horizon)
+  mapN.xy *= normalScale * (1.0 - 0.85 * smoothstep(120.0, 1400.0, length(vViewPosition)));
+  normal = normalize(tbn * mapN);`);
+    };
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(0, -0.6, 0);
+    m.frustumCulled = false;
+    m.name = 'water';
+    m.userData.normal = normal;
+    m.userData.sea = true;
+    return m;
+  }
+
+  // height of the sea surface at (x, z) right now (the swell in the shader)
+  waterY(x, z) {
+    const y0 = -0.6;
+    if (!this._depth || !this.seaU) return y0;
+    const { d, n } = this._depth;
+    const fx = (x - TERRAIN.x0) / this.cellSize, fz = (z - TERRAIN.z0) / this.cellSize;
+    const i = Math.max(0, Math.min(n - 1, Math.round(fx))), j = Math.max(0, Math.min(n - 1, Math.round(fz)));
+    const depth = d[(j * n + i) * 4] / 255 * 15, open = d[(j * n + i) * 4 + 1] / 255;
+    const amp = smoothstep(0.2, 3.5, depth) * lerp(0.12, 1, open);
+    if (amp <= 0) return y0;
+    const t = this.seaU.uTime.value;
+    let y = 0;
+    for (const [dx, dz, k, a] of WAVES) {
+      const l = Math.hypot(dx, dz), c = Math.sqrt(9.8 / k);
+      y += a * amp * Math.sin(k * ((dx * x + dz * z) / l - c * t));
+    }
+    return y0 + y;
+  }
+
   update(dt, camPos) {
     const W = this.water, n = W.userData.normal;
-    if (W.userData.follow && camPos) {
-      // move in whole texture tiles so the ripples don't slide
-      const t = W.userData.tile * 4;
-      W.position.x = Math.round(camPos.x / t) * t; W.position.z = Math.round(camPos.z / t) * t;
+    if (W.userData.sea) {
+      this.seaU.uTime.value += dt;
+      this.seaU.uOff.value.x += dt * 0.012; this.seaU.uOff.value.y += dt * 0.007;
+      if (camPos) { W.position.x = camPos.x; W.position.z = camPos.z; }
+      return;
     }
     n.offset.x += dt * 0.004;
     n.offset.y += dt * 0.0025;

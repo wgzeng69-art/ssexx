@@ -245,6 +245,8 @@ export class Environment {
     cu.uOpacity.value = lerp(0.85, 1, this.cloud);
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
     this.sky.visible = true;
+    // the dome goes where you go (a metro-sized map runs far past its edge)
+    this.sky.position.copy(camPos);
     this.starMat.opacity = smoothstep(0.6, 1, this.darkness) * (1 - this.cloud * 0.9);
     this.stars.position.copy(camPos);
     this.moon.position.copy(camPos).addScaledVector(this.sunDir, -2600);
