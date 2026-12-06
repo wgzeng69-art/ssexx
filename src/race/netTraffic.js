@@ -487,7 +487,7 @@ class NetDriver {
     const hit = car.carHit || 0;
     if (hit > (this._hit || 0) + 1.5) this.rec = { t: 0, u: 0, wait: 0, goal: null };
     this._hit = hit;
-    if (this.rec && this._recover(dt, ctx)) return;
+    if (this.rec && this._recover(dt, ctx)) { this.why = 'rec'; return; }
     if (this.ut) {
       if (car.isLite) this._utDone(); // out of sight: just turned round
       else { this._uturn(dt); return; }
@@ -528,7 +528,7 @@ class NetDriver {
     car.input.steer = Math.max(-1, Math.min(1, -ang * 2.2 + car.dyn.r * 0.05));
 
     // target speed: road curvature ahead, planned turn, cars in front
-    let vt = this.dead ? 0 : this.cruise;
+    let vt = this.dead ? 0 : this.cruise; this.why = this.dead ? 'dead' : 'free';
     const k2 = rd.closed ? (i + this.dir * 15 + rd.N) % rd.N : Math.max(0, Math.min(rd.N - 1, i + this.dir * 15));
     const turn = Math.abs(Math.atan2(rd.tx[i] * rd.tz[k2] - rd.tz[i] * rd.tx[k2], rd.tx[i] * rd.tx[k2] + rd.tz[i] * rd.tz[k2]));
     if (turn > 0.05) vt = Math.min(vt, Math.sqrt(4.5 * Math.abs(15 * rd.step) / turn));
@@ -564,7 +564,7 @@ class NetDriver {
         if (best !== this.commit && (s === 2 ? bd > (speed < 2 ? -2.5 : -0.2) : s === 1 && bd > brakeD + 2)) {
           const room = Math.max(0, bd - 0.9);
           vt = Math.min(vt, Math.sqrt(2 * 2.6 * room), room * 1.1);
-          this.redStop = true;
+          this.redStop = true; if (vt < 1) this.why = 'red';
         }
       }
     }
@@ -580,10 +580,10 @@ class NetDriver {
       if (dl > (o.isPed ? 2.4 : 2.1) + ds * 0.02) continue;
       if (o.isPed) { gap = Math.min(gap, ds - 2); gapSpeed = 0; continue; }
       const ou = (o.dyn.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
-      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; }
+      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = Math.cos(o.heading - car.heading) > 0.8 ? 'car-same' : Math.cos(o.heading - car.heading) < -0.5 ? 'car-onc' : 'car-cross'; }
     }
     const L = (car.dims.L + 4) * 0.5 + 3;
-    if (gap < 40) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - L - 3) * 0.45);
+    if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = gapObj ? this._gw + (gapObj.isPlayer || gapObj === this.sys._player ? '-PLAYER' : '') + (gapObj.isLite ? '-lite' : '') : 'ped'; vt = Math.min(vt, v2); }
     // held up by a car across our path or coming the other way (a junction
     // standoff): after a few seconds, go anyway
     if (gapObj && speed < 0.8 && gap < 14 && !this.redStop && Math.cos(gapObj.heading - car.heading) < 0.7) {
