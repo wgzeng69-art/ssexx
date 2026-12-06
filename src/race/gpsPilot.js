@@ -3,6 +3,10 @@
 // ahead and stopping at red lights. Steering, throttle or brake from the
 // player takes back control.
 const _p = { x: 0, z: 0 };
+// top speed by road class (expressway, trunk, primary, secondary, tertiary,
+// residential, service), m/s: about 130, 110, 95, 75, 58, 43, 50 km/h
+const TOP = [36, 31, 26, 21, 16, 12, 14];
+const LAT = 7; // sideways grip used in bends, m/s²
 
 export class GPSPilot {
   constructor(game) {
@@ -81,27 +85,40 @@ export class GPSPilot {
     const ang = Math.atan2(left, Math.max(0.1, fwd));
     inp.steer = Math.max(-1, Math.min(1, -ang * 2.2 + p.dyn.r * 0.05));
 
-    // target speed: the bends ahead, the end of the route, traffic, lights
-    let vt = 15;
+    // target speed: as fast as the road allows when it's clear, slowing in
+    // time for bends, the end of the route, traffic and red lights
+    const AB = 5; // comfortable braking, m/s²
+    const look = Math.min(320, 45 + speed * speed / (2 * AB) * 1.3);
+    const nr = net.nearest(p.x, p.z, 1, -1, {}, true);
+    const cls = nr && nr.road.cls !== undefined ? nr.road.cls : 3;
+    let vt = TOP[cls] ?? 20;
     {
-      // heading change over the path ahead, checked every ~8 m up to 60 m
-      let x = L[this.k * 2], z = L[this.k * 2 + 1], dist = 0, hx = fx, hz = fz;
-      let q = this.k + 1;
-      for (; q < n && dist < 60; q++) {
-        const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - x, nz - z);
+      // the path ahead in ~4 m chords: the bend's radius from the heading
+      // change over three chords, the speed that takes it, and the speed
+      // now that still brakes down to that in time
+      let x = L[this.k * 2], z = L[this.k * 2 + 1], dist = 0, q = this.k + 1;
+      const hs = [], ds = [];
+      let cx = x, cz = z, acc = 0;
+      for (; q < n && dist < look; q++) {
+        const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - cx, nz - cz);
+        if (d < 4 && q < n - 1) continue;
         if (d < 0.01) continue;
         dist += d;
-        const tx = (nx - x) / d, tz = (nz - z) / d;
-        const turn = Math.acos(Math.max(-1, Math.min(1, tx * hx + tz * hz)));
-        if (turn > 0.35) {
-          const vTurn = 9.5 - 5.5 * Math.min(1, turn / 1.6);
-          vt = Math.min(vt, vTurn + Math.max(0, dist - 6) * 0.3);
-          hx = tx; hz = tz; // (measure the next bend from here)
-        }
-        x = nx; z = nz;
+        hs.push(Math.atan2(nx - cx, nz - cz)); ds.push(dist);
+        cx = nx; cz = nz;
+      }
+      for (let j = 1; j < hs.length; j++) {
+        let a1 = hs[j] - hs[j - 1]; a1 = Math.abs(Math.atan2(Math.sin(a1), Math.cos(a1)));
+        acc += a1;
+        if (j >= 3) { let a0 = hs[j - 2] - hs[j - 3]; acc -= Math.abs(Math.atan2(Math.sin(a0), Math.cos(a0))); }
+        const span = ds[j] - ds[Math.max(0, j - 3)];
+        if (acc < 0.05) continue;
+        const R = span / acc;
+        const vCurve = Math.max(4, Math.sqrt(LAT * R));
+        vt = Math.min(vt, Math.sqrt(vCurve * vCurve + 2 * AB * Math.max(0, ds[Math.max(0, j - 2)] - 4)));
       }
       // the end of the route: stop at the destination
-      if (q >= n) vt = Math.min(vt, Math.sqrt(2 * 2.5 * Math.max(0, dist - 4)));
+      if (q >= n) vt = Math.min(vt, Math.sqrt(2 * 3 * Math.max(0, dist - 4)));
     }
     // cars and people on the path ahead (measured along the route, so a
     // bend or someone on the pavement beside the road doesn't count)
@@ -110,7 +127,7 @@ export class GPSPilot {
     seg.length = 0;
     {
       let px = p.x, pz = p.z, sAt = 0;
-      for (let q = this.k + 1; q < n && sAt < 45; q++) {
+      for (let q = this.k + 1; q < n && sAt < look; q++) {
         const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - px, nz - pz);
         if (d < 0.01) continue;
         seg.push(px, pz, nx, nz, sAt, d);
@@ -133,7 +150,7 @@ export class GPSPilot {
     const consider = (o) => {
       if (o === p || o.down > 0 || o.dive > 0 || o === this.passCar) return;
       const ox = o.x - p.x, oz = o.z - p.z;
-      if (ox * ox + oz * oz > 2500) return;
+      if (ox * ox + oz * oz > (look + 10) * (look + 10)) return;
       const s = onPath(o.x, o.z, o.isPed ? 1.5 : 2.0);
       if (s < 0) return;
       const room = s - half - (o.isPed ? 0.4 : (o.dims ? o.dims.L * 0.5 : 2.3));
@@ -146,10 +163,12 @@ export class GPSPilot {
     for (const o of g.traffic.cars) consider(o);
     if (g.peds?.active) for (let q = 0; q < g.peds.n; q++) consider(g.peds.peds[q]);
     // stop ~2.5 m short of whatever's ahead, following at its speed
-    if (gap < 45) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - 2.5) * 0.5);
+    if (gap < look) {
+      const gs = Math.max(0, gapSpeed);
+      vt = Math.min(vt, Math.sqrt(gs * gs + 2 * AB * Math.max(0, gap - 3)), gs + Math.max(0, gap - 2.5) * 1.2);
+    }
     let red = false;
     // traffic lights on the street we're on
-    const nr = net.nearest(p.x, p.z, 1, -1, {}, true);
     if (nr && nr.road.stops && net.sigState) {
       const rd = nr.road, i = nr.i;
       const dir = rd.tx[i] * fx + rd.tz[i] * fz >= 0 ? 1 : -1;
@@ -158,17 +177,17 @@ export class GPSPilot {
       for (const st of rd.stops) {
         if (st.dir !== dir) continue;
         const d = (rd.s[st.i] - rd.s[i]) * dir - along - p.dims.L * 0.5;
-        if (d > -2.5 && d < 70 && d < bd) { bd = d; best = st; }
+        if (d > -2.5 && d < look && d < bd) { bd = d; best = st; }
       }
       if (best) {
         const sg = net.sigState(best.sig, best.ph);
-        const brakeD = speed * speed / (2 * 3.2);
+        const brakeD = speed * speed / (2 * 4.5);
         if (sg === 1 && bd <= brakeD + 2 && speed > 3) this.commit = best;
         if (sg === 0) this.commit = null;
         if (best !== this.commit && (sg === 2 ? bd > (speed < 2 ? -2.5 : -0.2) : sg === 1 && bd > brakeD + 2)) {
           red = true;
           const room = Math.max(0, bd - 0.9);
-          vt = Math.min(vt, Math.sqrt(2 * 2.6 * room), room * 1.1);
+          vt = Math.min(vt, Math.sqrt(2 * 4 * room), room * 1.1);
         }
       }
     }
@@ -193,7 +212,7 @@ export class GPSPilot {
     }
     this.off += (offT - this.off) * Math.min(1, dt * 1.6);
     const err = vt - speed;
-    inp.throttle = err > 0 ? Math.min(0.7, err * 0.3) : 0;
+    inp.throttle = err > 0 ? Math.min(1, err * 0.25) : 0;
     inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
     inp.handbrake = false; inp.nitro = false;
     // wedged against something for a while: hand back control
