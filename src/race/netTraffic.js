@@ -389,6 +389,7 @@ class NetDriver {
     this.plan = null; // { link, b, j, dir }
     this.decided = new Set(); // links already decided on (taken or passed by)
     this.dead = false;
+    this.pass = null; this.pLat = null;
     if (rd !== this._relaxRd) { this.relax = false; this._relaxRd = rd; }
     if (this.ut && this.ut.dir !== dir) this.ut = null;
     const w = rd.width[i];
@@ -401,6 +402,7 @@ class NetDriver {
   // lane per ~3.4 m; laneK counts from the inside lane, jeepneys keep to
   // the kerb lane
   lat(i, rd = this.car.nav.road, dir = this.dir) {
+    if (this.pLat != null && rd === this.car.nav.road) return this.pLat; // going round something
     const w = rd.width[i];
     const kk = rd === this.car.nav.road && this.laneF !== undefined ? this.laneF : this.laneK;
     if (rd.oneway) {
@@ -574,7 +576,7 @@ class NetDriver {
     if (this.ignoreT > 0) this.ignoreT -= dt; else this.ignore = null;
     const list = ctx.peds ? [...ctx.cars, ...ctx.peds] : ctx.cars;
     for (const o of list) {
-      if (o === car || o === this.ignore) continue;
+      if (o === car || o === this.ignore || (this.pass && o === this.pass.car)) continue;
       const ox = o.x - car.x, oz = o.z - car.z;
       const ds = ox * fx + oz * fz;
       if (ds <= 0 || ds > 40) continue;
@@ -592,6 +594,33 @@ class NetDriver {
       this.xWait = (this.xWait || 0) + dt;
       if (this.xWait > 3) { this.ignore = gapObj; this.ignoreT = 4; this.xWait = 0; }
     } else this.xWait = 0;
+    // stuck behind a car that isn't moving (parked, crashed, the player
+    // sitting there): after a few seconds, pull out round it
+    if (!this.pass && gapObj && gap < 14 && Math.abs(gapObj.dyn?.u || 0) < 0.5 && speed < 0.6 && !this.redStop) {
+      this.blockT = (this.blockT || 0) + dt;
+      if (this.blockT > 4) {
+        this.blockT = 0;
+        const ii = car.nav.i;
+        const olat = (gapObj.x - rd.px[ii]) * rd.rx[ii] + (gapObj.z - rd.pz[ii]) * rd.rz[ii];
+        const mine = this.lat(ii);
+        const side = Math.sign(olat - mine) || -Math.sign(mine) || 1;
+        const tgt = olat - side * ((gapObj.dims?.W || 1.9) * 0.5 + car.dims.W * 0.5 + 0.8);
+        const hw = rd.width[ii] * 0.5;
+        if (Math.abs(tgt) < hw + 0.5) this.pass = { car: gapObj, t: 0, tgt, cur: mine };
+      }
+    } else if (!this.pass) this.blockT = 0;
+    if (this.pass) {
+      const P = this.pass, c = P.car;
+      P.t += dt;
+      const behind = (c.x - car.x) * fx + (c.z - car.z) * fz < -((c.dims?.L || 4.5) * 0.5 + car.dims.L * 0.5 + 2);
+      const done = behind || P.t > 12;
+      this.pLat = null;
+      const home = this.lat(car.nav.i);
+      const want = done ? home : P.tgt;
+      P.cur += Math.sign(want - P.cur) * Math.min(Math.abs(want - P.cur), dt * 1.6);
+      if (done && Math.abs(P.cur - home) < 0.1) { this.pass = null; this.pLat = null; }
+      else { this.pLat = P.cur; vt = Math.min(vt, done ? vt : 6); }
+    }
     this._laneChange(dt, ctx, speed, gap, gapSpeed, this._stopD < 35);
     // jeepneys pull over now and then to load passengers
     if (this.jeep) {
