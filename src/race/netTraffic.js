@@ -201,6 +201,7 @@ export class NetTraffic {
       if (!n || n.dist > 40) continue;
       const rd = n.road;
       if (rd.carpark) continue;
+      if (!rd.closed && !rd.links.length) continue; // a stub going nowhere
       if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
       if (net.city && tries < 55 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;
@@ -485,6 +486,16 @@ class NetDriver {
     } else if (!this.plan) this._choose(rd, i);
     // end of a dead-end street
     if (!rd.closed && !this.plan && (this.dir > 0 ? rd.N - 1 - i : i) < 8) this.dead = true;
+    // stopped at the dead end: turn round and head back the way we came
+    if (this.dead && speed < 0.8) {
+      this.deadT = (this.deadT || 0) + dt;
+      if (this.deadT > 1.2) {
+        this.deadT = 0;
+        this.setRoad(rd, i, -this.dir, this.laneK);
+        this.rec = { t: 0.8, u: 0, wait: 0, goal: null, turn: true };
+        return;
+      }
+    } else this.deadT = 0;
 
     // shorter look-ahead near a turn so cars don't cut across the corner
     const la = (this.plan ? 3.5 : 5) + Math.max(0, speed) * (this.plan ? 0.3 : 0.42);
@@ -536,10 +547,11 @@ class NetDriver {
         }
       }
     }
-    let gap = 1e9, gapSpeed = 0;
+    let gap = 1e9, gapSpeed = 0, gapObj = null;
+    if (this.ignoreT > 0) this.ignoreT -= dt; else this.ignore = null;
     const list = ctx.peds ? [...ctx.cars, ...ctx.peds] : ctx.cars;
     for (const o of list) {
-      if (o === car) continue;
+      if (o === car || o === this.ignore) continue;
       const ox = o.x - car.x, oz = o.z - car.z;
       const ds = ox * fx + oz * fz;
       if (ds <= 0 || ds > 40) continue;
@@ -547,10 +559,16 @@ class NetDriver {
       if (dl > (o.isPed ? 2.4 : 2.1) + ds * 0.02) continue;
       if (o.isPed) { if (ds - 2 < gap) { gap = ds - 2; this._gw = 'ped'; this._gl = dl; } gapSpeed = 0; continue; }
       const ou = (o.dyn.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
-      if (ds < gap) { gap = ds; gapSpeed = ou; this._gw = Math.cos(o.heading - car.heading) > 0.8 ? 'car-same' : Math.cos(o.heading - car.heading) < -0.5 ? 'car-onc' : 'car-cross'; this._gl = dl; this._go = o; }
+      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = Math.cos(o.heading - car.heading) > 0.8 ? 'car-same' : Math.cos(o.heading - car.heading) < -0.5 ? 'car-onc' : 'car-cross'; this._gl = dl; this._go = o; }
     }
     const L = (car.dims.L + 4) * 0.5 + 3;
     if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = this._gw; vt = Math.min(vt, v2); }
+    // held up by a car across our path or coming the other way (a junction
+    // standoff): after a few seconds, go anyway
+    if (gapObj && speed < 0.8 && gap < 14 && !this.redStop && Math.cos(gapObj.heading - car.heading) < 0.7) {
+      this.xWait = (this.xWait || 0) + dt;
+      if (this.xWait > 3) { this.ignore = gapObj; this.ignoreT = 4; this.xWait = 0; }
+    } else this.xWait = 0;
     this._laneChange(dt, ctx, speed, gap, gapSpeed, this._stopD < 35);
     // jeepneys pull over now and then to load passengers
     if (this.jeep) {
