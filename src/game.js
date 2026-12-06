@@ -76,6 +76,7 @@ export class Game {
     this.traffic = this._makeTraffic();
     this.peds = this._makePeds();
     this.vendors = new Vendors(this);
+    this._linkPeds();
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
     this.grass = new Grass(this.scene, this.world);
@@ -149,6 +150,7 @@ export class Game {
     this.peds = this._makePeds();
     this.vendors?.dispose();
     this.vendors = new Vendors(this);
+    this._linkPeds();
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
     this.grass = new Grass(this.scene, this.world);
@@ -272,6 +274,15 @@ export class Game {
     const t = this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
     t.cam = this.renderer.camera; // stuck cars are only cleared away out of sight
     return t;
+  }
+
+  // pedestrians know the food carts (to crowd round), the obstacles (to
+  // dive clear of a car without diving into a wall) and hear crashes
+  _linkPeds() {
+    if (!this.peds) return;
+    this.peds.stalls = this.vendors ? this.vendors.spots : null;
+    this.peds.world = this.world;
+    Vehicle.onImpact = (car, vn, x, z) => { if (this.peds && this.session && !this.session.attract) this.peds.panic(x, z, Math.min(1, vn / 16)); };
   }
 
   // people on the pavements of city maps
@@ -505,6 +516,7 @@ export class Game {
     const av = a.worldVel({});
     this.effects.sparkBurst(_v, av, Math.min(25, Math.floor(vn * 2)), Math.min(1.5, vn / 8));
     damageCar(a, x, y, z, vn); damageCar(b, x, y, z, vn);
+    if (vn > 5 && this.peds && !this.session?.attract) this.peds.panic(x, z, Math.min(1, vn / 14));
     if (p && (a === p || b === p) && !this.session.attract) {
       if (vn > 2) this.audio.impact(vn / 14);
       this.cam.bump(Math.min(1, vn / 12));
@@ -640,7 +652,6 @@ export class Game {
       f.exitCar(p);
       if (this._hornOn) { this._hornOn = false; this.audio.horn(false); }
       this.cam.lookBack = false;
-      this.cam.snap = true;
       this._footUI(true);
       this.audio.doorSound?.(true);
       this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);

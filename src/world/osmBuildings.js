@@ -247,6 +247,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     let a = grid.get(k); if (!a) grid.set(k, (a = []));
     a.push(placed.length); placed.push(rec);
   };
+  net.buildings = placed; // (for audits)
   let nBox = 0, nPoly = 0, nDrop = 0, nShop = 0;
   const glassList = [];
   const kept = { boxes: new Int32Array(BLD.nBoxes).fill(-1), polys: new Int32Array(BLD.nPolys).fill(-1) };
@@ -378,13 +379,25 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   goodP.sort((a, b) => a.i - b.i);
 
   // boxes
+  // Ground floor level for a footprint: the highest ground under it (and
+  // never below the street beside it), so a building on a slope or a river
+  // bank isn't sunk into the dip under its middle. dep: how much further the
+  // walls must reach down to meet the lowest ground.
+  const groundOf = (pts) => {
+    let hi = -1e9, lo = 1e9, cx = 0, cz = 0;
+    for (const [px, pz] of pts) { const h = terrain.heightAt(px, pz); hi = Math.max(hi, h); lo = Math.min(lo, h); cx += px / pts.length; cz += pz / pts.length; }
+    const n = net.nearest(cx, cz, 2, -1, {}, true);
+    let floor = Math.max(terrain.heightAt(cx, cz), hi - 0.3);
+    if (n && n.dist < 40) floor = Math.max(floor, n.y - 0.45);
+    return { base: floor - SINK, dep: Math.min(8, Math.max(0, floor - lo)) };
+  };
   const emitBox = ({ i, x, z, w, d, yaw, hd, lv, kind, poly }) => {
     if (poly != null) kept.polys[poly] = placed.length; // an outline drawn as a box keeps its sign
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const corner = (a, b) => [x + a * c + b * s, z - a * s + b * c];
     const area = w * d;
     let h = heightOf(i, kind, lv, hd, area, x, z);
-    const base = terrain.heightAt(x, z) - SINK;
+    const { base, dep } = groundOf([[x, z], corner(-w / 2, -d / 2), corner(w / 2, -d / 2), corner(-w / 2, d / 2), corner(w / 2, d / 2)]);
     const t = tileOf(x, z);
     if (kind === K.roof) {
       // canopy (petrol stations, covered courts): a slab on posts
@@ -429,7 +442,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
         glass.layout = shopLayout(glass);
       }
     }
-    if (!glass) (h > 40 ? t.tall : t.box).push([x, base, z, w, h + SINK, d, yaw, st]);
+    if (!glass) (h > 40 ? t.tall : t.box).push([x, base - dep, z, w, h + SINK + dep, d, yaw, st]);
     else {
       const g = glass;
       if (!g.roof) (h > 40 ? t.tall : t.box).push([x, g.y0 + g.fl, z, w, h - g.fl, d, yaw, st]);
@@ -437,7 +450,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       const back = g.half * 2 - g.din;
       if (back > 0.3) {
         const nc = (-g.half + (g.half - g.din)) / 2;
-        t.box.push([x + g.nx * nc, base, z + g.nz * nc, g.a ? back : w, g.fl + SINK, g.a ? d : back, yaw, st]);
+        t.box.push([x + g.nx * nc, base - dep, z + g.nz * nc, g.a ? back : w, g.fl + SINK + dep, g.a ? d : back, yaw, st]);
       }
       glassList.push(g);
     }
@@ -537,7 +550,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const emitPoly = ({ i, x, z, lv, kind, hd, pts, area }) => {
     const nv = pts.length;
     const h = heightOf(100000 + i, kind, lv, hd, area, x, z);
-    const base = terrain.heightAt(x, z) - SINK;
+    const { base, dep } = groundOf([[x, z], ...pts]);
     const top = base + SINK + h;
     const t = tileOf(x, z);
     const st = kind === K.roof ? -1 : pickStyle(100000 + i, kind, h, area);
@@ -548,7 +561,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       tw = STYLES[st].tile;
     }
     t.flat = t.flat || new GeoBuilder();
-    const y0 = kind === K.roof ? base + SINK + 4.1 : base, y1 = kind === K.roof ? base + SINK + 4.6 : top;
+    const y0 = kind === K.roof ? base + SINK + 4.1 : base - dep, y1 = kind === K.roof ? base + SINK + 4.6 : top;
     // walls, with UVs in metres / facade tile
     let u = 0;
     const rd = toRoad(x, z);

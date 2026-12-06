@@ -310,6 +310,8 @@ export class Vehicle {
   // reflect velocity off a surface whose outward normal (into the obstacle)
   // is (nx, nz); vn = closing speed
   _hit(nx, nz, _u, vn, rest) {
+    // a hard hit on a wall is heard by people nearby
+    if (vn > 8 && Vehicle.onImpact && (this.isPlayer || this.free)) Vehicle.onImpact(this, vn, this.x + nx * 2, this.z + nz * 2);
     this.worldVel(_v);
     const along = _v.x * nx + _v.z * nz;
     let vx = _v.x, vz = _v.z;

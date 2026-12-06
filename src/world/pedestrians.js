@@ -50,11 +50,60 @@ export class Pedestrians {
         x: 0, y: 0, z: 0, heading: 0, wait: 0,
         back: 0, alert: 0, maxB: null, facing: false, startle: 0, // stepped back from the kerb (m), time left on alert
         down: 0, lie: 0, kx: 0, kz: 0, dx: 0, dz: 0, // knocked down: timer, pose, slide velocity, offset from the pavement
+        dive: 0, divx: 0, divz: 0, hop: 0, // diving out of a car's way
+        flee: 0, fx0: 0, fz0: 0, // running from a crash at (fx0, fz0)
+        visit: null, lastStall: -1, look: 0, // standing at a food cart
         skin: C(SKIN), shirt: C(SHIRT), pants: C(PANTS), hair: C(HAIR), isPed: true, dims: { L: 0.5, W: 0.5 },
       });
     }
     this.active = false;
     this.cam = null;
+    this.stalls = null; // street food spots (set by the game)
+    this.world = null; // for obstacles (set by the game)
+    this._nearStalls = []; this._stallT = 0;
+  }
+
+  // something loud happened at (x, z): a crash, someone hit. People nearby
+  // run away from it; power 0..1 scales the radius
+  panic(x, z, power = 1) {
+    if (!this.active) return;
+    const R = 14 + power * 20;
+    for (let q = 0; q < this.n; q++) {
+      const p = this.peds[q];
+      if (!p.rd || p.down > 0 || p.dive > 0) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d > R) continue;
+      // the closest react at once, the rest a beat later
+      p.flee = Math.max(p.flee, 4 + Math.random() * 3 + (1 - d / R) * 2);
+      p.fx0 = x; p.fz0 = z;
+      p.fleeDelay = Math.min(0.6, d / 40) * Math.random();
+      if (p.visit) this._endVisit(p);
+    }
+  }
+
+  _endVisit(p) {
+    if (p.visit) { p.visit.stall._crowd = Math.max(0, (p.visit.stall._crowd || 1) - 1); p.lastStall = p.visit.stall.id; }
+    p.visit = null;
+  }
+
+  _solid(x, z) {
+    if (!this.world) return false;
+    for (const o of this.world.obstaclesNear(x, z)) {
+      if (o.top !== undefined) continue;
+      if (o.r) { if (Math.hypot(x - o.x, z - o.z) < o.r + 0.3) return true; continue; }
+      const c = Math.cos(o.yaw || 0), s = Math.sin(o.yaw || 0), dx = x - o.x, dz = z - o.z;
+      if (Math.abs(dx * c - dz * s) < o.w / 2 + 0.3 && Math.abs(dx * s + dz * c) < o.d / 2 + 0.3) return true;
+    }
+    return false;
+  }
+
+  // a spot around a food cart for visitor k (cart frame: f toward the
+  // street, t along the pavement); the middle front is left for you
+  _slot(st, k) {
+    const maxF = Math.max(1.2, (st.walk || 3) - 1.05);
+    const S = [[0.25, -1.55], [0.25, 1.55], [Math.min(1.95, maxF), -0.6], [Math.min(1.95, maxF), 0.6], [Math.min(1.95, maxF), -1.7], [Math.min(1.95, maxF), 1.7]];
+    const [f, t] = S[k % S.length];
+    return { x: st.x + st.fx * f + st.tx * t, z: st.z + st.fz * f + st.tz * t };
   }
 
   dispose() {
@@ -100,6 +149,7 @@ export class Pedestrians {
       p.off = 0.45 + Math.random() * Math.max(0.05, rd.walk - 1.5); // room behind to step back
       p.speed = 1.05 + Math.random() * 0.6;
       p.back = 0; p.alert = 0; p.maxB = null; p.startle = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0;
+      p.dive = 0; p.hop = 0; p.flee = 0; p.fdir = 0; p.running = 0; p.visit = null; p.lastStall = -1;
       this._spot(p, _v);
       // new arrivals appear out of sight (when possible)
       if (hidden && tries < 40 && this._seen(_v.x, _v.z)) continue;
@@ -131,12 +181,16 @@ export class Pedestrians {
       this._cv = { x: cam.position.x, z: cam.position.z, fx: -e[8] / l, fz: -e[10] / l };
     } else this._cv = null;
     const T = this.m;
+    if (this.stalls && (this._stallT -= dt) <= 0) {
+      this._stallT = 1;
+      this._nearStalls = this.stalls.filter((st) => Math.abs(st.x - focus.x) < 240 && Math.abs(st.z - focus.z) < 240);
+    }
     let n = 0;
     for (let q = 0; q < this.n; q++) {
       const p = this.peds[q];
       if (p.rd) {
         const d = Math.hypot(p.x - focus.x, p.z - focus.z);
-        if (d > KEEP_SEEN || (d > KEEP && !this._seen(p.x, p.z))) p.rd = null;
+        if (d > KEEP_SEEN || (d > KEEP && !this._seen(p.x, p.z))) { this._endVisit(p); p.rd = null; p.flee = 0; p.dive = 0; }
       }
       if (!p.rd) { this._place(p, focus, 120, 210); if (!p.rd) continue; }
       this._step(p, dt, cars, walker);
@@ -164,7 +218,7 @@ export class Pedestrians {
     const rd = p.rd, ox = p.x, oz = p.z;
     // cars: one coming at us (step back from the kerb); one hitting us (knocked down)
     let threat = 0;
-    if (p.down <= 0) for (const c of cars) {
+    if (p.down <= 0 && p.dive <= 0) for (const c of cars) {
       if (!c || !c.dyn) continue;
       const ddx = p.x - c.x, ddz = p.z - c.z;
       if (ddx * ddx + ddz * ddz > 400) continue;
@@ -180,14 +234,44 @@ export class Pedestrians {
         p.kz = fz * Math.sign(sp) * k - fx * sl * k * 0.35;
         p.down = 2.6 + Math.random();
         p.heading = Math.atan2(p.kx, p.kz);
+        p.dive = 0; p.hop = 0;
+        if (p.visit) this._endVisit(p);
+        this.panic(p.x, p.z, 0.8);
+        p.flee = 0;
         threat = 0;
         break;
+      }
+      // coming straight at us, fast: jump clear (most people manage it)
+      if (Math.abs(sp) > 5 && ahead > 0 && ahead < hl + Math.abs(sp) * 0.75 && Math.abs(lat) < hw + 0.7 && p.lie <= 0) {
+        if (p.noDive === undefined) p.noDive = Math.random() < 0.12; // frozen to the spot
+        if (!p.noDive) {
+          let sd = Math.abs(lat) > 0.25 ? Math.sign(lat) : (Math.random() < 0.5 ? 1 : -1);
+          const tx = p.x + fz * sd * 2.6, tz = p.z - fx * sd * 2.6;
+          if (this._solid(tx, tz)) sd = -sd;
+          const v = 6.2 + Math.random() * 1.2;
+          p.divx = fz * sd * v; p.divz = -fx * sd * v;
+          p.dive = 0.42; p.heading = Math.atan2(p.divx, p.divz);
+          if (p.visit) this._endVisit(p);
+          this.panic(p.x, p.z, 0.35);
+          threat = 0;
+          break;
+        }
       }
       if (ahead < -1 || ahead > 6 + Math.abs(sp) * 1.4 || Math.abs(lat) > hw + 2.4) continue;
       threat = 1;
     }
+    if (!threat) p.noDive = undefined;
     let moving = false;
-    if (p.down > 0) {
+    p.hop = 0;
+    if (p.dive > 0) {
+      // the leap: sideways off the car's line, landing flat on the ground
+      p.dive -= dt;
+      const f = 1 - Math.max(0, p.dive) / 0.42;
+      p.dx += p.divx * dt; p.dz += p.divz * dt;
+      p.hop = Math.sin(Math.min(1, f) * Math.PI) * 0.55;
+      p.lie = Math.min(1, f * 1.15);
+      if (p.dive <= 0) { p.down = 0.9 + Math.random() * 0.9; p.kx = p.divx * 0.15; p.kz = p.divz * 0.15; p.flee = 3 + Math.random() * 2; p.fx0 = p.x - p.divx; p.fz0 = p.z - p.divz; }
+    } else if (p.down > 0) {
       // knocked down: slide to a stop, lie there, get up
       p.down -= dt;
       p.lie = Math.min(1, p.lie + dt * 5);
@@ -196,15 +280,47 @@ export class Pedestrians {
       p.kx *= fr; p.kz *= fr;
     } else if (p.lie > 0) {
       p.lie = Math.max(0, p.lie - dt * 1.6); // getting up
-    } else if (Math.hypot(p.dx, p.dz) > 0.05) {
+    } else if (p.visit && p.flee <= 0 && !threat) {
+      // at a food cart: walk up to our spot, wait around, then carry on
+      const V = p.visit, keep = [p.dx, p.dz];
+      p.dx = p.dz = 0; this._spot(p, _w); p.dx = keep[0]; p.dz = keep[1];
+      const wx = V.x - _w.x - p.dx, wz = V.z - _w.z - p.dz, wl = Math.hypot(wx, wz);
+      if (wl > 0.08) { const st = Math.min(wl, 1.25 * dt); p.dx += wx / wl * st; p.dz += wz / wl * st; moving = true; }
+      else {
+        V.t -= dt;
+        p.look += dt;
+        if (V.t <= 0) this._endVisit(p);
+      }
+    } else if (Math.hypot(p.dx, p.dz) > 0.05 && p.flee <= 0) {
       // back onto the pavement after a fall (or a shove), walking
       const dl = Math.hypot(p.dx, p.dz), st = Math.min(dl, 1.4 * dt);
       p.dx -= p.dx / dl * st; p.dz -= p.dz / dl * st;
       moving = true;
     } else {
-      p.dx = p.dz = 0;
-      if (threat) p.alert = 1.6;
-      if (p.alert > 0) {
+      if (p.flee <= 0) { p.dx = p.dz = 0; }
+      if (threat && p.flee <= 0) p.alert = 1.6;
+      if (p.flee > 0) {
+        // running from a crash along the pavement, away from it
+        if (p.fleeDelay > 0) p.fleeDelay -= dt;
+        else {
+          p.flee -= dt;
+          p.alert = 0; p.maxB = null;
+          if (p.back > 0) p.back = Math.max(0, p.back - 1.5 * dt);
+          const i = Math.max(0, Math.min(rd.N - 1, Math.round(p.s / rd.step)));
+          const away = (p.x - p.fx0) * rd.tx[i] + (p.z - p.fz0) * rd.tz[i];
+          if (Math.abs(away) > 0.5 || !p.fdir) p.fdir = away >= 0 ? 1 : -1;
+          p.dir = p.fdir;
+          const run = 3.8 + p.speed * 0.6;
+          const ns = p.s + p.dir * run * dt;
+          const ni = Math.round(ns / rd.step + p.dir * 0.6);
+          if (ns < 1 || ns > rd.length - 1 || !this._hasWalk(rd, ni, p.side)) { p.alert = 0.5; } // cornered: cower
+          else { p.s = ns; moving = true; }
+          // drift back from a dive onto the pavement while running
+          const dl = Math.hypot(p.dx, p.dz);
+          if (dl > 0.05) { const st = Math.min(dl, 1.6 * dt); p.dx -= p.dx / dl * st; p.dz -= p.dz / dl * st; }
+          if (p.flee <= 0) p.fdir = 0;
+        }
+      } else if (p.alert > 0) {
         // turn to face the street, then take a few steps backwards toward
         // the buildings and wait for the car to pass
         p.alert -= dt;
@@ -212,7 +328,24 @@ export class Pedestrians {
         if (p.facing && p.back < p.maxB - 0.02) { p.back = Math.min(p.maxB, p.back + 1.25 * dt); moving = true; }
       } else {
         p.maxB = null;
-        if (p.wait > 0) p.wait -= dt;
+        // passing a food cart: some stop to buy or hang around
+        if (this._nearStalls.length && Math.random() < dt * 2) {
+          for (const st of this._nearStalls) {
+            if (st.id === p.lastStall || Math.abs(st.x - p.x) > 30 || Math.abs(st.z - p.z) > 30) continue;
+            // anyone close by, or further along the same pavement (walking there keeps to it)
+            const d = Math.hypot(st.x - p.x, st.z - p.z);
+            if (d > 8 && !(st.rd === rd.id && st.side === p.side && d < 30)) continue;
+            if ((st._crowd || 0) >= 6) { p.lastStall = st.id; break; }
+            if (Math.random() < 0.7) {
+              const k = st._crowd || 0;
+              const sl = this._slot(st, (k + st.id) % 6);
+              p.visit = { stall: st, x: sl.x, z: sl.z, t: 6 + Math.random() * 16 };
+              st._crowd = k + 1; p.look = 0;
+            } else p.lastStall = st.id;
+            break;
+          }
+        }
+        if (p.visit) { /* starts next frame */ } else if (p.wait > 0) p.wait -= dt;
         else {
           const ns = p.s + p.dir * p.speed * dt;
           const ni = Math.round(ns / rd.step + p.dir * 0.6);
@@ -236,6 +369,7 @@ export class Pedestrians {
       let want = null;
       if (p.alert > 0) want = Math.atan2(-rd.rx[_v.i] * p.side, -rd.rz[_v.i] * p.side); // facing the street (stepping back)
       else if (moving && sp > 0.2) want = Math.atan2(vx, vz);
+      else if (p.visit) want = Math.atan2(p.visit.stall.x - p.x, p.visit.stall.z - p.z) + Math.sin(p.look * 0.4 + p.phase) * 0.35;
       if (want !== null) {
         let dh = want - p.heading;
         dh = Math.atan2(Math.sin(dh), Math.cos(dh));
@@ -245,19 +379,21 @@ export class Pedestrians {
       }
     }
     p.startle += ((p.alert > 0 && p.down <= 0 ? 1 : 0) - p.startle) * Math.min(1, dt * 8);
+    p.running = p.flee > 0 && moving ? Math.min(1, (p.running || 0) + dt * 6) : Math.max(0, (p.running || 0) - dt * 3);
     // walk cycle from how fast we actually move (backwards when stepping back)
-    if (moving && p.down <= 0 && p.lie <= 0) p.phase += dt * Math.max(1.1, Math.min(3, sp)) * 4.2 * (p.alert > 0 ? -1 : 1);
+    if (moving && p.down <= 0 && p.lie <= 0) p.phase += dt * Math.max(1.1, Math.min(p.flee > 0 ? 5 : 3, sp)) * (p.flee > 0 ? 3.2 : 4.2) * (p.alert > 0 ? -1 : 1);
     else p.phase += (Math.round(p.phase / Math.PI) * Math.PI - p.phase) * Math.min(1, dt * 6); // ease to standing
   }
 
   _draw(p, k) {
     const T = this.m, sw = Math.sin(p.phase), s = p.scale, lie = p.lie;
     const bob = lie > 0 ? 0 : Math.abs(Math.cos(p.phase)) * 0.035 * s;
-    _base.makeRotationY(p.heading).setPosition(p.x, p.y + bob + lie * 0.12, p.z);
+    _base.makeRotationY(p.heading).setPosition(p.x, p.y + bob + lie * 0.12 + p.hop, p.z);
     if (lie > 0) _base.multiply(_r.makeRotationX(lie * Math.PI * 0.48)); // fall forward, pivot at the feet
     _sc.makeScale(s, s, s);
     _base.multiply(_sc);
-    const lean = lie > 0 ? 0 : p.alert > 0 ? -0.08 : 0.04;
+    const run = p.running || 0;
+    const lean = lie > 0 ? 0 : p.alert > 0 ? -0.08 : 0.04 + run * 0.22;
     _m.copy(_base).multiply(_t.makeTranslation(0, 1.18, 0)).multiply(_r.makeRotationX(lean));
     T.torso.setMatrixAt(k, _m); T.torso.setColorAt(k, p.shirt);
     _m.copy(_base).multiply(_t.makeTranslation(0, 1.62, 0.02 + lean * 0.4));
@@ -267,9 +403,11 @@ export class Pedestrians {
     for (const side of [-1, 1]) {
       const j = k * 2 + (side > 0 ? 1 : 0);
       const st = p.startle * (1 - lie);
-      _m.copy(_base).multiply(_t.makeTranslation(side * 0.25, 1.43, 0)).multiply(_r.makeRotationX(-sw * side * 0.5 * (1 - st * 0.6) - spread * 1.6 - st * 0.75)).multiply(_r2.makeRotationZ(side * (0.08 + spread + st * 0.25)));
+      // running: arms bent and pumping harder; diving: thrown forward over the head
+      const reach = p.dive > 0 ? 2.6 : 0;
+      _m.copy(_base).multiply(_t.makeTranslation(side * 0.25, 1.43, 0)).multiply(_r.makeRotationX(-sw * side * (0.5 + run * 0.5) * (1 - st * 0.6) - spread * 1.6 * (reach ? 0 : 1) - st * 0.75 - run * 0.35 - reach)).multiply(_r2.makeRotationZ(side * (0.08 + spread * (reach ? 0.2 : 1) + st * 0.25)));
       T.arm.setMatrixAt(j, _m); T.arm.setColorAt(j, p.shirt);
-      _m.copy(_base).multiply(_t.makeTranslation(side * 0.1, 0.92, 0)).multiply(_r.makeRotationX(sw * side * 0.55)).multiply(_r2.makeRotationZ(side * spread * 0.3));
+      _m.copy(_base).multiply(_t.makeTranslation(side * 0.1, 0.92, 0)).multiply(_r.makeRotationX(sw * side * (0.55 + run * 0.35))).multiply(_r2.makeRotationZ(side * spread * 0.3));
       T.leg.setMatrixAt(j, _m); T.leg.setColorAt(j, p.pants);
     }
   }

@@ -167,7 +167,7 @@ export class Vendors {
         const type = TYPES[Math.floor(hash(id * 3.7 + rd.id) * 100) % 10 < 4 ? 0 : Math.floor(hash(id * 5.1 + 2) * 100) % 10 < 4 ? 1 : hash(id + 9) < 0.5 ? 2 : 3];
         // facing the street
         const fx = -rd.rx[i] * side, fz = -rd.rz[i] * side;
-        const sp = { id: id++, type, label: FOOD[type].label, price: FOOD[type].price, x, z, y: rd.py[i] + 0.2, yaw: Math.atan2(fx, fz) - Math.PI / 2, fx, fz, tx: rd.tx[i], tz: rd.tz[i], cust: Math.floor(hash(id * 9.3) * 3), look: Math.floor(hash(id * 2.2) * 5) };
+        const sp = { id: id++, type, label: FOOD[type].label, price: FOOD[type].price, x, z, y: rd.py[i] + 0.2, yaw: Math.atan2(fx, fz) - Math.PI / 2, fx, fz, tx: rd.tx[i], tz: rd.tz[i], walk: rd.walk, rd: rd.id, side, cust: Math.floor(hash(id * 9.3) * 3), look: Math.floor(hash(id * 2.2) * 5) };
         this.spots.push(sp);
         // solid for cars and walkers; box local x runs across the cart
         w.addObstacle?.({ x, z, w: 0.9, d: type === 'taho' ? 1.5 : 1.6, yaw: Math.atan2(-fz, fx), h: sp.y + 1.2 });

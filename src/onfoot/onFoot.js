@@ -62,8 +62,15 @@ export class OnFoot {
     this.x = seat.x; this.z = seat.z; this.y = car.y;
     this.heading = car.heading;
     this.vx = this.vy = this.vz = 0;
-    this.camYaw = car.heading + side * 0.5;
-    this.camPitch = 0.22;
+    // keep looking from wherever the driving camera was: no cut, no forced angle
+    const cam = this.game.renderer.camera, ty = this.y + 1.45;
+    const hx = this.x - cam.position.x, hz = this.z - cam.position.z, hd = Math.hypot(hx, hz);
+    if (hd > 0.5) {
+      this.camYaw = Math.atan2(hx, hz);
+      this.camPitch = Math.max(-0.35, Math.min(1.2, Math.atan2(cam.position.y - ty, hd)));
+    } else { this.camYaw = car.heading; this.camPitch = 0.22; }
+    this._cam = cam.position.clone();
+    this.lookIdle = 0;
     this.knock = 0;
     this.char.tumble = 0;
     this.char.sit = 0;
@@ -366,8 +373,24 @@ export class OnFoot {
     }
   }
 
+  // right stick / touch drag turn the camera (mouse drag is handled on the canvas)
+  _look(dt, inp) {
+    const pad = inp.pad;
+    if (pad) {
+      const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
+      if (Math.abs(rx) > 0.15) this.camYaw -= rx * dt * 2.6;
+      if (Math.abs(ry) > 0.15) this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + ry * dt * 1.6));
+    }
+    if (this.touchLook.dx || this.touchLook.dy) {
+      this.camYaw -= this.touchLook.dx * 0.007;
+      this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + this.touchLook.dy * 0.005));
+      this.touchLook.dx = this.touchLook.dy = 0;
+    }
+  }
+
   update(dt, input, cars) {
     if (!this.active) return;
+    this._look(dt, input);
     if (this.seq) { this._updateSeq(dt); return; }
     const inp = input;
     const b = inp.bind;
@@ -381,17 +404,8 @@ export class OnFoot {
     if (pad) {
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
       if (Math.hypot(ax, ay) > 0.15) { mx += ax; my -= ay; }
-      const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
-      if (Math.abs(rx) > 0.15) { this.camYaw -= rx * dt * 2.6; this.lookIdle = 0; }
-      if (Math.abs(ry) > 0.15) this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + ry * dt * 1.6));
     }
     mx += this.touchMove.x; my += this.touchMove.y;
-    if (this.touchLook.dx || this.touchLook.dy) {
-      this.camYaw -= this.touchLook.dx * 0.007;
-      this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + this.touchLook.dy * 0.005));
-      this.touchLook.dx = this.touchLook.dy = 0;
-      this.lookIdle = 0;
-    }
     const mag = Math.min(1, Math.hypot(mx, my));
     const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun || (this.touchRunAuto && Math.hypot(this.touchMove.x, this.touchMove.y) > 0.95);
     if (this.boostT > 0) this.boostT -= dt;
@@ -458,14 +472,7 @@ export class OnFoot {
     const prev = Math.floor(this.char.phase / Math.PI);
     this._sync(dt, sp);
     if (!this.air && sp > 0.8 && Math.floor(this.char.phase / Math.PI) !== prev) this.game.audio.footstep(sp > 4);
-    // camera drifts back behind the character while walking
-    this.lookIdle += dt;
-    if (this.lookIdle > 1.5 && sp > 1) {
-      let d = this.heading - this.camYaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.camYaw += d * Math.min(1, dt * 0.9);
-    }
+    // the camera stays where you point it (no auto-swing behind the character)
   }
 
   _sync(dt, sp) {
