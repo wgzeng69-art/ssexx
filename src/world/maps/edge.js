@@ -80,7 +80,7 @@ function makeEdge(kind, W, H, X0, Z0) {
     const g = cv.getContext('2d'), id = g.createImageData(w, h), d = id.data;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const k = kind[Math.min(H - 1, j * S) * W + Math.min(W - 1, i * S)], q = (j * w + i) * 4;
-      if (k === 1) { d[q] = 32; d[q + 1] = 86; d[q + 2] = 124; d[q + 3] = 255; } else if (k === 2) { d[q] = 52; d[q + 1] = 74; d[q + 2] = 44; d[q + 3] = 255; }
+      if (k === 1) { d[q] = 74; d[q + 1] = 80; d[q + 2] = 88; d[q + 3] = 255; } else if (k === 2) { d[q] = 40; d[q + 1] = 43; d[q + 2] = 48; d[q + 3] = 255; }
     }
     g.putImageData(id, 0, 0);
     img = cv;

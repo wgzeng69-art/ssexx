@@ -378,7 +378,7 @@ export class HUD {
       for (let i = 0; i < pk.p.length; i += 2) (i ? g.lineTo(pk.p[i], pk.p[i + 1]) : g.moveTo(pk.p[i], pk.p[i + 1]));
       g.closePath(); g.fill();
     }
-    g.strokeStyle = 'rgb(32,86,124)'; // opaque, so overlapping river pieces don't show as blotches
+    g.strokeStyle = 'rgb(74,80,88)'; // opaque, so overlapping river pieces don't show as blotches
     for (const r of MAP.water.rivers) {
       g.lineWidth = r.hw * 2;
       g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke();

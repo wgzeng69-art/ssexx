@@ -119,7 +119,7 @@ export class BigMap {
     if (this.cv.width !== Math.round(W * dpr) || this.cv.height !== Math.round(H * dpr)) { this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr); }
     const c = this.c, v = this.view;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = MAP.edge && game.world.city ? 'rgb(32,86,124)' : '#0b1016'; // open sea all round the metro
+    c.fillStyle = MAP.edge && game.world.city ? 'rgb(74,80,88)' : '#0b1016'; // open sea all round the metro
     c.fillRect(0, 0, W, H);
     c.save();
     c.translate(W / 2, H / 2); c.scale(v.s, v.s); c.translate(-v.x, -v.z);
