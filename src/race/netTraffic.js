@@ -595,7 +595,14 @@ class NetDriver {
       if (dl > (o.isPed ? 2.4 : 2.1) + ds * 0.02) continue;
       if (o.isPed) { gap = Math.min(gap, ds - 2); gapSpeed = 0; continue; }
       const ou = (o.dyn.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
-      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = Math.cos(o.heading - car.heading) > 0.8 ? 'car-same' : Math.cos(o.heading - car.heading) < -0.5 ? 'car-onc' : 'car-cross'; }
+      const hc = Math.cos(o.heading - car.heading);
+      if (hc < -0.5) {
+        // oncoming: only a hazard if it's actually in our lane (on a bend the
+        // cone sweeps over the other lane)
+        const olat = (o.x - rd.px[i]) * rd.rx[i] + (o.z - rd.pz[i]) * rd.rz[i];
+        if (Math.abs(olat - this.lat(i)) > ((o.dims?.W || 1.9) + car.dims.W) * 0.5 + 0.3) continue;
+      } else if (hc < 0.8 && Math.abs(o.dyn.u || 0) > 2.5 && ds > 9) continue; // crossing and moving: it'll be gone by the time we get there
+      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = hc > 0.8 ? 'car-same' : hc < -0.5 ? 'car-onc' : 'car-cross'; }
     }
     const L = (car.dims.L + 4) * 0.5 + 3;
     if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = gapObj ? this._gw + (gapObj.isPlayer || gapObj === this.sys._player ? '-PLAYER' : '') + (gapObj.isLite ? '-lite' : '') : 'ped'; vt = Math.min(vt, v2); }
@@ -603,7 +610,7 @@ class NetDriver {
     // standoff): after a few seconds, go anyway
     if (gapObj && speed < 0.8 && gap < 14 && !this.redStop && Math.cos(gapObj.heading - car.heading) < 0.7) {
       this.xWait = (this.xWait || 0) + dt;
-      if (this.xWait > 3) { this.ignore = gapObj; this.ignoreT = 4; this.xWait = 0; }
+      if (this.xWait > 1.5) { this.ignore = gapObj; this.ignoreT = 4; this.xWait = 0; }
     } else this.xWait = 0;
     // stuck behind a car that isn't moving (parked, crashed, the player
     // sitting there): after a few seconds, pull out round it
