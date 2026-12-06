@@ -389,6 +389,7 @@ class NetDriver {
     this.plan = null; // { link, b, j, dir }
     this.decided = new Set(); // links already decided on (taken or passed by)
     this.dead = false;
+    if (rd !== this._relaxRd) { this.relax = false; this._relaxRd = rd; }
     if (this.ut && this.ut.dir !== dir) this.ut = null;
     const w = rd.width[i];
     const CLS = [21, 16, 14, 12, 9, 7, 12];
@@ -423,7 +424,7 @@ class NetDriver {
   _opts(l) {
     const b = this.net.roads[l.b], m = this.net.city ? 4 : 14, o = [];
     if (b.closed || l.j < b.N - 1 - m) o.push(1);
-    if (!b.oneway && (b.closed || l.j > m)) o.push(-1);
+    if ((!b.oneway || this.relax) && (b.closed || l.j > m)) o.push(-1);
     return o;
   }
 
@@ -444,8 +445,8 @@ class NetDriver {
     if (best === null) return;
     this.decided.add(best);
     const l = rd.links[best];
-    // must turn when our road ends here
-    const ending = !rd.closed && (this.dir > 0 ? rd.N - 1 - l.i : l.i) < 18;
+    // must turn when it's the last way on before our road ends
+    const ending = !rd.closed && !this._wayOn(rd, l.i, this.dir);
     if (!ending && Math.random() > 0.4) return;
     this.plan = { link: l, b: this.net.roads[l.b], j: l.j, dir: opts[Math.floor(Math.random() * opts.length)] };
   }
@@ -511,7 +512,8 @@ class NetDriver {
       if (this.deadT > 1.2) {
         this.deadT = 0;
         // turn round: a U-turn, or a three-point turn where it's too narrow
-        if (!this._wayOn(rd, i, -this.dir)) { this.stuck = 99; return; } // nowhere to go either way: cleared once out of sight
+        // nowhere legal to go back that way either (a one-way stub): head out any way at all
+        if (!this._wayOn(rd, i, -this.dir)) this.relax = true;
         if (car.isLite) this.setRoad(rd, i, -this.dir, this.laneK);
         else { (this.sys._ut ||= { start: 0, done: 0, gaveUp: 0, maxT: 0 }).start++; this.ut = { h: car.heading + Math.PI, ph: 1, next: 1, t: 0, pt: 0, dir: -this.dir }; this._uturn(dt); }
         return;
