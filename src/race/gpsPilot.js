@@ -254,7 +254,6 @@ export class GPSPilot {
     inp.throttle = err > 0 ? Math.min(1, err * 0.25) : 0;
     inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : 0;
     inp.handbrake = false; inp.nitro = false;
-    this.dbg = { vt: +vt.toFixed(1), vFree: +vFree.toFixed(1), gap: +gap.toFixed(1), gobj: gapObj ? (gapObj.isPed ? 'ped' : 'car u' + (gapObj.dyn?.u || 0).toFixed(1) + (gapObj.driver?.ut ? ' UTURN' : '')) : '', red, pass: !!this.passCar, pm: this.passMoving, off: +this.off.toFixed(1), thr: +inp.throttle.toFixed(2), brk: +inp.brake.toFixed(2), back: +(this.backT||0).toFixed(1), steer: +inp.steer.toFixed(2), cls, k: this.k, n, road: nr ? nr.road.id + ' w' + nr.road.width[nr.i].toFixed(1) : '' };
     // waiting at a standstill: hold it on the handbrake (the brake pedal
     // held at a standstill would put it in reverse)
     if (vt < 0.3 && Math.abs(speed) < 1.2) { inp.brake = 0; inp.throttle = 0; inp.handbrake = true; }

@@ -670,7 +670,7 @@ class NetDriver {
     car.indicator = -1;
     let e = u.h - car.heading; e = Math.atan2(Math.sin(e), Math.cos(e));
     if (Math.abs(e) < 0.3 && speed > -0.3) { const S = this.sys._ut; if (S) { S.done++; S.maxT = Math.max(S.maxT, u.t); } this._utDone(); return; }
-    if (u.t > 22) { if (this.sys._ut) this.sys._ut.gaveUp++; this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
+    if (u.t > 13) { if (this.sys._ut) this.sys._ut.gaveUp++; this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
     const q = this.net.local(rd, car.nav.i, car.x, car.z, _q, 4);
     car.nav.i = q.i;
     const i = q.i, half = rd.width[i] * 0.5 + Math.min(rd.walk || 0, 2) * 0.7; // (over the kerb a little, as people do)
@@ -689,7 +689,7 @@ class NetDriver {
       // forward, full left lock, at walking pace
       inp.steer = -1;
       inp.brake = speed > 2.6 ? 0.5 : 0;
-      inp.throttle = speed < 2.2 ? 0.45 : 0;
+      inp.throttle = speed < 2.8 ? 0.5 : 0;
       const n = lat(car.x + fx * L2, car.z + fz * L2);
       if ((Math.abs(n) > half - 0.3 && Math.abs(n) > Math.abs(c)) || u.pt > 6 || (u.pt > 1.5 && speed < 0.2)) { u.ph = 0; u.next = 2; }
     } else {
