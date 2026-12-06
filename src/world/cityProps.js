@@ -53,7 +53,7 @@ export function buildCity(track, terrain, mats) {
 
   // ---------------------------------------------------------------- landmarks
   const lmFrom = obstacles.length;
-  const lm = buildManila(track, terrain, group, mats, obstacles);
+  const lm = MAP.landmarks === false ? { animate: [] } : buildManila(track, terrain, group, mats, obstacles);
   const lmObs = obstacles.slice(lmFrom);
 
   // ---------------------------------------------------------------- occupancy

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { buildCarParks } from './carParks.js';
-import BLD from './maps/manilaBuildings.js';
 import { MAP } from './trackData.js';
 import { GeoBuilder } from './geomUtil.js';
 import { makeFacadeTextures, makeShopfrontTexture, makeRoofTexture } from '../render/textures.js';
@@ -172,7 +171,10 @@ function gableGeo() {
   return g.build();
 }
 
+// footprint centres are int16 at 1/BQ m, relative to (BOX, BOZ)
+let BLD = null, BQ = 4, BOX = 0, BOZ = 0;
 export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks, skip, stamp, nearRoad }) {
+  BLD = MAP.bld; BQ = BLD.q || 4; BOX = BLD.ox || 0; BOZ = BLD.oz || 0;
   const t0 = performance.now();
   const r = (() => { let s = 1234567; return () => ((s = Math.imul(s, 1103515245) + 12345 >>> 0) / 4294967296); })();
 
@@ -260,7 +262,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       const o = i * 14;
       // OSM angle is the long edge's direction in (x, z); our yaw rotates local x
       B.push({
-        i, x: dv.getInt16(o, true) / 4, z: dv.getInt16(o + 2, true) / 4,
+        i, x: dv.getInt16(o, true) / BQ + BOX, z: dv.getInt16(o + 2, true) / BQ + BOZ,
         w: dv.getUint16(o + 4, true) / 20, d: dv.getUint16(o + 6, true) / 20,
         yaw: -dv.getUint16(o + 8, true) / 65535 * Math.PI,
         hd: dv.getUint16(o + 10, true), lv: dv.getUint8(o + 12), kind: dv.getUint8(o + 13),
@@ -271,7 +273,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     const dv = bytes(BLD.polys);
     let o = 0;
     for (let i = 0; i < BLD.nPolys; i++) {
-      const x = dv.getInt16(o, true) / 4, z = dv.getInt16(o + 2, true) / 4;
+      const x = dv.getInt16(o, true) / BQ + BOX, z = dv.getInt16(o + 2, true) / BQ + BOZ;
       const nv = dv.getUint8(o + 4), lv = dv.getUint8(o + 5), kind = dv.getUint8(o + 6), hd = dv.getUint16(o + 8, true);
       o += 10;
       const pts = [];

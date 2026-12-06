@@ -4,7 +4,7 @@ import { Environment } from './render/environment.js';
 import { FrameGovernor } from './render/governor.js';
 import { CameraRig } from './render/cameraRig.js';
 import { World } from './world/world.js';
-import { setMap, MAP } from './world/trackData.js';
+import { setMap, MAP, ensureMap, prefetchMap, regionAt, regionsNear, forgetMaps } from './world/trackData.js';
 import { applyMapText } from './race/modes.js';
 import { Effects } from './fx/particles.js';
 import { AudioSystem } from './audio/audio.js';
@@ -69,7 +69,9 @@ export class Game {
     this.env = new Environment(this.renderer.r, this.scene, this.mats);
     this.env.onLightning = () => setTimeout(() => this.audio.thunder(), 600 + Math.random() * 1500);
     const progress = async (p, t) => { this.ui.loading(0.05 + p * 0.85, t); await tick(); };
-    applyMapText(setMap(this.save.settings.map));
+    let mapId = this.save.settings.map;
+    try { await ensureMap(mapId); } catch (e) { console.warn(e); mapId = this.save.settings.map = 'manila'; }
+    applyMapText(setMap(mapId));
     await progress(0.05, MAP.loading);
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     await progress(0.92, 'Preparing traffic');
@@ -123,12 +125,28 @@ export class Game {
   }
 
   // Swap the whole world for another map, in place (no page reload).
-  async switchMap(id) {
-    if (id === MAP.id) return;
+  // `pose` (a region crossing) keeps the car where it is, moving.
+  async switchMap(id, pose) {
+    if (id === MAP.id || this._switching) return;
+    this._switching = true;
     const tick = () => new Promise((r) => setTimeout(r, 30));
+    const prev = this.state;
     this.state = 'loading';
     this.hud.show(false);
-    this.ui.loading(0.02, 'Clearing the old map');
+    this.touch.show(false);
+    this.ui.loading(0.02, 'Loading the map data');
+    await tick();
+    try { await ensureMap(id); } catch (e) {
+      console.warn(e);
+      this._switching = false;
+      this.state = prev;
+      this.ui.loading(1, 'Ready');
+      this.hud.show(true); this.touch.show?.(true);
+      this.ui.toast("Couldn't load that area. Check your connection and drive back over the line to try again.");
+      this._rgBlock = performance.now() + 15000;
+      return;
+    }
+    this.ui.loading(0.04, 'Clearing the old map');
     await tick();
     this._endSession();
     this.world.dispose();
@@ -164,7 +182,32 @@ export class Game {
     this.renderer.r.compile(this.scene, this.renderer.camera);
     this.ui.loading(1, 'Ready');
     await tick();
-    this.toWorld();
+    this.toWorld(pose);
+    if (pose && pose.speed && this.session) this.session.player.dyn.u = pose.speed;
+    this._switching = false;
+    if (pose) forgetMaps(regionsNear(pose.x, pose.z, 700));
+    else forgetMaps([]);
+    if (pose) this.ui.toast(`${MAP.name} · ${MAP.blurb}`);
+  }
+
+  // Free roam: drive past the edge of this region's core and the next
+  // region loads with the car where it was, at the same speed. Neighbours
+  // start downloading while you are still 700 m away.
+  _regionCheck(dt) {
+    if ((this._rgT = (this._rgT || 0) - dt) > 0) return;
+    this._rgT = 0.4;
+    const s = this.session;
+    if (!MAP.core || this._switching || this.state !== 'race' || !s || s.attract || !s.player.free || this.onFoot.active) return;
+    if (this._rgBlock && performance.now() < this._rgBlock) return;
+    const p = s.player;
+    for (const id of regionsNear(p.x, p.z, 700)) if (id !== MAP.id) prefetchMap(id);
+    const [x0, z0, x1, z1] = MAP.core;
+    if (Math.max(x0 - p.x, p.x - x1, z0 - p.z, p.z - z1) < 30) return;
+    const id = regionAt(p.x, p.z);
+    if (!id || id === MAP.id) return;
+    const pose = this._pose();
+    pose.speed = p.dyn.u;
+    this.switchMap(id, pose);
   }
 
   // ------------------------------------------------------------------ setup
@@ -836,6 +879,7 @@ export class Game {
     this.music.setMood(this.state === 'race' && s && !s.attract ? 'race' : 'menu');
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
+    if (running) this._regionCheck(dt);
     if (s && this.state === 'race') this._updateTokens(dt);
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
