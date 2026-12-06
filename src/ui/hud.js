@@ -1,4 +1,4 @@
-import { drawOverview } from './overview.js';
+import { drawOverview, drawLand, drawCoastLine, MAP_SEA } from './overview.js';
 import { fmtTime, ordinal } from '../race/session.js';
 import { MAP } from '../world/trackData.js';
 
@@ -290,11 +290,14 @@ export class HUD {
     // track
     c.lineCap = 'round'; c.lineJoin = 'round';
     if (city) {
-      drawOverview(c);
-      if (MAP.edge) { const E = MAP.edge; c.drawImage(E.mapImage(), E.x0, E.z0, E.W * E.R, E.H * E.R); }
+      if (MAP.edge) {
+        c.save(); c.resetTransform(); c.fillStyle = MAP_SEA; c.fillRect(0, 0, W, H); c.restore();
+        drawLand(c);
+      } else drawOverview(c);
       const img = this._cityMap(tr.net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
+      if (MAP.edge) drawCoastLine(c, scale);
     } else if (tr.net) {
       if (this._netFor !== tr.net) {
         this._netFor = tr.net;
@@ -378,7 +381,7 @@ export class HUD {
       for (let i = 0; i < pk.p.length; i += 2) (i ? g.lineTo(pk.p[i], pk.p[i + 1]) : g.moveTo(pk.p[i], pk.p[i + 1]));
       g.closePath(); g.fill();
     }
-    g.strokeStyle = 'rgb(74,80,88)'; // opaque, so overlapping river pieces don't show as blotches
+    g.strokeStyle = MAP_SEA; // opaque, so overlapping river pieces don't show as blotches
     for (const r of MAP.water.rivers) {
       g.lineWidth = r.hw * 2;
       g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke();

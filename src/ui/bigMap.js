@@ -1,4 +1,4 @@
-import { drawOverview, ALL_LABELS } from './overview.js';
+import { drawOverview, drawLand, drawCoastLine, MAP_SEA, ALL_LABELS } from './overview.js';
 import { MAP } from '../world/trackData.js';
 
 // Full-screen street map, opened by tapping the minimap (or G). North up;
@@ -119,18 +119,18 @@ export class BigMap {
     if (this.cv.width !== Math.round(W * dpr) || this.cv.height !== Math.round(H * dpr)) { this.cv.width = Math.round(W * dpr); this.cv.height = Math.round(H * dpr); }
     const c = this.c, v = this.view;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = MAP.edge && game.world.city ? 'rgb(74,80,88)' : '#0b1016'; // open sea all round the metro
+    c.fillStyle = MAP.edge && game.world.city ? MAP_SEA : '#0b1016'; // open sea all round the metro
     c.fillRect(0, 0, W, H);
     c.save();
     c.translate(W / 2, H / 2); c.scale(v.s, v.s); c.translate(-v.x, -v.z);
     const net = game.world.track.net;
     if (game.world.city && net) {
-      drawOverview(c);
-      if (MAP.edge) { const E = MAP.edge; c.imageSmoothingEnabled = true; c.drawImage(E.mapImage(), E.x0, E.z0, E.W * E.R, E.H * E.R); }
+      if (MAP.edge) drawLand(c); else drawOverview(c);
       const img = game.hud._cityMap(net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.imageSmoothingEnabled = true;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
+      if (MAP.edge) drawCoastLine(c, v.s);
     }
     c.restore();
     const toS = (x, z) => [W / 2 + (x - v.x) * v.s, H / 2 + (z - v.z) * v.s];

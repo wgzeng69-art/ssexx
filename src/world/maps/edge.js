@@ -19,9 +19,11 @@ export async function loadEdge(bounds) {
   g.drawImage(bmp, 0, 0);
   const px = g.getImageData(0, 0, W, H).data;
   bmp.close?.();
+  // the outline of the playable land for the maps (blocky, GTA style)
+  const coast = await fetch('world/coast.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const kind = new Uint8Array(W * H);
   for (let k = 0; k < W * H; k++) { const v = px[k * 4]; kind[k] = v < 64 ? 0 : v < 190 ? 1 : 2; }
-  return makeEdge(kind, W, H, bounds[0] - M, bounds[1] - M);
+  return makeEdge(kind, W, H, bounds[0] - M, bounds[1] - M, coast);
 }
 
 // chamfer distance (metres) from every cell to the nearest cell where src is set
@@ -54,7 +56,7 @@ function distance(W, H, src) {
   return d;
 }
 
-function makeEdge(kind, W, H, X0, Z0) {
+function makeEdge(kind, W, H, X0, Z0, coast) {
   // signed distance to the shore: + on land, - on the water
   const toWater = distance(W, H, (k) => kind[k] === 1);
   const toLand = distance(W, H, (k) => kind[k] !== 1);
@@ -80,13 +82,24 @@ function makeEdge(kind, W, H, X0, Z0) {
     const g = cv.getContext('2d'), id = g.createImageData(w, h), d = id.data;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const k = kind[Math.min(H - 1, j * S) * W + Math.min(W - 1, i * S)], q = (j * w + i) * 4;
-      if (k === 1) { d[q] = 74; d[q + 1] = 80; d[q + 2] = 88; d[q + 3] = 255; } else if (k === 2) { d[q] = 40; d[q + 1] = 43; d[q + 2] = 48; d[q + 3] = 255; }
+      if (k === 1) { d[q] = 20; d[q + 1] = 23; d[q + 2] = 27; d[q + 3] = 255; } else if (k === 2) { d[q] = 42; d[q + 1] = 46; d[q + 2] = 52; d[q + 3] = 255; }
     }
     g.putImageData(id, 0, 0);
     img = cv;
     return img;
   };
+  let path = null;
+  const coastPath = () => {
+    if (path || !coast || typeof Path2D === 'undefined') return path;
+    path = new Path2D();
+    for (const r of coast.rings) {
+      for (let i = 0; i < r.length; i += 2) (i ? path.lineTo(r[i], r[i + 1]) : path.moveTo(r[i], r[i + 1]));
+      path.closePath();
+    }
+    return path;
+  };
   return {
+    coastPath,
     x0: X0, z0: Z0, size: Math.max(W, H) * R, W, H, R, mapImage,
     shore,
     isSea: (x, z) => shore(x, z) < -3,
