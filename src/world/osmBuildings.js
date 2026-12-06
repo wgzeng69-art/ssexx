@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sh } from './shared.js';
 import { buildCarParks } from './carParks.js';
 import { MAP } from './trackData.js';
 import { GeoBuilder } from './geomUtil.js';
@@ -173,8 +174,8 @@ function gableGeo() {
 
 // footprint centres are int16 at 1/BQ m, relative to (BOX, BOZ)
 let BLD = null, BQ = 4, BOX = 0, BOZ = 0;
-export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks, skip, stamp, nearRoad }) {
-  BLD = MAP.bld; BQ = BLD.q || 4; BOX = BLD.ox || 0; BOZ = BLD.oz || 0;
+export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks, skip, stamp, nearRoad, bld = MAP.bld, signSink = null }) {
+  BLD = bld; BQ = BLD.q || 4; BOX = BLD.ox || 0; BOZ = BLD.oz || 0;
   const t0 = performance.now();
   const r = (() => { let s = 1234567; return () => ((s = Math.imul(s, 1103515245) + 12345 >>> 0) / 4294967296); })();
 
@@ -184,17 +185,18 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const HOUSE = HOUSES;
   const STYLES = [...OFFICE, ...MID, ...HOUSE, WAREHOUSE];
   const S_OFF = 0, S_MID = OFFICE.length, S_HOUSE = S_MID + MID.length, S_WARE = S_HOUSE + HOUSE.length;
-  const ATLAS = facadeAtlas(STYLES, mats);
+  const ATLAS = sh('osmAtlas', () => facadeAtlas(STYLES, mats));
+  const SHOP = sh('osmShop', () => {
   const shopTex = makeShopfrontTexture(31);
   const SHOP = new THREE.MeshStandardMaterial({ map: shopTex.map, emissiveMap: shopTex.emissive, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.75 });
   instanced(SHOP, [12, 3.6], 'shopInst');
   mats.facades.push(SHOP);
-  const roofTex = makeRoofTexture();
-  roofTex.repeat.set(1, 1);
-  const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.55, metalness: 0.35 });
-  const flatMat = new THREE.MeshStandardMaterial({ color: '#8f8b84', roughness: 0.95 });
-  const awnMat = new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide });
-  const tankMat = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+  return SHOP;
+  });
+  const roofMat = sh('osmRoof', () => { const roofTex = makeRoofTexture(); roofTex.repeat.set(1, 1); return new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.55, metalness: 0.35 }); });
+  const flatMat = sh('osmFlat', () => new THREE.MeshStandardMaterial({ color: '#8f8b84', roughness: 0.95 }));
+  const awnMat = sh('osmAwn', () => new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }));
+  const tankMat = sh('osmTank', () => new THREE.MeshStandardMaterial({ roughness: 0.5 }));
   const ROOFC = ['#9c3b2c', '#3f6e9a', '#5b7f4a', '#8b8f93', '#a8552f', '#6c6f74', '#b5b1a8', '#2f5c7c'].map((c) => new THREE.Color(c));
   const AWNC = ['#a63a33', '#2f5d8c', '#3f7a52', '#c99a3e', '#d9d4c7', '#5f6a74', '#8a4a3a', '#3a3f45'].map((c) => new THREE.Color(c));
   const TANKC = ['#2f6fb5', '#eceae4', '#2a8fbf', '#d8d4ca'].map((c) => new THREE.Color(c));
@@ -624,11 +626,9 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   for (const p of goodP) emitPoly(p);
 
   // ------------------------------------------------------------ meshes
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  box.translate(0, 0.5, 0);
-  const gable = gableGeo();
-  const tank = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
-  tank.translate(0, 0.5, 0);
+  const box = sh('osmBox', () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
+  const gable = sh('osmGable', () => gableGeo());
+  const tank = sh('osmTankGeo', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0);
   const inst = (geo, mat, list, tilt = 0, shadow = true, colors = true) => {
@@ -681,7 +681,9 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
 
   // ------------------------------------------------------------ signs
   const signs = buildSignList(placed, grid, gkey, kept, net, toRoad);
-  const signAnim = signPool(signs, group, mats);
+  let signAnim = () => {};
+  if (signSink) signSink.push(...signs);
+  else { const pool = signPool(group, mats); pool.set(signs); signAnim = pool.animate; }
   const shops = createGlassShops(glassList, { group, ATLAS, SHOP, boxGeo: box });
   const animate = (dt, cam) => { signAnim(dt, cam); shops.animate(dt, cam); };
   console.log(`osm buildings: ${nBox} boxes, ${nPoly} outlines, ${nDrop} dropped, ${nFixed} refitted (${nFold} folded outlines), ${nCut} trimmed, ${nShop} shop fronts (${glassList.length} walk-in), ${signs.length} signs, ${nMesh} meshes, ${(performance.now() - t0).toFixed(0)} ms`);
@@ -768,17 +770,24 @@ function buildSignList(placed, grid, gkey, kept, net, toRoad) {
 
 // Only the signs near the camera exist as meshes; each gets its own small
 // canvas texture when it comes into range.
-function signPool(signs, group, mats) {
+export function signPool(group, mats) {
   const SMALL = 140, BIG = 650, MAX = 44;
-  const cell = 120, idx = new Map();
-  signs.forEach((s, i) => {
-    const k = Math.floor(s.x / cell) * 100003 + Math.floor(s.z / cell);
-    let a = idx.get(k); if (!a) idx.set(k, (a = [])); a.push(i);
-  });
-  const bigs = signs.map((s, i) => (s.big ? i : -1)).filter((i) => i >= 0);
+  const cell = 120;
+  let signs = [], idx = new Map(), bigs = [];
+  // (the seamless map swaps the list as tiles come and go: boards still
+  // wanted keep their canvas, keyed by the sign itself)
+  const set = (list) => {
+    signs = list; idx = new Map();
+    signs.forEach((s, i) => {
+      const k = Math.floor(s.x / cell) * 100003 + Math.floor(s.z / cell);
+      let a = idx.get(k); if (!a) idx.set(k, (a = [])); a.push(i);
+    });
+    bigs = signs.map((s, i) => (s.big ? i : -1)).filter((i) => i >= 0);
+    acc = 1;
+  };
   const plane = new THREE.PlaneGeometry(1, 1);
   const pool = [];
-  const active = new Map(); // sign index -> pool entry
+  const active = new Map(); // sign -> pool entry
   const free = [];
   const mk = () => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 64;
@@ -813,7 +822,7 @@ function signPool(signs, group, mats) {
   };
   let acc = 1;
   const want = [];
-  return (dt, cam) => {
+  const animate = (dt, cam) => {
     if (!cam || (acc += dt) < 0.3) return;
     acc = 0;
     want.length = 0;
@@ -826,14 +835,15 @@ function signPool(signs, group, mats) {
     for (const i of bigs) { const s = signs[i]; const d = Math.hypot(s.x - cam.x, s.z - cam.z); if (d < BIG) want.push([d * 0.35, i]); }
     want.sort((a, b) => a[0] - b[0]);
     const keep = new Set();
-    for (let k = 0; k < Math.min(MAX, want.length); k++) keep.add(want[k][1]);
-    for (const [i, e] of active) if (!keep.has(i)) { e.m.visible = false; active.delete(i); free.push(e); }
+    for (let k = 0; k < Math.min(MAX, want.length); k++) keep.add(signs[want[k][1]]);
+    for (const [sg, e] of active) if (!keep.has(sg)) { e.m.visible = false; active.delete(sg); free.push(e); }
     let budget = 6;
-    for (const i of keep) {
-      if (active.has(i) || !free.length || budget-- <= 0) continue;
-      const e = free.pop(); draw(e, signs[i]); active.set(i, e);
+    for (const sg of keep) {
+      if (active.has(sg) || !free.length || budget-- <= 0) continue;
+      const e = free.pop(); draw(e, sg); active.set(sg, e);
     }
   };
+  return { set, animate };
 }
 
 // ---------------------------------------------------------------- fitting
@@ -850,6 +860,7 @@ export function resolver(net, nearRoad) {
       if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
         const rd = net.roads[arr[k]], i = arr[k + 1];
+        if (rd.carpark) continue; // (a rebuilt tile's own car park decks)
         const dx = x - rd.px[i], dz = z - rd.pz[i];
         if (Math.abs(dx * rd.tx[i] + dz * rd.tz[i]) > rd.step * 0.75 + 0.3) continue;
         const lat = dx * rd.rx[i] + dz * rd.rz[i];
@@ -951,4 +962,28 @@ export function resolver(net, nearRoad) {
     insert({ pts, x0, x1, z0, z1 }, x0, z0, x1, z1);
   };
   return { fixBox, claimBox, fixPoly, claimPoly, corridor, claimed };
+}
+
+// raw footprints of a building slice as [x, z, w, d, yaw] (the seamless map
+// stamps a neighbouring tile's buildings so its gap fillers keep off them)
+export function footprints(bld) {
+  const out = [], q = bld.q || 4, ox = bld.ox || 0, oz = bld.oz || 0;
+  let dv = bytes(bld.boxes);
+  for (let i = 0; i < bld.nBoxes; i++) {
+    const o = i * 14;
+    out.push([dv.getInt16(o, true) / q + ox, dv.getInt16(o + 2, true) / q + oz, dv.getUint16(o + 4, true) / 20, dv.getUint16(o + 6, true) / 20, -dv.getUint16(o + 8, true) / 65535 * Math.PI]);
+  }
+  dv = bytes(bld.polys);
+  let o = 0;
+  for (let i = 0; i < bld.nPolys; i++) {
+    const x = dv.getInt16(o, true) / q + ox, z = dv.getInt16(o + 2, true) / q + oz, nv = dv.getUint8(o + 4);
+    o += 10;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k < nv; k++) {
+      const px = x + dv.getInt16(o, true) / 20, pz = z + dv.getInt16(o + 2, true) / 20; o += 4;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz);
+    }
+    if (nv) out.push([(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0]);
+  }
+  return out;
 }

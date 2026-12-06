@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sh, shared } from './shared.js';
 import { MAP } from './trackData.js';
 import { buildManila, LOWRISE, FACADE_TILE } from './manilaProps.js';
 import { FACADES, buildVegetation } from './props.js';
@@ -21,21 +22,26 @@ const MRT_STATIONS = [
   ['AYALA', 14.5491, 121.0280], ['MAGALLANES', 14.5419, 121.0195],
 ];
 
-export function buildCity(track, terrain, mats) {
+// tile (seamless map only): { key, box: [x0, z0, x1, z1], roads, bld, near, signs }
+// builds just what stands inside that box, against the streets around it.
+export function buildCity(track, terrain, mats, tile = null) {
   const net = track.net;
   const group = new THREE.Group();
   group.name = 'props';
   const obstacles = [];
   const chunks = [];
-  const r = rng(4242);
+  const roads = tile ? tile.roads : net.roads;
+  const own = tile ? (x, z) => x >= tile.box[0] && x < tile.box[2] && z >= tile.box[1] && z < tile.box[3] : () => true;
+  const nearOwn = tile ? (x, z) => x >= tile.box[0] - 30 && x < tile.box[2] + 30 && z >= tile.box[1] - 30 && z < tile.box[3] + 30 : () => true;
+  const r = rng(tile ? tile.seed : 4242);
   const roadY = net.roadY;
   // is there a flyover deck over (x, z) above height y?
   const dTmp = {};
   const underDeck = (x, z, y) => { const n = net.surface(x, z, 1e4, dTmp, 0); return !!n && n.y > y + 1.5; };
 
   // ---------------------------------------------------------------- materials
-  mats.facades = [];
-  const facadeMat = (f, seed, instanced, tile) => {
+  if (!shared.active || !mats.facades) mats.facades = [];
+  const facadeMat = (f, seed, instanced, tile) => sh(`facade:${seed}:${!!instanced}`, () => {
     const tex = makeFacadeTextures(seed, f);
     const m = new THREE.MeshStandardMaterial({
       map: tex.map, emissiveMap: tex.emissive, emissive: '#ffffff', emissiveIntensity: 0,
@@ -44,20 +50,20 @@ export function buildCity(track, terrain, mats) {
     if (instanced) instancedFacade(m, tile);
     mats.facades.push(m);
     return m;
-  };
+  });
   FACADES.forEach((f, k) => facadeMat(f, 100 + k, false)); // used by the landmarks
   const OFFICE = [0, 1, 3, 4].map((k) => ({ mat: facadeMat(FACADES[k], 100 + k, true, FACADE_TILE[k]), tile: FACADE_TILE[k] }));
   const LOW = LOWRISE.map((f, k) => ({ mat: facadeMat(f, 500 + k, true, f.tile), tile: f.tile }));
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#7d7a73', roughness: 0.9 });
-  const padMat = new THREE.MeshStandardMaterial({ color: '#9d9a92', roughness: 0.95 });
+  const roofMat = sh('cityRoof', () => new THREE.MeshStandardMaterial({ color: '#7d7a73', roughness: 0.9 }));
+  const padMat = sh('cityPad', () => new THREE.MeshStandardMaterial({ color: '#9d9a92', roughness: 0.95 }));
 
   // ---------------------------------------------------------------- landmarks
   const lmFrom = obstacles.length;
-  const lm = MAP.landmarks === false ? { animate: [] } : buildManila(track, terrain, group, mats, obstacles);
+  const lm = MAP.landmarks === false || tile ? { animate: [] } : buildManila(track, terrain, group, mats, obstacles);
   const lmObs = obstacles.slice(lmFrom);
 
   // ---------------------------------------------------------------- occupancy
-  const [BX0, BZ0, BX1, BZ1] = MAP.bounds;
+  const [BX0, BZ0, BX1, BZ1] = tile ? [tile.box[0] - 40, tile.box[1] - 40, tile.box[2] + 40, tile.box[3] + 40] : MAP.bounds;
   const OX0 = BX0 - 40, OZ0 = BZ0 - 40;
   const OW = Math.ceil((BX1 - BX0 + 80) / G), OH = Math.ceil((BZ1 - BZ0 + 80) / G);
   const occ = new Uint8Array(OW * OH);
@@ -67,8 +73,9 @@ export function buildCity(track, terrain, mats) {
   };
   const mark = (x, z, v = 1) => { const c = cellOf(x, z); if (c >= 0 && occ[c] < v) occ[c] = v; };
   // streets with their pavements (and flyovers' footprints)
-  for (const rd of net.roads) {
+  for (const rd of roads) {
     for (let i = 0; i < rd.N; i++) {
+      if (tile && (rd.px[i] < OX0 - 40 || rd.pz[i] < OZ0 - 40 || rd.px[i] > BX1 + 80 || rd.pz[i] > BZ1 + 80)) continue;
       const L = rd.width[i] * 0.5 + rd.walk + 0.6;
       const j = Math.min(rd.N - 1, i + 1);
       for (const f of [0, 0.5]) {
@@ -110,8 +117,15 @@ export function buildCity(track, terrain, mats) {
   };
   const osmCells = new Set();
   const ok = (x, z) => Math.floor(x / 40) * 100003 + Math.floor(z / 40);
-  const osm = buildOSMBuildings({
+  // buildings filed under the neighbouring tiles that reach over the edge
+  if (tile && tile.near) for (const [x, z, w, d, yaw] of tile.near) {
+    if (x < BX0 - 60 || x > BX1 + 60 || z < BZ0 - 60 || z > BZ1 + 60) continue;
+    rect(x, z, w + 0.6, d + 0.6, yaw, (px, pz) => { mark(px, pz); });
+    osmCells.add(ok(x, z));
+  }
+  const osm = !tile || tile.bld ? buildOSMBuildings({
     net, terrain, mats, obstacles, group, chunks,
+    bld: tile ? tile.bld : MAP.bld, signSink: tile ? tile.signs : null,
     skip: onLandmark,
     nearRoad: (x, z) => {
       const i = Math.floor((x - OX0) / G), j = Math.floor((z - OZ0) / G);
@@ -125,7 +139,7 @@ export function buildCity(track, terrain, mats) {
       rect(x, z, w + 0.6, d + 0.6, yaw, (px, pz) => { mark(px, pz); });
       osmCells.add(ok(x, z));
     },
-  });
+  }) : { animate: () => {} };
   // generated buildings only fill the gaps OSM hasn't mapped
   const osmNear = (x, z) => {
     const cx = Math.floor(x / 40), cz = Math.floor(z / 40);
@@ -135,10 +149,12 @@ export function buildCity(track, terrain, mats) {
 
   // ---------------------------------------------------------------- buildings
   const tiles = new Map();
+  const TL = tile ? tile.box[2] - tile.box[0] : TILE; // (one bucket per streamed tile)
   const tileOf = (x, z) => {
-    const k = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+    if (tile) { x = (tile.box[0] + tile.box[2]) / 2; z = (tile.box[1] + tile.box[3]) / 2; }
+    const k = Math.floor(x / TL) + ':' + Math.floor(z / TL);
     let t = tiles.get(k);
-    if (!t) tiles.set(k, (t = { cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE, office: OFFICE.map(() => []), low: LOW.map(() => []), roof: [], pad: [], pole: [], head: [], pool: [], tall: [] }));
+    if (!t) tiles.set(k, (t = { cx: (Math.floor(x / TL) + 0.5) * TL, cz: (Math.floor(z / TL) + 0.5) * TL, office: OFFICE.map(() => []), low: LOW.map(() => []), roof: [], pad: [], pole: [], head: [], pool: [], tall: [] }));
     return t;
   };
   const tower = MAP.buildingHeight;
@@ -169,7 +185,7 @@ export function buildCity(track, terrain, mats) {
     nB++;
   };
   // walk both sides of every street, filling the frontage
-  for (const rd of net.roads) {
+  for (const rd of roads) {
     if (rd.elevated && !rd.approach || rd.cls === 6 || rd.length < 25) continue;
     const step = rd.step;
     for (const side of [-1, 1]) {
@@ -177,7 +193,7 @@ export function buildCity(track, terrain, mats) {
       while (s < rd.length - 3) {
         const i = Math.min(rd.N - 1, Math.round(s / step));
         const px = rd.px[i], pz = rd.pz[i];
-        if (rd.junction[i] || rd.py[i] > net.roadY + 0.3) { s += 5; continue; }
+        if (rd.junction[i] || rd.py[i] > net.roadY + 0.3 || !nearOwn(px, pz)) { s += 5; continue; }
         const boost = MAP.towerBoost(px, pz);
         let kind = 'low', f, dpt, back;
         if (boost > 0.3 && r() < 0.3 + boost * 0.55) { kind = 'tower'; f = 22 + r() * 22; dpt = 20 + r() * 22; back = 3 + r() * 5; }
@@ -190,7 +206,7 @@ export function buildCity(track, terrain, mats) {
           const dd = Math.max(6, dpt * k);
           const lat = (off + dd / 2) * side;
           const x = px + rd.rx[i] * lat, z = pz + rd.rz[i] * lat;
-          if (MAP.isWaterAt(x, z) || MAP.inPark(x, z) || MAP.riverEdge(x, z) < dd * 0.5 + 6) break;
+          if (!own(x, z) || MAP.isWaterAt(x, z) || MAP.inPark(x, z) || MAP.riverEdge(x, z) < dd * 0.5 + 6) break;
           if (!osmNear(x, z) && free(x, z, dd, f, yaw)) { place(x, z, dd, f, yaw, kind, boost); ok = true; break; }
         }
         s += ok ? f + 0.6 + r() * (kind === 'low' ? 1.2 : 3) : 2.5;
@@ -202,9 +218,12 @@ export function buildCity(track, terrain, mats) {
   {
     const tmp = {};
     const FS = 15;
-    for (let x = BX0 + 20; x < BX1 - 20; x += FS) {
-      for (let z = BZ0 + 20; z < BZ1 - 20; z += FS) {
+    const fx0 = tile ? Math.ceil(tile.box[0] / FS) * FS : BX0 + 20, fx1 = tile ? tile.box[2] : BX1 - 20;
+    const fz0 = tile ? Math.ceil(tile.box[1] / FS) * FS : BZ0 + 20, fz1 = tile ? tile.box[3] : BZ1 - 20;
+    for (let x = fx0; x < fx1; x += FS) {
+      for (let z = fz0; z < fz1; z += FS) {
         const jx = x + (r() - 0.5) * 6, jz = z + (r() - 0.5) * 6;
+        if (!own(jx, jz)) continue;
         const c0 = cellOf(jx, jz);
         if (c0 < 0 || occ[c0] || osmNear(jx, jz)) continue;
         if (MAP.inPark(jx, jz, 4) || MAP.riverEdge(jx, jz) < 14 || r() < 0.12) continue;
@@ -225,7 +244,7 @@ export function buildCity(track, terrain, mats) {
   }
 
   // ---------------------------------------------------------------- street lamps
-  for (const rd of net.roads) {
+  for (const rd of roads) {
     if (rd.cls > 3 || rd.cls === 6 && !rd.elevated || rd.carpark) continue;
     const every = rd.cls <= 1 ? 42 : 55;
     let n = 0;
@@ -237,6 +256,7 @@ export function buildCity(track, terrain, mats) {
       const off = deck ? 0.2 : Math.min(1.4, rd.walk * 0.5 + 0.3);
       const hw = rd.width[i] * 0.5 + off;
       const x = rd.px[i] + rd.rx[i] * hw * side, z = rd.pz[i] + rd.rz[i] * hw * side;
+      if (!own(x, z)) continue;
       if (!deck && net.roadNear(x, z, 0.2, rd.id)) continue;
       const y = rd.py[i] + (deck ? 1.05 : 0.2);
       if (underDeck(x, z, y)) continue;
@@ -252,19 +272,17 @@ export function buildCity(track, terrain, mats) {
   }
 
   // ---------------------------------------------------------------- meshes
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  box.translate(0, 0.5, 0);
-  const poleGeo = mergeLamp();
-  const headGeo = new THREE.BoxGeometry(0.5, 0.18, 1.0);
-  const poolGeo = new THREE.PlaneGeometry(14, 14);
-  poolGeo.rotateX(-Math.PI / 2);
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#4b5056', roughness: 0.5, metalness: 0.7 });
-  const headMat = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffcf8a', emissiveIntensity: 0.0, roughness: 0.3 });
+  const box = sh('cityBox', () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
+  const poleGeo = sh('lampPoleGeo', () => mergeLamp());
+  const headGeo = sh('lampHeadGeo', () => new THREE.BoxGeometry(0.5, 0.18, 1.0));
+  const poolGeo = sh('lampPoolGeo', () => new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2));
+  const poleMat = sh('lampPole', () => new THREE.MeshStandardMaterial({ color: '#4b5056', roughness: 0.5, metalness: 0.7 }));
+  const headMat = sh('lampHead', () => new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffcf8a', emissiveIntensity: 0.0, roughness: 0.3 }));
   mats.lampHead = headMat;
-  const poolMat = new THREE.MeshBasicMaterial({
+  const poolMat = sh('lightPool', () => new THREE.MeshBasicMaterial({
     map: makeLightPoolTexture(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
-  });
+  }));
   mats.lightPool = poolMat;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const inst = (geo, mat, list, fill, shadow = true) => {
@@ -282,7 +300,7 @@ export function buildCity(track, terrain, mats) {
     const near = new THREE.Group(), far = new THREE.Group();
     for (const g of [near, far]) {
       g.userData.center = new THREE.Vector2(t.cx, t.cz);
-      g.userData.half = TILE / 2;
+      g.userData.half = TL / 2;
     }
     near.userData.range = 1500; // low-rise blocks and lamps
     far.userData.range = 4200; // the skyline
@@ -304,22 +322,27 @@ export function buildCity(track, terrain, mats) {
 
   // ---------------------------------------------------------------- MRT-3
   const animate = [...lm.animate, osm.animate];
-  buildMRT(net, terrain, group, obstacles, animate, chunks);
-  buildFerry(group, animate);
-  buildSignals(net, group, chunks, obstacles, animate);
+  if (!tile) {
+    buildMRT(net, terrain, group, obstacles, animate, chunks);
+    buildFerry(group, animate);
+    buildSignals(net, group, chunks, obstacles, animate);
+  }
 
   // ---------------------------------------------------------------- trees
   const treeSpots = (addTree) => {
-    const tr = rng(99);
+    const tr = rng(tile ? tile.seed + 99 : 99);
     const T = MAP.terrain;
     const ok = (x, z) => {
       const c = cellOf(x, z);
       return c >= 0 && occ[c] === 0 && !MAP.isWaterAt(x, z);
     };
     // parks, golf courses, cemeteries, river banks
-    for (let x = T.x0 + 20; x < T.x0 + T.size - 20; x += 12) {
-      for (let z = T.z0 + 20; z < T.z0 + T.size - 20; z += 12) {
+    const gx0 = tile ? Math.ceil(tile.box[0] / 12) * 12 : T.x0 + 20, gx1 = tile ? tile.box[2] : T.x0 + T.size - 20;
+    const gz0 = tile ? Math.ceil(tile.box[1] / 12) * 12 : T.z0 + 20, gz1 = tile ? tile.box[3] : T.z0 + T.size - 20;
+    for (let x = gx0; x < gx1; x += 12) {
+      for (let z = gz0; z < gz1; z += 12) {
         const jx = x + (tr() - 0.5) * 12, jz = z + (tr() - 0.5) * 12;
+        if (!own(jx, jz)) continue;
         if (!MAP.parkAt(jx, jz) && MAP.riverEdge(jx, jz) > 25) continue;
         if (!ok(jx, jz)) continue;
         const h = terrain.heightAt(jx, jz);
@@ -328,7 +351,7 @@ export function buildCity(track, terrain, mats) {
       }
     }
     // street trees on the avenues and in the leafy villages
-    for (const rd of net.roads) {
+    for (const rd of roads) {
       if (rd.elevated || rd.cls === 6 || rd.cls === 0) continue;
       const every = rd.cls <= 2 ? 22 : 34;
       for (let s = 8; s < rd.length - 8; s += every * (0.8 + tr() * 0.4)) {
@@ -338,7 +361,7 @@ export function buildCity(track, terrain, mats) {
         if (rd.cls >= 4 && tr() < 0.75) continue;
         const lat = (rd.width[i] * 0.5 + (rd.walk ? rd.walk * 0.7 : 3)) * side;
         const x = rd.px[i] + rd.rx[i] * lat, z = rd.pz[i] + rd.rz[i] * lat;
-        if (net.roadNear(x, z, 0.5, rd.id)) continue;
+        if (!own(x, z) || net.roadNear(x, z, 0.5, rd.id)) continue;
         const c = cellOf(x, z);
         if (c < 0 || occ[c] === 1) continue; // inside a building
         if (underDeck(x, z, rd.py[i])) continue;
@@ -348,8 +371,18 @@ export function buildCity(track, terrain, mats) {
   };
   buildVegetation(track, terrain, group, chunks, r, [], obstacles, treeSpots);
 
-  console.info(`city: ${net.roads.length} streets, ${nB} buildings, ${nInst} instanced meshes, ${obstacles.length} obstacles`);
+  if (!tile) console.info(`city: ${net.roads.length} streets, ${nB} buildings, ${nInst} instanced meshes, ${obstacles.length} obstacles`);
   return { group, chunks, lamps: [], turbines: [], obstacles, lots: [], animate };
+}
+
+// Seamless map: the pieces that span many tiles, built once for the whole map
+export function buildCityShared(track, terrain, mats) {
+  const net = track.net, group = new THREE.Group(), chunks = [], obstacles = [], animate = [];
+  group.name = 'cityShared';
+  buildMRT(net, terrain, group, obstacles, animate, chunks);
+  buildFerry(group, animate);
+  buildSignals(net, group, chunks, obstacles, animate);
+  return { group, chunks, obstacles, animate };
 }
 
 // Facade texture on instanced unit boxes: scale the UVs by each instance's

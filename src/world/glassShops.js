@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sh } from './shared.js';
 
 // Walk-in shops: some street-facing ground floors are real rooms behind a
 // glass front with an open door. Far away each one is drawn like any other
@@ -100,9 +101,9 @@ export function createGlassShops(list, { group, ATLAS, SHOP, boxGeo }) {
   };
 
   // ---------------------------------------------------- near rooms
-  const roomMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
-  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#a9cbe0', transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide });
+  const roomMat = sh('glassShops:roomMat', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }));
+  const lightMat = sh('glassShops:lightMat', () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+  const glassMat = sh('glassShops:glassMat', () => new THREE.MeshStandardMaterial({ color: '#a9cbe0', transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide }));
   const cells = new Map();
   list.forEach((s, k) => {
     const key = Math.floor(s.x / CELL) + ':' + Math.floor(s.z / CELL);

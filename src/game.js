@@ -261,6 +261,7 @@ export class Game {
     this.world.drawDistance = this.renderer.drawDistance;
     // seamless map: how far around you the streets are built
     if (this.world.roadStream) this.world.roadStream.range = { low: 1000, medium: 1300, high: 1600, ultra: 2000 }[this.renderer.quality] ?? 1300;
+    if (this.world.cityStream) this.world.cityStream.range = { low: 800, medium: 1000, high: 1250, ultra: 1600 }[this.renderer.quality] ?? 1000;
     if (this.grass) this.grass.setDensity(this.renderer.grassDensity);
     if (this.carReflect) this.carReflect.setEnabled(this.renderer.reflections);
     this.renderer.camera.far = Math.max(3000, this.renderer.drawDistance * 2.6);
@@ -394,6 +395,7 @@ export class Game {
     }
     // seamless map: pave the streets around the start before the first frame
     this.world.roadStream?.fill(p.x, p.z);
+    this.world.cityStream?.fill(p.x, p.z);
     this._applyAids(p);
     this.rewindBuf.length = 0;
     this.cam.lookBack = false;

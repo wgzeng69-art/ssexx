@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sh } from './shared.js';
 import { GeoBuilder } from './geomUtil.js';
 
 // Multi-storey car parks you can drive into: open concrete decks on
@@ -13,20 +14,28 @@ import { GeoBuilder } from './geomUtil.js';
 const LANE = 4.6, END = 10, SLAB = 0.3, EDGE = 0.6;
 
 export function buildCarParks(list, { net, terrain, group, chunks, obstacles }) {
-  const conc = new THREE.MeshStandardMaterial({ color: '#a7a49d', roughness: 0.92 });
-  const deckM = new THREE.MeshStandardMaterial({ color: '#6d6f72', roughness: 0.95 });
-  const paintM = new THREE.MeshStandardMaterial({ color: '#f1efe6', roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const yellowM = new THREE.MeshStandardMaterial({ color: '#e8b81f', roughness: 0.7 });
+  const conc = sh('carParks:conc', () => new THREE.MeshStandardMaterial({ color: '#a7a49d', roughness: 0.92 }));
+  const deckM = sh('carParks:deckM', () => new THREE.MeshStandardMaterial({ color: '#6d6f72', roughness: 0.95 }));
+  const paintM = sh('carParks:paintM', () => new THREE.MeshStandardMaterial({ color: '#f1efe6', roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const yellowM = sh('carParks:yellowM', () => new THREE.MeshStandardMaterial({ color: '#e8b81f', roughness: 0.7 }));
   let n = 0;
+  // on the seamless map a tile can be built again after it was dropped: its
+  // car parks' strips are already in the street net, so they aren't added twice
+  const seen = net._parkSeen || (net._parkSeen = new Map()); // key -> entrance side
   for (const P of list) {
     let { x, z, w, d, yaw, h } = P;
+    const pkKey = Math.round(x * 4) + ':' + Math.round(z * 4);
+    const again = seen.has(pkKey);
     // long side along u
     let ux = Math.cos(yaw), uz = -Math.sin(yaw), A = w, B = d;
     if (d > w) { ux = Math.sin(yaw); uz = Math.cos(yaw); A = d; B = w; }
     let vx = -uz, vz = ux;
     // face the entrance (ramp 0 starts at u = -A/2 in lane S1) to the
     // nearest street: try the four ways round
-    {
+    if (again) {
+      const pick = seen.get(pkKey);
+      ux *= pick[0]; uz *= pick[0]; vx *= pick[1]; vz *= pick[1];
+    } else {
       let best = Infinity, pick = null;
       for (const su of [1, -1]) for (const sv of [1, -1]) {
         const at = (du, dv) => [x - ux * su * (A / 2 + du) - vx * sv * (B / 2 - dv), z - uz * su * (A / 2 + du) - vz * sv * (B / 2 - dv)];
@@ -41,6 +50,7 @@ export function buildCarParks(list, { net, terrain, group, chunks, obstacles }) 
       }
       if (!pick || best > 40) continue;
       ux *= pick[0]; uz *= pick[0]; vx *= pick[1]; vz *= pick[1];
+      P.pick = pick;
     }
     // which parapet bit (1 = left, 2 = right of travel) is the -v side
     const leftIsNegV = (dirU) => (-uz * dirU * vx + ux * dirU * vz) > 0; // right vector . v > 0
@@ -57,7 +67,7 @@ export function buildCarParks(list, { net, terrain, group, chunks, obstacles }) 
     const s1 = -B / 2 + EDGE + LANE / 2, s2 = B / 2 - EDGE - LANE / 2, mid = 0, midW = B - 2 * (LANE + EDGE);
     const strip = (ua, ub, v, ya, yb, wd, par) => {
       const [ax, az] = W(ua, v), [bx, bz] = W(ub, v);
-      net.addStrip(ax, az, ya, bx, bz, yb, wd, par);
+      if (!again) net.addStrip(ax, az, ya, bx, bz, yb, wd, par);
     };
     const g = new GeoBuilder(), gd = new GeoBuilder(), gp = new GeoBuilder(), gy = new GeoBuilder();
     const yawU = Math.atan2(ux, uz);
@@ -187,7 +197,8 @@ export function buildCarParks(list, { net, terrain, group, chunks, obstacles }) 
     }
     group.add(grp); chunks.push(grp);
     P.built = true;
-    (net.carParks || (net.carParks = [])).push({ x, z, ux, uz, vx, vz, A, B, L, hL, base, u0, u1, s1, s2 });
+    if (!again) seen.set(pkKey, P.pick);
+    if (!again) (net.carParks || (net.carParks = [])).push({ x, z, ux, uz, vx, vz, A, B, L, hL, base, u0, u1, s1, s2 });
     n++;
   }
   console.log(`car parks: ${n} drivable`);

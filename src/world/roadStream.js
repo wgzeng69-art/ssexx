@@ -32,8 +32,8 @@ export class RoadStream {
   }
 
   // the tiles wanted around (x, z), nearest first
-  _wanted(x, z) {
-    const R = this.range, T = ROAD_TILE, out = [];
+  _wanted(x, z, R = this.range) {
+    const T = ROAD_TILE, out = [];
     const i0 = Math.floor((x - R) / T), i1 = Math.floor((x + R) / T), j0 = Math.floor((z - R) / T), j1 = Math.floor((z + R) / T);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const ex = Math.max(0, Math.abs((i + 0.5) * T - x) - T / 2), ez = Math.max(0, Math.abs((j + 0.5) * T - z) - T / 2);

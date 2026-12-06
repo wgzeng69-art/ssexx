@@ -6,6 +6,7 @@ import { fbm, smoothstep } from '../core/noise.js';
 import { buildTown } from './town.js';
 import { makeFacadeTextures, makeSignTexture, rng, makeLightPoolTexture, makeFoliageAtlas, makeBarkTexture, makeNoiseTexture } from '../render/textures.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sh } from './shared.js';
 
 export const WIND = { uWindT: { value: 0 } };
 const _tc = new THREE.Color();
@@ -452,6 +453,7 @@ export function buildVegetation(track, terrain, group, chunks, r, lots = [], obs
     const k = gx + ',' + gz; if (!lotGrid.has(k)) lotGrid.set(k, []); lotGrid.get(k).push(l);
   }
   const inLot = (x, z) => (lotGrid.get(Math.floor(x / LG) + ',' + Math.floor(z / LG)) || []).some((l) => Math.hypot(l[0] - x, l[1] - z) < l[2] + 3);
+  const V = sh('vegetation', () => {
   const geos = treeGeometries(1), geosFar = treeGeometries(0);
   const atlas = makeFoliageAtlas();
   const leafMat = (amt, rough) => {
@@ -496,6 +498,10 @@ export function buildVegetation(track, terrain, group, chunks, r, lots = [], obs
   rockGeo.computeVertexNormals();
   const rockTex = makeNoiseTexture(23, '#8a857c', ['#6f6a62', '#9c978d', '#5d5953', '#a8a296', '#7c7468'], 40000, 256);
   const rockMat = new THREE.MeshStandardMaterial({ color: '#bdb6aa', map: rockTex, bumpMap: rockTex, bumpScale: 3, roughness: 0.92, flatShading: true });
+
+    return { geos, geosFar, folPine, folBroad, folPalm, bark, palmBark, rockGeo, rockMat };
+  });
+  const { geos, geosFar, folPine, folBroad, folPalm, bark, palmBark, rockGeo, rockMat } = V;
 
   const CH = 450;
   const buckets = new Map();

@@ -3,6 +3,7 @@ import { Track } from './track.js';
 import { RoadNet } from './roadNet.js';
 import { CityNet } from './cityNet.js';
 import { RoadStream } from './roadStream.js';
+import { CityStream } from './cityStream.js';
 import { Terrain } from './terrain.js';
 import { buildRoad } from './roadBuilder.js';
 import { buildProps } from './props.js';
@@ -34,7 +35,7 @@ export class World {
     this.tunnelRanges = road.tunnelInfo.ranges;
     this.terrain.setPortals(road.tunnelInfo.portals);
     progress(0.75, 'Raising the city');
-    // (the seamless map has no buildings or props yet: stage 2)
+    // (the seamless map builds its buildings and props per tile: cityStream.js)
     const props = MAP.stream ? { group: new THREE.Group(), animate: [], chunks: [], obstacles: [], lots: [], turbines: [] } : buildProps(this.track, this.terrain, mats);
     scene.add(props.group);
     this.objects.push(props.group);
@@ -61,7 +62,11 @@ export class World {
     this._nn = {};
     this._proj = { index: 0, s: 0, lat: 0, y: 0, halfW: 8, rx: 1, rz: 0, tx: 0, tz: 1 };
     this.drawDistance = this.city ? 2600 : 3200;
-    if (MAP.stream) this.roadStream = new RoadStream(this, this.net, mats, scene);
+    if (MAP.stream) {
+      this.roadStream = new RoadStream(this, this.net, mats, scene);
+      this.cityStream = new CityStream(this, this.roadStream, mats, scene);
+      this.animators.push(this.cityStream.animate);
+    }
     progress(0.9, 'Final touches');
   }
 
@@ -157,6 +162,7 @@ export class World {
   // Take everything this world added out of the scene and free GPU memory.
   dispose() {
     this.roadStream?.dispose();
+    this.cityStream?.dispose();
     const geos = new Set(), mats = new Set(), texs = new Set();
     if (this.roadStream) for (const m of Object.values(this.mats.city || {})) { mats.add(m); if (m.map) texs.add(m.map); }
     for (const o of this.objects) {
@@ -184,6 +190,7 @@ export class World {
   update(dt, camPos) {
     this.terrain.update(dt);
     this.roadStream?.update(dt, camPos.x, camPos.z);
+    this.cityStream?.update(dt, camPos.x, camPos.z);
     for (const t of this.turbines) t.rotation.z += dt * 0.6;
     for (const a of this.animators) a(dt, camPos);
     const dd = this.drawDistance;
