@@ -389,6 +389,7 @@ class NetDriver {
     this.plan = null; // { link, b, j, dir }
     this.decided = -1; // link index already decided on
     this.dead = false;
+    if (this.ut && this.ut.dir !== dir) this.ut = null;
     const w = rd.width[i];
     const CLS = [21, 16, 14, 12, 9, 7, 12];
     const base = rd.loop ? (this.track.zone[i] === ZONES.highway.id ? 24 : 17) : rd.cls !== undefined ? CLS[rd.cls] : w >= 15 ? 15 : w >= 12 ? 13 : 10.5;
@@ -472,6 +473,10 @@ class NetDriver {
     if (hit > (this._hit || 0) + 1.5) this.rec = { t: 0, u: 0, wait: 0, goal: null };
     this._hit = hit;
     if (this.rec && this._recover(dt, ctx)) return;
+    if (this.ut) {
+      if (car.isLite) this._utDone(); // out of sight: just turned round
+      else { this._uturn(dt); return; }
+    }
     const nav = car.nav, rd = nav.road, i = nav.i;
     const speed = car.dyn.u;
     // reached the planned junction: carry on along the new road
@@ -491,8 +496,9 @@ class NetDriver {
       this.deadT = (this.deadT || 0) + dt;
       if (this.deadT > 1.2) {
         this.deadT = 0;
-        this.setRoad(rd, i, -this.dir, this.laneK);
-        this.rec = { t: 0.8, u: 0, wait: 0, goal: null, turn: true };
+        // turn round: a U-turn, or a three-point turn where it's too narrow
+        if (car.isLite) this.setRoad(rd, i, -this.dir, this.laneK);
+        else { (this.sys._ut ||= { start: 0, done: 0, gaveUp: 0, maxT: 0 }).start++; this.ut = { h: car.heading + Math.PI, ph: 1, next: 1, t: 0, pt: 0, dir: -this.dir }; this._uturn(dt); }
         return;
       }
     } else this.deadT = 0;
@@ -650,6 +656,59 @@ class NetDriver {
     this.laneK = want;
     this.laneF = k;
     this.lcCool = 7 + Math.random() * 8;
+  }
+
+  // a U-turn / three-point turn, driven on the pedals and the wheel: forward
+  // on full left lock (we keep right, so the road opens to the left) until
+  // the nose nears the kerb, back up on right lock until the tail nears the
+  // other kerb, and again, until we face back the way we came
+  _uturn(dt) {
+    const car = this.car, u = this.ut, rd = car.nav.road, inp = car.input;
+    u.t += dt; u.pt += dt;
+    const speed = car.dyn.u;
+    inp.handbrake = false;
+    car.indicator = -1;
+    let e = u.h - car.heading; e = Math.atan2(Math.sin(e), Math.cos(e));
+    if (Math.abs(e) < 0.3 && speed > -0.3) { const S = this.sys._ut; if (S) { S.done++; S.maxT = Math.max(S.maxT, u.t); } this._utDone(); return; }
+    if (u.t > 22) { if (this.sys._ut) this.sys._ut.gaveUp++; this._utDone(); this.rec = { t: 0.8, u: 0, wait: 0, goal: null }; return; } // give up: shuffle round
+    const q = this.net.local(rd, car.nav.i, car.x, car.z, _q, 4);
+    car.nav.i = q.i;
+    const i = q.i, half = rd.width[i] * 0.5 + (rd.walk ? 0.3 : 0);
+    const lat = (x, z) => (x - rd.px[i]) * rd.rx[i] + (z - rd.pz[i]) * rd.rz[i];
+    const fx = Math.sin(car.heading), fz = Math.cos(car.heading), L2 = car.dims.L * 0.5 + 0.5;
+    const c = lat(car.x, car.z);
+    if (u.ph === 0) {
+      // stop before changing direction
+      inp.steer = u.next === 1 ? -1 : 1;
+      if (speed > 0.25) { inp.throttle = 0; inp.brake = 1; }
+      else if (speed < -0.25) { inp.brake = 0; inp.throttle = 0.7; } // (in reverse the throttle brakes)
+      else { u.ph = u.next; u.pt = 0; }
+      return;
+    }
+    if (u.ph === 1) {
+      // forward, full left lock, at walking pace
+      inp.steer = -1;
+      inp.brake = speed > 2.6 ? 0.5 : 0;
+      inp.throttle = speed < 2.2 ? 0.45 : 0;
+      const n = lat(car.x + fx * L2, car.z + fz * L2);
+      if ((Math.abs(n) > half - 0.3 && Math.abs(n) > Math.abs(c)) || u.pt > 6 || (u.pt > 1.5 && speed < 0.2)) { u.ph = 0; u.next = 2; }
+    } else {
+      // reverse on right lock (holding the brake at a stop selects reverse)
+      inp.steer = 1;
+      inp.throttle = 0;
+      inp.brake = speed < -2 ? 0 : 0.55;
+      const b = lat(car.x - fx * L2, car.z - fz * L2);
+      if ((Math.abs(b) > half - 0.3 && Math.abs(b) > Math.abs(c) && u.pt > 0.6) || u.pt > 4.5 || (u.pt > 1.8 && speed > -0.2)) { u.ph = 0; u.next = 1; }
+    }
+  }
+
+  _utDone() {
+    const car = this.car, u = this.ut, rd = car.nav.road;
+    this.ut = null;
+    const q = this.net.local(rd, car.nav.i, car.x, car.z, _q, 6);
+    this.setRoad(rd, q.i, u.dir, this.laneK);
+    this.stuck = 0;
+    car.indicator = 0;
   }
 
   // returns true while recovering (it drives the car itself)

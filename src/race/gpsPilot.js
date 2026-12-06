@@ -4,8 +4,8 @@
 // player takes back control.
 const _p = { x: 0, z: 0 };
 // top speed by road class (expressway, trunk, primary, secondary, tertiary,
-// residential, service), m/s: about 145, 120, 105, 85, 60, 45, 50 km/h
-const TOP = [40, 34, 29, 23, 17, 12.5, 14];
+// residential, service), m/s: 209 km/h on the expressways; about 160, 130, 97, 68, 47, 50 on the rest
+const TOP = [58, 45, 36, 27, 19, 13, 14];
 const LAT = 7; // sideways grip used in bends, m/s²
 
 export class GPSPilot {
@@ -88,7 +88,7 @@ export class GPSPilot {
     // target speed: as fast as the road allows when it's clear, slowing in
     // time for bends, the end of the route, traffic and red lights
     const AB = 5; // comfortable braking, m/s²
-    const look = Math.min(320, 45 + speed * speed / (2 * AB) * 1.3);
+    const look = Math.min(460, 45 + speed * speed / (2 * AB) * 1.3);
     const nr = net.nearest(p.x, p.z, 1, -1, {}, true);
     const cls = nr && nr.road.cls !== undefined ? nr.road.cls : 3;
     let vt = TOP[cls] ?? 20;
