@@ -201,11 +201,11 @@ export class NetTraffic {
       if (!n || n.dist > 40) continue;
       const rd = n.road;
       if (rd.carpark) continue;
-      if (!rd.closed && !rd.links.length) continue; // a stub going nowhere
       if (!rd.closed && (n.i < 8 || n.i > rd.N - 9)) continue;
       if (rd.loop && this.track.zone[n.i] === ZONES.tunnel.id) continue;
       if (net.city && tries < 55 && Math.random() > (rd.cls !== undefined ? W[rd.cls] ?? 0.1 : 0.5)) continue;
-      const dir = rd.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
+      let dir = rd.oneway ? 1 : Math.random() < 0.5 ? 1 : -1;
+      if (!d._wayOn(rd, n.i, dir)) { if (rd.oneway || !d._wayOn(rd, n.i, -dir)) continue; dir = -dir; }
       d.setRoad(rd, n.i, dir, Math.floor(Math.random() * 4));
       const lat = d.lat(n.i);
       const x = rd.px[n.i] + rd.rx[n.i] * lat, z = rd.pz[n.i] + rd.rz[n.i] * lat;
@@ -387,7 +387,7 @@ class NetDriver {
     this.laneF = laneK; // lane position, eased toward laneK during a lane change
     this.lc = 0; // lane-change indicator side while moving across
     this.plan = null; // { link, b, j, dir }
-    this.decided = -1; // link index already decided on
+    this.decided = new Set(); // links already decided on (taken or passed by)
     this.dead = false;
     if (this.ut && this.ut.dir !== dir) this.ut = null;
     const w = rd.width[i];
@@ -419,28 +419,43 @@ class NetDriver {
     return d;
   }
 
+  // where we could go at a link: 1 / -1 along road b, legally
+  _opts(l) {
+    const b = this.net.roads[l.b], m = this.net.city ? 4 : 14, o = [];
+    if (b.closed || l.j < b.N - 1 - m) o.push(1);
+    if (!b.oneway && (b.closed || l.j > m)) o.push(-1);
+    return o;
+  }
+
   _choose(rd, i) {
-    // first link ahead within ~70 m
+    // the nearest junction ahead within ~70 m that leads somewhere (several
+    // roads can meet at the same point: each is weighed in turn)
     const maxS = Math.ceil(70 / rd.step);
-    let best = null, bd = 1e9;
+    let best = null, bd = 1e9, opts = null;
     for (let k = 0; k < rd.links.length; k++) {
+      if (this.decided.has(k)) continue;
       const l = rd.links[k];
       const a = this._ahead(rd, i, l.i, this.dir);
-      if (a > 2 && a < maxS && a < bd) { bd = a; best = k; }
+      if (!(a > 2 && a < maxS && a < bd)) continue;
+      const o = this._opts(l);
+      if (!o.length) { this.decided.add(k); continue; } // a one-way street the wrong way, or a stub
+      bd = a; best = k; opts = o;
     }
-    if (best === null || best === this.decided) return;
-    this.decided = best;
+    if (best === null) return;
+    this.decided.add(best);
     const l = rd.links[best];
-    const b = this.net.roads[l.b];
-    const opts = [];
-    const m = this.net.city ? 4 : 14;
-    if (b.closed || l.j < b.N - 1 - m) opts.push(1);
-    if (!b.oneway && (b.closed || l.j > m)) opts.push(-1);
-    if (!opts.length) return;
     // must turn when our road ends here
     const ending = !rd.closed && (this.dir > 0 ? rd.N - 1 - l.i : l.i) < 18;
     if (!ending && Math.random() > 0.4) return;
-    this.plan = { link: l, b, j: l.j, dir: opts[Math.floor(Math.random() * opts.length)] };
+    this.plan = { link: l, b: this.net.roads[l.b], j: l.j, dir: opts[Math.floor(Math.random() * opts.length)] };
+  }
+
+  // can a car heading dir from sample i on rd get anywhere (a closed loop, or
+  // a junction ahead with a legal way on)?
+  _wayOn(rd, i, dir) {
+    if (rd.closed) return true;
+    for (const l of rd.links) if ((l.i - i) * dir > 2 && this._opts(l).length) return true;
+    return false;
   }
 
   // a point la metres ahead in our lane, continuing through a planned turn
@@ -484,10 +499,9 @@ class NetDriver {
       const p = this.plan;
       const lk = this.laneK;
       this.setRoad(p.b, p.j, p.dir, lk);
-      this.decided = -1;
       // don't immediately re-take the link we arrived through
       const back = p.b.links.findIndex((l) => l.b === rd.id && Math.abs(l.j - p.link.i) < 6);
-      if (back >= 0) this.decided = back;
+      if (back >= 0) this.decided.add(back);
     } else if (!this.plan) this._choose(rd, i);
     // end of a dead-end street
     if (!rd.closed && !this.plan && (this.dir > 0 ? rd.N - 1 - i : i) < 8) this.dead = true;
@@ -497,6 +511,7 @@ class NetDriver {
       if (this.deadT > 1.2) {
         this.deadT = 0;
         // turn round: a U-turn, or a three-point turn where it's too narrow
+        if (!this._wayOn(rd, i, -this.dir)) { this.stuck = 99; return; } // nowhere to go either way: cleared once out of sight
         if (car.isLite) this.setRoad(rd, i, -this.dir, this.laneK);
         else { (this.sys._ut ||= { start: 0, done: 0, gaveUp: 0, maxT: 0 }).start++; this.ut = { h: car.heading + Math.PI, ph: 1, next: 1, t: 0, pt: 0, dir: -this.dir }; this._uturn(dt); }
         return;
