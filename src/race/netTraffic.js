@@ -11,6 +11,7 @@ const JEEP_SHAPE = { jeepney: true, L: 5.6, W: 1.95, wb: 3.6, R: 0.38 };
 const JEEP_PAINTS = ['chrome', 'chrome', 'chrome', '#c21d1d', '#1f4e9c', '#0fa36b', '#f5c518', '#7b2cbf', '#e8e4da'];
 
 const _p = { x: 0, z: 0 };
+const _q2 = {};
 const _q = {};
 const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _sc = new THREE.Vector3(), _pos = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
@@ -495,6 +496,20 @@ class NetDriver {
       if (car.isLite) this._utDone(); // out of sight: just turned round
       else { this._uturn(dt); return; }
     }
+    // lost track of where on the road we are (thrown clear, shuffled): find it again
+    if (!car.isLite && car.nav.road && (car.x - car.nav.road.px[car.nav.i]) ** 2 + (car.z - car.nav.road.pz[car.nav.i]) ** 2 > 400) {
+      const r0 = car.nav.road; let bi = car.nav.i, bd = 1e18;
+      for (let k = 0; k < r0.N; k++) { const d = (r0.px[k] - car.x) ** 2 + (r0.pz[k] - car.z) ** 2; if (d < bd) { bd = d; bi = k; } }
+      if (bd < 400) car.nav.i = bi;
+      else {
+        const n = this.net.nearest(car.x, car.z, 1, -1, _q2, true);
+        if (n && n.road && !n.road.loop) {
+          const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+          const dir = n.road.oneway ? 1 : (n.road.tx[n.i] * fx + n.road.tz[n.i] * fz >= 0 ? 1 : -1);
+          this.setRoad(n.road, n.i, dir, this.laneK); this.plan = null; this.dead = false;
+        } else car.nav.i = bi;
+      }
+    }
     const nav = car.nav, rd = nav.road, i = nav.i;
     const speed = car.dyn.u;
     // reached the planned junction: carry on along the new road
@@ -647,7 +662,7 @@ class NetDriver {
       if (this.stopT > 0) { this.stopT -= dt; vt = 0; car.indicator = 1; } else car.indicator = 0;
     } else car.indicator = this.lc ? this.lc : this.plan ? Math.sign(this._turnSide()) : 0;
     vt = Math.max(0, vt);
-    const err = vt - speed;
+    this._vt = vt; const err = vt - speed;
     car.input.throttle = err > 0 ? Math.min(this.jeep ? 0.8 : 0.6, err * 0.3) : 0;
     car.input.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : 0;
     car.input.handbrake = false;
@@ -657,6 +672,23 @@ class NetDriver {
     // stuck (blocked or wedged) counter
     if (speed < 0.6 && vt > 2) this.stuck += dt; else if (speed > 2) this.stuck = 0;
     if (this.dead) this.stuck += dt;
+    // wedged (nose into a post, a kerb or another car in a tight turn): back
+    // up a car length on opposite lock, then pull forward again
+    const inp = car.input;
+    if (speed > 4) this.bkN = 0;
+    if (this.bk) {
+      const B = this.bk;
+      B.t += dt;
+      inp.throttle = 0; inp.handbrake = false; inp.steer = B.s;
+      inp.brake = speed < -1.6 ? 0 : 0.6; // (held at a stop, the brake selects reverse)
+      this.why = 'back';
+      if (B.t > 2 || (B.t > 0.8 && Math.hypot(car.x - B.x, car.z - B.z) > 2.5)) { this.bk = null; this.stuck = 0; }
+    } else if (this.stuck > 2 && !this.dead && !this.ut && !car.isLite) {
+      this.stuck = 0;
+      this.bkN = (this.bkN || 0) + 1;
+      if (this.bkN > 3) { this.bkN = 0; this.rec = { t: 0, u: 0, wait: 0, goal: null }; } // still stuck: shuffle clear
+      else this.bk = { t: 0, s: -(Math.sign(inp.steer) || 1), x: car.x, z: car.z };
+    }
   }
 
   lanes(i, rd = this.car.nav.road) {
