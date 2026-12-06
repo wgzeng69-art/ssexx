@@ -200,8 +200,8 @@ export class GPSPilot {
     if (this.blockT > 2.5) {
       this.blockT = 0; this.passT = 0;
       this.passCar = gapObj;
-      const side = gapLat >= 0 ? -1 : 1;
-      this.passOff = gapLat + side * ((gapObj.dims ? gapObj.dims.W * 0.5 : 1) + hwP + 0.7);
+      // out to the left (the middle of the road: we keep right), never onto the pavement
+      this.passOff = Math.max(0, gapLat) + (gapObj.dims ? gapObj.dims.W * 0.5 : 1) + hwP + 0.7;
     }
     let offT = 0;
     if (this.passCar) {
@@ -215,8 +215,9 @@ export class GPSPilot {
     inp.throttle = err > 0 ? Math.min(1, err * 0.25) : 0;
     inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
     inp.handbrake = false; inp.nitro = false;
+    this.dbg = { vt: +vt.toFixed(1), gap: +gap.toFixed(1), gobj: gapObj ? (gapObj.isPed ? 'ped' : 'car u' + (gapObj.dyn?.u || 0).toFixed(1)) : '', red, pass: !!this.passCar, off: +this.off.toFixed(1), thr: +inp.throttle.toFixed(2), brk: +inp.brake.toFixed(2), steer: +inp.steer.toFixed(2), cls, k: this.k, n, wall: p.wallHit };
     // wedged against something for a while: hand back control
     if (speed < 0.5 && (vt > 3 || this.passCar)) this.stuck += dt; else this.stuck = 0;
-    if (this.stuck > 4) this.stop('Autopilot stuck: take the wheel');
+    if (this.stuck > 7) this.stop('Autopilot stuck: take the wheel');
   }
 }
