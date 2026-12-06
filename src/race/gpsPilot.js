@@ -4,8 +4,8 @@
 // player takes back control.
 const _p = { x: 0, z: 0 };
 // top speed by road class (expressway, trunk, primary, secondary, tertiary,
-// residential, service), m/s: about 130, 110, 95, 75, 58, 43, 50 km/h
-const TOP = [36, 31, 26, 21, 16, 12, 14];
+// residential, service), m/s: about 145, 120, 105, 85, 60, 45, 50 km/h
+const TOP = [40, 34, 29, 23, 17, 12.5, 14];
 const LAT = 7; // sideways grip used in bends, m/s²
 
 export class GPSPilot {
@@ -198,10 +198,22 @@ export class GPSPilot {
     if (!this.passCar && gapObj && !gapObj.isPed && gap < 7 && Math.abs(gapObj.dyn?.u || 0) < 0.5 && speed < 1 && !red) this.blockT += dt;
     else if (!this.passCar) this.blockT = 0;
     if (this.blockT > 2.5) {
-      this.blockT = 0; this.passT = 0;
-      this.passCar = gapObj;
       // out to the left (the middle of the road: we keep right), never onto the pavement
-      this.passOff = Math.max(0, gapLat) + (gapObj.dims ? gapObj.dims.W * 0.5 : 1) + hwP + 0.7;
+      const off = Math.max(0, gapLat) + (gapObj.dims ? gapObj.dims.W * 0.5 : 1) + hwP + 0.7;
+      // only when nothing's coming the other way in that lane
+      const keep = this.off; this.off = off;
+      let clear = true;
+      for (const o of g.traffic.cars) {
+        if (o === gapObj || o === p) continue;
+        const s2 = onPath(o.x, o.z, 2.2);
+        if (s2 >= 0 && s2 < 60 && (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz) < 0.3) { clear = false; break; }
+        if (s2 >= 0 && s2 < 12) { clear = false; break; }
+      }
+      this.off = keep;
+      if (clear) {
+        this.blockT = 0; this.passT = 0;
+        this.passCar = gapObj; this.passOff = off;
+      } else this.blockT = 2;
     }
     let offT = 0;
     if (this.passCar) {
