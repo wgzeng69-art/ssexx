@@ -604,7 +604,7 @@ class NetDriver {
       } else if (hc < 0.8 && Math.abs(o.dyn.u || 0) > 2.5 && ds > 9) continue; // crossing and moving: it'll be gone by the time we get there
       if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = hc > 0.8 ? 'car-same' : hc < -0.5 ? 'car-onc' : 'car-cross'; }
     }
-    const L = (car.dims.L + 4) * 0.5 + 3;
+    this._go = gapObj; const L = (car.dims.L + 4) * 0.5 + 3;
     if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = gapObj ? this._gw + (gapObj.isPlayer || gapObj === this.sys._player ? '-PLAYER' : '') + (gapObj.isLite ? '-lite' : '') : 'ped'; vt = Math.min(vt, v2); }
     // held up by a car across our path or coming the other way (a junction
     // standoff): after a few seconds, go anyway
