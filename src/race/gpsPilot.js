@@ -141,14 +141,12 @@ export class GPSPilot {
         gap = room;
         gapSpeed = o.isPed ? 0 : (o.dyn?.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
         gapObj = o; gapLat = _lat;
-        this._who = o.isPed ? `ped s${s.toFixed(1)} flee${(o.flee||0).toFixed(1)} alert${(o.alert||0).toFixed(1)} talk${o.talk} visit${!!o.visit} back${(o.back||0).toFixed(1)}` : `car s${s.toFixed(1)} u${(o.dyn?.u||0).toFixed(1)} hd${((o.heading - p.heading)%6.283).toFixed(2)} keys ${Object.keys(o).filter(k=>/park|stop|wait|state|yield/i.test(k)).map(k=>k+'='+o[k]).join(',')}`;
       }
     };
     for (const o of g.traffic.cars) consider(o);
     if (g.peds?.active) for (let q = 0; q < g.peds.n; q++) consider(g.peds.peds[q]);
     // stop ~2.5 m short of whatever's ahead, following at its speed
     if (gap < 45) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - 2.5) * 0.5);
-    this.dbg = { who: gap < 1e8 ? this._who : "", off: +this.off.toFixed(1), k: this.k, n, gap: +gap.toFixed(1), vt: +vt.toFixed(1) };
     let red = false;
     // traffic lights on the street we're on
     const nr = net.nearest(p.x, p.z, 1, -1, {}, true);
