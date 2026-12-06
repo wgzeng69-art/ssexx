@@ -22,6 +22,7 @@ import { HUD } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { BigMap } from './ui/bigMap.js';
 import { GPS } from './race/gps.js';
+import { GPSPilot } from './race/gpsPilot.js';
 import { Vendors } from './world/vendors.js';
 import { damageCar, repairCar } from './vehicles/damage.js';
 import { GarageScene } from './ui/garageScene.js';
@@ -90,6 +91,7 @@ export class Game {
     this.hud = new HUD(this.uiRoot, this);
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
+    this.gpsPilot = new GPSPilot(this);
     this.gps.attach(this.scene);
     this.hud.show(false);
     this.touch = new TouchControls(this.uiRoot, this.input, this);
@@ -129,6 +131,7 @@ export class Game {
   async switchMap(id, pose) {
     if (id === MAP.id || this._switching) return;
     this._switching = true;
+    this.gpsPilot?.stop();
     const tick = () => new Promise((r) => setTimeout(r, 30));
     const prev = this.state;
     this.state = 'loading';
@@ -376,6 +379,7 @@ export class Game {
   }
 
   startEvent(cfg) {
+    this.gpsPilot?.stop();
     this.audio.init();
     this._endSession();
     this.attractAI = null;
@@ -584,7 +588,9 @@ export class Game {
       const p = this.session.player;
       if (inp.act('pause')) { this.pause(); return; }
       if (inp.act('enterExit') && !this.session.attract) this.toggleOnFoot();
+      if (inp.act('autopilot') && !this.session.attract && !this.onFoot.active) this.gpsPilot.toggle();
       if (this.onFoot.active) {
+        if (inp.act('punch')) this._punch();
         if (inp.act('reset') && !this.onFoot.busy) this.callCar();
         if (inp.act('photo')) this.enterPhoto();
         if (inp.act('lights')) { this.lightsMode = this.lightsMode === 'auto' ? 'on' : this.lightsMode === 'on' ? 'off' : 'auto'; this.hud.hint(`Headlights: ${this.lightsMode}`, 1.2); }
@@ -703,13 +709,17 @@ export class Game {
       this.cam.lookBack = false;
       this._footUI(true);
       this.audio.doorSound?.(true);
-      this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · drag to look · ENTER' : 'WASD walk · Shift sprint · Space jump · drag mouse to look · E'} to get back in`, 4);
+      this.hud.hint(`${this.touchEnabled ? 'Joystick to walk · RUN to run · INTERACT' : 'WASD walk · Shift run · Space jump · Q punch · drag mouse to look · E'} to get in, buy, talk, sit or go into a shop`, 4);
     } else {
-      // at a street food stall: buy something
-      const stall = this.vendors?.at(f.x, f.z);
-      if (stall && !f.busy && !(f.eatT > 0)) { this.vendors.buy(stall); return; }
-      const tgt = this._carToEnter();
-      if (!tgt) { this.hud.hint(`Walk to your car (${Math.round(f.distTo(p))} m) or any car on the street to take it · ${this.touchEnabled ? 'CALL' : 'R'} calls yours`, 1.8); return; }
+      // on foot: whatever's at hand (see _interactTarget)
+      const it = this._interactTarget();
+      if (!it) return;
+      if (it.kind === 'stand') { f.sit(false); return; }
+      if (it.kind === 'buy') { this.vendors.buy(it.stall); return; }
+      if (it.kind === 'shop') { this._shopDoor(it); return; }
+      if (it.kind === 'talk') { this._talk(it.ped); return; }
+      if (it.kind === 'sit') { if (f.sit(true)) this.hud.hint(`Sitting down · ${this.touchEnabled ? 'move the joystick' : 'move'} to get up`, 1.6); return; }
+      const tgt = it.tgt;
       const car = tgt.car;
       const done = () => {
         f.hide();
@@ -727,6 +737,88 @@ export class Game {
         this.audio.doorSound?.(false);
       }
     }
+  }
+
+  // what INTERACT does right now, on foot: get up; buy food; get in or take
+  // a car; go into / out of a shop; talk to someone; sit down
+  _interactTarget() {
+    const f = this.onFoot;
+    if (!f.active || f.busy || f.air || f.knock > 0) return null;
+    if (f.sitting) return { kind: 'stand', label: 'Stand up', btn: 'STAND' };
+    const stall = this.vendors?.at(f.x, f.z);
+    if (stall && !(f.eatT > 0)) return { kind: 'buy', stall, label: `Buy ${stall.label} ₱${stall.price}`, btn: 'BUY FOOD' };
+    const tgt = this._carToEnter();
+    if (tgt) return { kind: 'car', tgt, label: tgt.jack ? 'Take this car' : 'Get in', btn: tgt.jack ? 'STEAL CAR' : 'GET IN' };
+    const shop = this._nearShop();
+    if (shop) return { kind: 'shop', ...shop, label: shop.inside ? 'Leave the shop' : 'Go into the shop', btn: shop.inside ? 'EXIT SHOP' : 'ENTER SHOP' };
+    const fx = Math.sin(f.heading), fz = Math.cos(f.heading);
+    const ped = this.peds?.near(f.x, f.z, 2.4, fx, fz) || this.peds?.near(f.x, f.z, 1.3);
+    if (ped && !(ped.flee > 0)) return { kind: 'talk', ped, label: 'Talk', btn: 'TALK' };
+    return { kind: 'sit', label: 'Sit down', btn: 'SIT' };
+  }
+
+  // a walk-in shop whose door you're at (outside), or whose room you're in.
+  // In the building's frame: t along the glass front, n outward from the middle.
+  _nearShop() {
+    const f = this.onFoot;
+    let best = null, bd = 1e9;
+    for (const o of this.world.obstaclesNear(f.x, f.z)) {
+      const H = o.hollow;
+      if (!H || f.y > H.top - 0.5) continue;
+      const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = f.x - o.x, dz = f.z - o.z;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const t = H.a ? lz : lx, n = H.a ? lx * H.a : lz * H.b;
+      const inside = Math.abs(t) < H.along && n < H.half && n > H.nB;
+      const d = Math.hypot(t - H.doorT, n - H.half);
+      if (inside ? d < bd + 50 : d < 3.2 && d < bd) {
+        bd = inside ? -1 : d;
+        best = { o, inside };
+      }
+    }
+    return best;
+  }
+
+  // through the shop door: in (just inside, facing the room) or out (onto the pavement)
+  _shopDoor(it) {
+    const f = this.onFoot, o = it.o, H = o.hollow;
+    const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+    const W = (T, N) => { const [nlx, nlz] = H.a ? [N * H.a, T] : [T, N * H.b]; return [o.x + nlx * c + nlz * s, o.z - nlx * s + nlz * c]; };
+    const N = it.inside ? H.half + 1.1 : Math.max(H.nB + 0.8, H.half - 1.3);
+    const [x, z] = W(H.doorT, N), [x2, z2] = W(H.doorT, it.inside ? N + 1 : N - 1);
+    f.x = x; f.z = z; f._px = x; f._pz = z;
+    f.vx = f.vz = 0;
+    f.heading = Math.atan2(x2 - x, z2 - z);
+    f.y = this.world.groundAt(x, z, {}, f.y + 0.5);
+    this.hud.hint(it.inside ? 'Back on the street' : 'Inside the shop · INTERACT at the door to leave', 1.6);
+  }
+
+  _talk(ped) {
+    const f = this.onFoot;
+    if (!this.peds.talkTo(ped, f.x, f.z)) return;
+    f.heading = Math.atan2(ped.x - f.x, ped.z - f.z);
+    const lines = [
+      'Uy, kumusta? Ingat ka sa kalsada, boss!', 'Traffic na naman sa EDSA, grabe.', 'May fishball sa kanto, masarap!',
+      'Saan ka papunta? Malayo pa \'yan.', 'Ang init ngayon, \'no?', 'Wala akong barya, pasensya na.',
+      'Sana hindi umulan mamaya.', 'Bili ka na ng taho habang mainit pa!', 'Nakita mo ba \'yung jeep papuntang Cubao?',
+      'Ayos ang kotse mo, pre!', 'Huwag kang magmadali, mahaba pa ang araw.', 'Mag-ingat ka sa mga nagmamaneho dito.',
+    ];
+    const k = (this._talkK = ((this._talkK ?? Math.floor(Math.random() * lines.length)) + 1 + Math.floor(Math.random() * 3)) % lines.length);
+    this.hud.hint(`“${lines[k]}”`, 3.2);
+  }
+
+  // punch (or shove, when running) whoever is right in front of you
+  _punch() {
+    const f = this.onFoot;
+    if (!f.active || !f.startPunch()) return;
+    const fx = Math.sin(f.heading), fz = Math.cos(f.heading);
+    const run = Math.hypot(f.vx, f.vz) > 4;
+    setTimeout(() => {
+      if (!f.active || !this.peds) return;
+      const ped = this.peds.near(f.x + fx * 0.3, f.z + fz * 0.3, run ? 1.6 : 1.3, fx, fz);
+      if (!ped) { this.audio.whoosh?.(0.08); return; }
+      this.peds.hit(ped, f.x, f.z, fx, fz, run ? 1.4 : 1);
+      this.audio.impact?.(0.2);
+    }, 140);
   }
 
   // the car to get into from on foot: yours, one you left parked, or one
@@ -899,7 +991,12 @@ export class Game {
       (this.attractAI || this.autopilot).update(dt, { track: this.world.track, cars: [...s.cars, ...this.traffic.cars], time: s.clock, racing: true, countdown: false });
       controls = { ...p.input };
       if (s.attract) { this.attractT += dt; }
+    } else if (this.gpsPilot.active) {
+      if (this.onFoot.active || this.state !== 'race') this.gpsPilot.stop();
+      else if (this.gpsPilot.overridden(this.input.state)) this.gpsPilot.stop('Autopilot off: you have control');
+      else { this.gpsPilot.update(dt); if (this.gpsPilot.active) controls = { ...p.input }; }
     }
+    this.touch?.setAuto(this.gpsPilot.active);
     this._heldActions(dt);
     s.update(dt, controls);
     if (this.peds?.active) {

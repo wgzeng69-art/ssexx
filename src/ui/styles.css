@@ -396,10 +396,15 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .t-fb { font-family: var(--display); font-weight: 700; font-size: 12px; color: #fff; width: 74px; height: 74px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); background: rgba(8,10,14,.55); padding: 0; line-height: 1.1; }
 .t-fb.on { background: rgba(255,61,46,.55); border-color: var(--accent); }
 .t-jump { width: 92px; height: 92px; }
-.t-enter { border-color: #29d3ff; color: #bfefff; }
+.t-enter { border-color: #29d3ff; color: #bfefff; font-size: 11px; width: 84px; height: 84px; }
+.t-punch { border-color: #ff9d2e; color: #ffd9a8; }
+.t-fbtns { grid-template-columns: auto auto auto; }
+.t-fbtns .t-call { grid-column: 2; }
+#touch.roam .t-auto.lit { background: rgba(80,255,140,.45); border-color: #50ff8c; color: #fff; }
 #touch.flip .t-joy { left: auto; right: 4vw; transform-origin: right bottom; }
 #touch.flip .t-fbtns { right: auto; left: 3vw; transform-origin: left bottom; }
 .onfoot .hud-br { display: none !important; }
+.gps-auto { font-style: normal; font-family: var(--display); font-size: 11px; letter-spacing: 1px; color: #0b0f14; background: #50ff8c; padding: 2px 6px; border-radius: 3px; margin-right: 6px; }
 .foot-prompt { margin-top: 6px; font-family: var(--display); font-size: 13px; color: #29d3ff; letter-spacing: 1px; }
 .mode-sub.tok { color: #ffd23f; }
 

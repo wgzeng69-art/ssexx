@@ -27,8 +27,9 @@ export class GPS {
   _graph(net) {
     if (this._graphFor === net) return this._G;
     const key = (r, i) => r * 65536 + i;
-    const adj = new Map(), pos = new Map();
-    const add = (a, b, w) => { let l = adj.get(a); if (!l) adj.set(a, (l = [])); l.push(b, w); };
+    const adj = new Map(), rev = new Map(), pos = new Map();
+    const put = (m, a, b, w) => { let l = m.get(a); if (!l) m.set(a, (l = [])); l.push(b, w); };
+    const add = (a, b, w) => put(adj, a, b, w);
     for (const rd of net.roads) {
       if (rd.carpark) continue;
       const pts = new Set([0, rd.N - 1]);
@@ -40,23 +41,47 @@ export class GPS {
         const w = (rd.s[s[q + 1]] - rd.s[s[q]]) * (rd.cls <= 2 ? 0.8 : rd.cls >= 5 ? 1.3 : 1);
         add(a, b, w);
         if (!rd.oneway) add(b, a, w);
+        else put(rev, b, a, w * 3); // wrong way: only when there's no other way
       }
       rd._gpsPts = s;
       for (const l of rd.links) add(key(rd.id, l.i), key(l.b, l.j), 1);
     }
     this._graphFor = net;
-    this._G = { adj, pos, key };
+    this._G = { adj, rev, pos, key };
     return this._G;
   }
 
+  // anywhere on the map: a spot away from the streets (the bay, a hillside,
+  // the middle of a block) is moved to the nearest street that reaches it
   setDest(x, z) {
-    this.dest = { x, z };
-    this.route = null;
+    const net = this.game.world.track.net;
+    let to = { x, z };
+    if (net && net.city) {
+      let n = null;
+      for (const ring of [3, 8, 20, 50, 120]) { n = net.nearest(x, z, ring, -1, {}, true); if (n) break; }
+      // further out than that (far out in the bay, deep in the hills): the nearest street anywhere
+      if (!n) {
+        let bd = Infinity;
+        for (const rd of net.roads) {
+          if (rd.elevated) continue;
+          for (let i = 0; i < rd.N; i += 2) { const d = (rd.px[i] - x) ** 2 + (rd.pz[i] - z) ** 2; if (d < bd) { bd = d; n = { road: rd, i }; } }
+        }
+      }
+      if (n) {
+        const rd = n.road;
+        to = { x: rd.px[n.i], z: rd.pz[n.i] };
+        const off = Math.hypot(to.x - x, to.z - z);
+        if (off > 60) this.game.hud?.hint(`No road there: heading to the nearest street (${off >= 1000 ? (off / 1000).toFixed(1) + ' km' : Math.round(off) + ' m'} from the pin)`, 3);
+      }
+    }
+    this.dest = to;
+    this.route = null; this.lane = null;
     this._t = 0;
     this.update(0, true);
+    if (!this.route && this.dest) this.game.hud?.hint('No route found to there', 2.5);
   }
 
-  clear() { this.dest = null; this.route = null; this.beacon.visible = false; }
+  clear() { this.dest = null; this.route = null; this.lane = null; this.beacon.visible = false; }
 
   _me() {
     const g = this.game, f = g.onFoot;
@@ -81,7 +106,11 @@ export class GPS {
     if (!force && this.route && this._t > 0) { this._trim(me); return; }
     if (!force && this.route && this._off(me) < 30) { this._t = 1; this._trim(me); return; }
     this._t = 1;
-    this.route = this._plan(net, me) || null;
+    // a legal route; failing that (one-way streets leading nowhere near),
+    // one that may go the wrong way down a one-way street
+    const r = this._plan(net, me, false) || this._plan(net, me, true);
+    this.route = r ? r.route : null;
+    this.lane = r ? r.lane : null;
     if (this.route) this._trim(me);
   }
 
@@ -106,14 +135,15 @@ export class GPS {
     this.dist = L;
   }
 
-  _plan(net, me) {
+  _plan(net, me, relaxed) {
     const G = this._graph(net), { adj, pos, key } = G;
+    const rev = relaxed ? G.rev : null;
     const a = net.nearest(me.x, me.z, 3, -1, {}, true) || net.nearest(me.x, me.z, 3);
     const b = net.nearest(this.dest.x, this.dest.z, 4, -1, {}, true) || net.nearest(this.dest.x, this.dest.z, 4);
     if (!a || !b) return null;
     // start: the graph points either side of us on our road (only ahead on a one-way)
-    const starts = this._around(a.road, a.i, true);
-    const goals = this._around(b.road, b.i, false);
+    const starts = this._around(a.road, a.i, true, relaxed);
+    const goals = this._around(b.road, b.i, false, relaxed);
     const goalSet = new Map(goals.map(([k, c]) => [k, c]));
     const gx = this.dest.x, gz = this.dest.z;
     const h = (k) => { const p = pos.get(k); return Math.hypot(p[0] - gx, p[1] - gz) * 0.8; };
@@ -121,25 +151,40 @@ export class GPS {
     const heap = new Heap();
     for (const [k, c] of starts) { dist.set(k, c); prev.set(k, -1); heap.push(k, c + h(k)); }
     let found = -1, n = 0;
-    while (heap.size && n++ < 200000) {
+    while (heap.size && n++ < 900000) {
       const k = heap.pop();
       if (goalSet.has(k)) { found = k; break; }
       const dk = dist.get(k);
-      const l = adj.get(k);
-      if (!l) continue;
-      for (let q = 0; q < l.length; q += 2) {
-        const m = l[q], nd = dk + l[q + 1];
-        if (nd < (dist.get(m) ?? Infinity)) { dist.set(m, nd); prev.set(m, k); heap.push(m, nd + h(m)); }
+      for (const l of [adj.get(k), rev && rev.get(k)]) {
+        if (!l) continue;
+        for (let q = 0; q < l.length; q += 2) {
+          const m = l[q], nd = dk + l[q + 1];
+          if (nd < (dist.get(m) ?? Infinity)) { dist.set(m, nd); prev.set(m, k); heap.push(m, nd + h(m)); }
+        }
       }
     }
     if (found < 0) return null;
     const chain = [];
     for (let k = found; k !== -1; k = prev.get(k)) chain.push(k);
     chain.reverse();
-    // expand to road samples
-    const out = [me.x, me.z];
+    // expand to road samples; lane: the same path in the keep-right lane
+    // (for the autopilot)
+    const out = [me.x, me.z], lane = [];
     const push = (x, z) => { const n = out.length; if (n && Math.abs(out[n - 2] - x) + Math.abs(out[n - 1] - z) < 0.5) return; out.push(x, z); };
-    const seg = (rd, i, j) => { const st = i < j ? 1 : -1; for (let q = i; q !== j + st; q += st) if (q === i || q === j || (q - i) % 3 === 0) push(rd.px[q], rd.pz[q]); };
+    const laneLat = (rd, q, st) => {
+      const w = rd.width[q];
+      if (rd.oneway) { const n = Math.max(1, Math.round(w / 3.4)), k = Math.floor(n / 2); return (-0.5 + (k + 0.5) / n) * w * 0.94 * st; }
+      const n = Math.max(1, Math.round(w / 2 / 3.4));
+      return (0.5 / n) * w * 0.5 * 0.95 * st;
+    };
+    const seg = (rd, i, j) => {
+      const st = i < j ? 1 : -1;
+      for (let q = i; q !== j + st; q += st) {
+        if (q === i || q === j || (q - i) % 3 === 0) push(rd.px[q], rd.pz[q]);
+        const lt = laneLat(rd, q, st);
+        lane.push(rd.px[q] + rd.rx[q] * lt, rd.pz[q] + rd.rz[q] * lt);
+      }
+    };
     const first = chain[0];
     seg(a.road, a.i, first % 65536);
     for (let q = 0; q < chain.length - 1; q++) {
@@ -149,11 +194,11 @@ export class GPS {
     }
     seg(b.road, found % 65536, b.i);
     push(gx, gz);
-    return out;
+    return { route: out, lane };
   }
 
   // graph points around sample i on rd: [key, cost to reach]
-  _around(rd, i, fromHere) {
+  _around(rd, i, fromHere, relaxed = false) {
     const key = (r, k) => r * 65536 + k;
     this._graph(this.game.world.track.net);
     const s = rd._gpsPts;
@@ -163,8 +208,9 @@ export class GPS {
     const d = (k) => Math.abs(rd.s[k] - rd.s[i]);
     // starting: may drive toward hi always, toward lo only on two-way roads
     // arriving: may come from lo always, from hi only on two-way roads
-    if (fromHere) { out.push([key(rd.id, hi), d(hi)]); if (!rd.oneway) out.push([key(rd.id, lo), d(lo)]); }
-    else { out.push([key(rd.id, lo), d(lo)]); if (!rd.oneway) out.push([key(rd.id, hi), d(hi)]); }
+    const both = !rd.oneway || relaxed;
+    if (fromHere) { out.push([key(rd.id, hi), d(hi)]); if (both) out.push([key(rd.id, lo), d(lo)]); }
+    else { out.push([key(rd.id, lo), d(lo)]); if (both) out.push([key(rd.id, hi), d(hi)]); }
     return out;
   }
 

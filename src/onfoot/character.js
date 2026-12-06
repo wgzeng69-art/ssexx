@@ -518,6 +518,8 @@ export class Character {
     this.phase = 0;
     this.tumble = 0;
     this.sit = 0; // 0 standing .. 1 seated in a car
+    this.gsit = 0; // 0 standing .. 1 sitting on the ground
+    this.punch = 0; // 0 none, else 0..1 through a right jab
     this.ov = null; // keyframed pose override (getting in / out of a car)
     this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
     this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
@@ -635,6 +637,19 @@ export class Character {
     this.armL.end.rotation.set(0.1 + rn * 0.2, 0, 0);
     this.armR.end.rotation.set(0.1 + rn * 0.2, 0, 0);
 
+    // ---- a right jab: fist up by the chin, punch straight out, back to guard
+    if (this.punch > 0) {
+      const u = this.punch, e = Math.sin(Math.min(1, u * 1.6) * Math.PI * 0.5) * (u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4);
+      const w = Math.min(1, Math.sin(u * Math.PI) * 3);
+      const mx = (o, x, y, z) => { o.rotation.x += (x - o.rotation.x) * w; o.rotation.y += (y - o.rotation.y) * w; o.rotation.z += (z - o.rotation.z) * w; };
+      mx(this.armR.up, -0.55 - 1.0 * e, 0.25 * e, -0.15);
+      mx(this.armR.lo, -1.9 * (1 - e) - 0.05, 0, 0);
+      mx(this.armL.up, -0.75, -0.3, 0.2);
+      mx(this.armL.lo, -1.9, 0, 0);
+      chest.rotation.y += (0.45 * e - 0.1) * w;
+      body.rotation.x += 0.08 * e * w;
+    }
+
     // ---- knocked over: thrown onto the back, limbs flailing on the way down
     const k1 = this.tumble;
     if (k1 > 0.01) {
@@ -665,6 +680,21 @@ export class Character {
       body.rotation.z *= 1 - k; body.position.x *= 1 - k;
       body.rotation.y *= 1 - k; chest.rotation.y *= 1 - k; neck.rotation.y *= 1 - k;
       body.position.y += (0.5 - body.position.y) * k;
+    }
+
+    // ---- sitting on the ground: legs out in front, knees up a little, hands on the knees
+    const gk = this.gsit;
+    if (gk > 0.001) {
+      const mix = (o, v) => { o.rotation.x += (v - o.rotation.x) * gk; o.rotation.y *= 1 - gk; o.rotation.z *= 1 - gk; };
+      mix(this.legL.up, -1.15); mix(this.legR.up, -1.3);
+      mix(this.legL.lo, 1.0); mix(this.legR.lo, 0.65);
+      mix(this.legL.end, 0.2); mix(this.legR.end, 0.5);
+      mix(this.armL.up, -0.75); mix(this.armR.up, -0.7);
+      mix(this.armL.lo, -0.45); mix(this.armR.lo, -0.5);
+      body.rotation.x += (-0.12 - body.rotation.x) * gk;
+      body.rotation.z *= 1 - gk; body.position.x *= 1 - gk;
+      body.rotation.y *= 1 - gk; chest.rotation.y *= 1 - gk;
+      body.position.y += (0.17 - body.position.y) * gk;
     }
 
     // ---- keyframed pose (getting in / out of a car): see carSeq.js.

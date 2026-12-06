@@ -1,0 +1,205 @@
+// Autopilot: the car drives itself along the GPS route, in the keep-right
+// lane, slowing for corners, keeping its distance from the cars and people
+// ahead and stopping at red lights. Steering, throttle or brake from the
+// player takes back control.
+const _p = { x: 0, z: 0 };
+
+export class GPSPilot {
+  constructor(game) {
+    this.game = game;
+    this.active = false;
+    this.k = 0; // index (in points) along gps.lane we're at
+    this.off = 0; this.passCar = null; this.passT = 0; this.passOff = 0; this.blockT = 0;
+    this._lane = null;
+    this.stuck = 0;
+  }
+
+  toggle() {
+    if (this.active) { this.stop('Autopilot off'); return; }
+    const g = this.game, gps = g.gps;
+    if (!g.session || g.session.cfg.mode !== 'freeroam' || g.onFoot.active) return;
+    if (!gps.dest) { g.hud.hint('Set a destination first: open the map and tap where to go', 2.5); return; }
+    if (!gps.lane) { g.hud.hint('No route to drive yet', 1.6); return; }
+    this.active = true; this._lane = null; this.stuck = 0;
+    this.off = 0; this.passCar = null; this.blockT = 0;
+    g.hud.hint('Autopilot on · steer, brake or accelerate to take over', 2.5);
+  }
+
+  stop(msg) {
+    if (!this.active) return;
+    this.active = false;
+    const p = this.game.session?.player;
+    if (p) { p.input.throttle = 0; p.input.steer = 0; }
+    if (msg) this.game.hud.hint(msg, 1.6);
+  }
+
+  // the player touched the controls
+  overridden(ctl) {
+    return Math.abs(ctl.steer) > 0.25 || ctl.throttle > 0.3 || ctl.brake > 0.3 || ctl.handbrake;
+  }
+
+  // a point la metres ahead along the lane path, from index k
+  _ahead(L, k, la, out) {
+    let x = L[k * 2], z = L[k * 2 + 1];
+    for (let q = k + 1; q < L.length / 2; q++) {
+      const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - x, nz - z);
+      if (d >= la) { const f = la / d; out.x = x + (nx - x) * f; out.z = z + (nz - z) * f; return out; }
+      la -= d; x = nx; z = nz;
+    }
+    out.x = x; out.z = z;
+    return out;
+  }
+
+  update(dt) {
+    const g = this.game, s = g.session, p = s.player, gps = g.gps, net = g.world.track.net;
+    if (!gps.dest) { this.stop('Autopilot: you have arrived'); return; }
+    const L = gps.lane;
+    const inp = p.input;
+    if (!L || L.length < 4) { inp.throttle = 0; inp.brake = 0.5; inp.steer = 0; return; }
+    const n = L.length / 2;
+    // where we are along the path (search a window ahead; anywhere after a re-route)
+    if (L !== this._lane) {
+      this._lane = L;
+      let bi = 0, bd = 1e18;
+      for (let q = 0; q < n; q++) { const d = (L[q * 2] - p.x) ** 2 + (L[q * 2 + 1] - p.z) ** 2; if (d < bd) { bd = d; bi = q; } }
+      this.k = bi;
+    } else {
+      let bi = this.k, bd = 1e18;
+      for (let q = this.k; q < Math.min(n, this.k + 60); q++) { const d = (L[q * 2] - p.x) ** 2 + (L[q * 2 + 1] - p.z) ** 2; if (d < bd) { bd = d; bi = q; } }
+      this.k = bi;
+    }
+    const speed = p.dyn.u;
+    const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    // steer at a point ahead (pure pursuit, as the traffic does)
+    this._ahead(L, this.k, 5 + Math.max(0, speed) * 0.45, _p);
+    if (Math.abs(this.off) > 0.02) {
+      const bx = _p.x - L[this.k * 2], bz = _p.z - L[this.k * 2 + 1], bl = Math.hypot(bx, bz) || 1;
+      _p.x += (bz / bl) * this.off; _p.z += (-bx / bl) * this.off;
+    }
+    const dx = _p.x - p.x, dz = _p.z - p.z;
+    const fwd = dx * fx + dz * fz, left = dx * fz - dz * fx;
+    const ang = Math.atan2(left, Math.max(0.1, fwd));
+    inp.steer = Math.max(-1, Math.min(1, -ang * 2.2 + p.dyn.r * 0.05));
+
+    // target speed: the bends ahead, the end of the route, traffic, lights
+    let vt = 15;
+    {
+      // heading change over the path ahead, checked every ~8 m up to 60 m
+      let x = L[this.k * 2], z = L[this.k * 2 + 1], dist = 0, hx = fx, hz = fz;
+      let q = this.k + 1;
+      for (; q < n && dist < 60; q++) {
+        const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - x, nz - z);
+        if (d < 0.01) continue;
+        dist += d;
+        const tx = (nx - x) / d, tz = (nz - z) / d;
+        const turn = Math.acos(Math.max(-1, Math.min(1, tx * hx + tz * hz)));
+        if (turn > 0.35) {
+          const vTurn = 9.5 - 5.5 * Math.min(1, turn / 1.6);
+          vt = Math.min(vt, vTurn + Math.max(0, dist - 6) * 0.3);
+          hx = tx; hz = tz; // (measure the next bend from here)
+        }
+        x = nx; z = nz;
+      }
+      // the end of the route: stop at the destination
+      if (q >= n) vt = Math.min(vt, Math.sqrt(2 * 2.5 * Math.max(0, dist - 4)));
+    }
+    // cars and people on the path ahead (measured along the route, so a
+    // bend or someone on the pavement beside the road doesn't count)
+    let gap = 1e9, gapSpeed = 0, gapObj = null, gapLat = 0;
+    const seg = this._seg || (this._seg = []);
+    seg.length = 0;
+    {
+      let px = p.x, pz = p.z, sAt = 0;
+      for (let q = this.k + 1; q < n && sAt < 45; q++) {
+        const nx = L[q * 2], nz = L[q * 2 + 1], d = Math.hypot(nx - px, nz - pz);
+        if (d < 0.01) continue;
+        seg.push(px, pz, nx, nz, sAt, d);
+        sAt += d; px = nx; pz = nz;
+      }
+    }
+    let _lat = 0;
+    const onPath = (x, z, r) => {
+      for (let j = 0; j < seg.length; j += 6) {
+        const ax = seg[j], az = seg[j + 1], bx = seg[j + 2], bz = seg[j + 3], d = seg[j + 5];
+        const tx = (bx - ax) / d, tz = (bz - az) / d;
+        const a = (x - ax) * tx + (z - az) * tz;
+        if (a < -0.5 || a > d + 0.5) continue;
+        const lat = (x - ax) * tz - (z - az) * tx;
+        if (Math.abs(lat - this.off) < r) { _lat = lat; return seg[j + 4] + a; }
+      }
+      return -1;
+    };
+    const half = p.dims.L * 0.5;
+    const consider = (o) => {
+      if (o === p || o.down > 0 || o.dive > 0 || o === this.passCar) return;
+      const ox = o.x - p.x, oz = o.z - p.z;
+      if (ox * ox + oz * oz > 2500) return;
+      const s = onPath(o.x, o.z, o.isPed ? 1.5 : 2.0);
+      if (s < 0) return;
+      const room = s - half - (o.isPed ? 0.4 : (o.dims ? o.dims.L * 0.5 : 2.3));
+      if (room < gap) {
+        gap = room;
+        gapSpeed = o.isPed ? 0 : (o.dyn?.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
+        gapObj = o; gapLat = _lat;
+        this._who = o.isPed ? `ped s${s.toFixed(1)} flee${(o.flee||0).toFixed(1)} alert${(o.alert||0).toFixed(1)} talk${o.talk} visit${!!o.visit} back${(o.back||0).toFixed(1)}` : `car s${s.toFixed(1)} u${(o.dyn?.u||0).toFixed(1)} hd${((o.heading - p.heading)%6.283).toFixed(2)} keys ${Object.keys(o).filter(k=>/park|stop|wait|state|yield/i.test(k)).map(k=>k+'='+o[k]).join(',')}`;
+      }
+    };
+    for (const o of g.traffic.cars) consider(o);
+    if (g.peds?.active) for (let q = 0; q < g.peds.n; q++) consider(g.peds.peds[q]);
+    // stop ~2.5 m short of whatever's ahead, following at its speed
+    if (gap < 45) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - 2.5) * 0.5);
+    this.dbg = { who: gap < 1e8 ? this._who : "", off: +this.off.toFixed(1), k: this.k, n, gap: +gap.toFixed(1), vt: +vt.toFixed(1) };
+    let red = false;
+    // traffic lights on the street we're on
+    const nr = net.nearest(p.x, p.z, 1, -1, {}, true);
+    if (nr && nr.road.stops && net.sigState) {
+      const rd = nr.road, i = nr.i;
+      const dir = rd.tx[i] * fx + rd.tz[i] * fz >= 0 ? 1 : -1;
+      const along = ((p.x - rd.px[i]) * rd.tx[i] + (p.z - rd.pz[i]) * rd.tz[i]) * dir;
+      let best = null, bd = 1e9;
+      for (const st of rd.stops) {
+        if (st.dir !== dir) continue;
+        const d = (rd.s[st.i] - rd.s[i]) * dir - along - p.dims.L * 0.5;
+        if (d > -2.5 && d < 70 && d < bd) { bd = d; best = st; }
+      }
+      if (best) {
+        const sg = net.sigState(best.sig, best.ph);
+        const brakeD = speed * speed / (2 * 3.2);
+        if (sg === 1 && bd <= brakeD + 2 && speed > 3) this.commit = best;
+        if (sg === 0) this.commit = null;
+        if (best !== this.commit && (sg === 2 ? bd > (speed < 2 ? -2.5 : -0.2) : sg === 1 && bd > brakeD + 2)) {
+          red = true;
+          const room = Math.max(0, bd - 0.9);
+          vt = Math.min(vt, Math.sqrt(2 * 2.6 * room), room * 1.1);
+        }
+      }
+    }
+    vt = Math.max(0, vt);
+    // stuck behind a car that isn't going anywhere (not queueing at a red
+    // light): pull out and go around it, then back into the lane
+    const hwP = p.dims.W * 0.5;
+    if (!this.passCar && gapObj && !gapObj.isPed && gap < 7 && Math.abs(gapObj.dyn?.u || 0) < 0.5 && speed < 1 && !red) this.blockT += dt;
+    else if (!this.passCar) this.blockT = 0;
+    if (this.blockT > 2.5) {
+      this.blockT = 0; this.passT = 0;
+      this.passCar = gapObj;
+      const side = gapLat >= 0 ? -1 : 1;
+      this.passOff = gapLat + side * ((gapObj.dims ? gapObj.dims.W * 0.5 : 1) + hwP + 0.7);
+    }
+    let offT = 0;
+    if (this.passCar) {
+      this.passT += dt;
+      const c = this.passCar, behind = (c.x - p.x) * fx + (c.z - p.z) * fz < -(p.dims.L * 0.5 + (c.dims ? c.dims.L * 0.5 : 2.3) + 2);
+      if (behind || this.passT > 14 || !g.traffic.cars.includes(c)) this.passCar = null;
+      else { offT = this.passOff; vt = Math.min(vt, 6); }
+    }
+    this.off += (offT - this.off) * Math.min(1, dt * 1.6);
+    const err = vt - speed;
+    inp.throttle = err > 0 ? Math.min(0.7, err * 0.3) : 0;
+    inp.brake = err < -0.6 ? Math.max(Math.min(1, -err * 0.25), vt < 0.3 ? 0.7 : 0) : vt < 0.3 && speed < 1.5 ? 0.6 : 0;
+    inp.handbrake = false; inp.nitro = false;
+    // wedged against something for a while: hand back control
+    if (speed < 0.5 && (vt > 3 || this.passCar)) this.stuck += dt; else this.stuck = 0;
+    if (this.stuck > 4) this.stop('Autopilot stuck: take the wheel');
+  }
+}

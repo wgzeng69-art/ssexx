@@ -35,13 +35,15 @@ export class TouchControls {
         <div class="t-joy"><div class="t-jknob"></div></div>
         <div class="t-fbtns">
           <button class="t-fb t-call" data-f="call">CALL<br>CAR</button>
-          <button class="t-fb t-enter" data-f="enter">ENTER</button>
+          <button class="t-fb t-enter" data-f="enter">INTERACT</button>
+          <button class="t-fb t-punch" data-f="punch">PUNCH</button>
           <button class="t-fb t-run" data-f="run">RUN</button>
           <button class="t-fb t-jump" data-f="jump">JUMP</button>
         </div>
       </div>
       <div class="t-top">
         <button class="t-small t-exit" data-a="enterExit">EXIT CAR</button>
+        <button class="t-small t-exit t-auto" data-a="autopilot">AUTO</button>
         <button class="t-small t-carbtn" data-a="camera">CAM</button>
         <button class="t-small t-carbtn" data-a="reset">RESET</button>
         <button class="t-small" data-a="lights">LIGHTS</button>
@@ -144,6 +146,7 @@ export class TouchControls {
         if (k === 'run') foot().touchRun = true;
         if (k === 'enter') this.input.pressed.add('__act_enterExit');
         if (k === 'call') this.input.pressed.add('__act_reset');
+        if (k === 'punch') this.input.pressed.add('__act_punch');
         e.preventDefault();
       }, { passive: false });
       const up = (e) => { b.classList.remove('on'); if (k === 'run') foot().touchRun = false; e.preventDefault(); };
@@ -184,6 +187,19 @@ export class TouchControls {
     this.el.classList.toggle('foot', m === 'foot');
     this.el.classList.toggle('roam', m === 'freeroam');
     if (m !== 'foot') { const f = this.game.onFoot; if (f) { f.touchMove.x = f.touchMove.y = 0; f.touchRun = false; } }
+  }
+  // the INTERACT button says what it will do (get in, buy food, talk, sit...)
+  setInteract(label) {
+    if (label === this._iLabel) return;
+    this._iLabel = label;
+    const b = this.el.querySelector('.t-enter');
+    if (b) b.textContent = label;
+  }
+  // AUTO lights up while the autopilot drives
+  setAuto(on) {
+    if (on === this._auto) return;
+    this._auto = on;
+    this.el.querySelector('.t-auto')?.classList.toggle('lit', on);
   }
   _steer(x, cx, w, knob) {
     const v = Math.max(-1, Math.min(1, (x - cx) / (w * 0.4)));

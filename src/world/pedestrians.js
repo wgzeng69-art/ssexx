@@ -72,6 +72,7 @@ export class Pedestrians {
         dive: 0, divx: 0, divz: 0, hop: 0, // diving out of a car's way
         flee: 0, fx0: 0, fz0: 0, // running from a crash at (fx0, fz0)
         visit: null, lastStall: -1, look: 0, // standing at a food cart
+        talk: 0, tlx: 0, tlz: 0, // stopped to chat with you (seconds left, where you are)
         skin: C(SKIN), shirt: C(SHIRT), pants: C(PANTS), hair: C(HAIR), isPed: true, dims: { L: 0.5, W: 0.5 },
       });
     }
@@ -98,6 +99,41 @@ export class Pedestrians {
       p.fleeDelay = Math.min(0.6, d / 40) * Math.random();
       if (p.visit) this._endVisit(p);
     }
+  }
+
+  // the nearest person you could talk to / hit: within reach, in front of (fx, fz)
+  near(x, z, reach, fx = 0, fz = 0) {
+    if (!this.active) return null;
+    let best = null, bd = reach;
+    for (let q = 0; q < this.n; q++) {
+      const p = this.peds[q];
+      if (!p.rd || p.down > 0 || p.dive > 0 || p.lie > 0.3) continue;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d > bd) continue;
+      if ((fx || fz) && d > 0.3 && (dx * fx + dz * fz) / d < 0.35) continue; // behind you
+      bd = d; best = p;
+    }
+    return best;
+  }
+
+  // stop and chat with you (standing at x, z) for a few seconds
+  talkTo(p, x, z) {
+    if (p.flee > 0) return false;
+    if (p.visit) this._endVisit(p);
+    p.talk = 4; p.tlx = x; p.tlz = z; p.alert = 0;
+    return true;
+  }
+
+  // punched / shoved from (x, z) toward (fx, fz): knocked over, then runs off
+  hit(p, x, z, fx, fz, power = 1) {
+    if (p.visit) this._endVisit(p);
+    p.talk = 0; p.dive = 0; p.hop = 0; p.alert = 0;
+    const k = 3.2 + power * 1.6;
+    p.kx = fx * k; p.kz = fz * k;
+    p.heading = Math.atan2(-fx, -fz); // falls backwards, facing you
+    p.down = 1.1 + Math.random() * 0.8;
+    this.panic(x, z, 0.25);
+    p.flee = 5 + Math.random() * 3; p.fx0 = x; p.fz0 = z; p.fleeDelay = 0;
   }
 
   _endVisit(p) {
@@ -168,7 +204,7 @@ export class Pedestrians {
       p.off = 0.45 + Math.random() * Math.max(0.05, rd.walk - 1.5); // room behind to step back
       p.speed = 1.05 + Math.random() * 0.6;
       p.back = 0; p.alert = 0; p.maxB = null; p.startle = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0;
-      p.dive = 0; p.hop = 0; p.flee = 0; p.fdir = 0; p.running = 0; p.visit = null; p.lastStall = -1;
+      p.dive = 0; p.hop = 0; p.flee = 0; p.fdir = 0; p.running = 0; p.visit = null; p.lastStall = -1; p.talk = 0;
       this._spot(p, _v);
       // new arrivals appear out of sight (when possible)
       if (hidden && tries < 40 && this._seen(_v.x, _v.z)) continue;
@@ -302,6 +338,10 @@ export class Pedestrians {
       p.kx *= fr; p.kz *= fr;
     } else if (p.lie > 0) {
       p.lie = Math.max(0, p.lie - dt * 1.6); // getting up
+    } else if (p.talk > 0 && p.flee <= 0 && !threat) {
+      // chatting with you: stand still, facing you
+      p.talk -= dt;
+      p.look += dt;
     } else if (p.visit && p.flee <= 0 && !threat) {
       // at a food cart: walk up to our spot, wait around, then carry on
       const V = p.visit, keep = [p.dx, p.dz];
@@ -391,6 +431,7 @@ export class Pedestrians {
       let want = null;
       if (p.alert > 0) want = Math.atan2(-rd.rx[_v.i] * p.side, -rd.rz[_v.i] * p.side); // facing the street (stepping back)
       else if (moving && sp > 0.2) want = Math.atan2(vx, vz);
+      else if (p.talk > 0) want = Math.atan2(p.tlx - p.x, p.tlz - p.z);
       else if (p.visit) want = Math.atan2(p.visit.stall.x - p.x, p.visit.stall.z - p.z) + Math.sin(p.look * 0.4 + p.phase) * 0.35;
       if (want !== null) {
         let dh = want - p.heading;

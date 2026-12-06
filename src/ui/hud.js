@@ -243,10 +243,9 @@ export class HUD {
     const touch = this.game.touchEnabled;
     if (!f.active) return '';
     const d = f.distTo(car);
-    const stall = !f.busy && this.game.vendors ? this.game.vendors.at(f.x, f.z) : null;
-    if (stall) { return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · Buy ${stall.label} ₱${stall.price}</div>`; }
-    const t = !f.busy && this.game._carToEnter ? this.game._carToEnter() : null;
-    if (t) return `<div class="foot-prompt">${touch ? 'Tap ENTER' : '<b>E</b>'} · ${t.jack ? 'Take this car' : 'Get in'}</div>`;
+    const it = this.game._interactTarget();
+    this.game.touch?.setInteract(it ? it.btn : 'INTERACT');
+    if (it && it.kind !== 'sit') return `<div class="foot-prompt">${touch ? 'Tap ' + it.btn : '<b>E</b>'} · ${it.label}</div>`;
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
   }
 
@@ -259,7 +258,7 @@ export class HUD {
     const units = this.game.save.settings.units;
     const fmt = (m) => units === 'mph' ? (m > 300 ? `${(m / 1609).toFixed(1)} mi` : `${Math.round(m * 3.28 / 10) * 10} ft`) : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`;
     const t = gps.nextTurn();
-    const txt = (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
+    const txt = (session.game.gpsPilot?.active ? '<i class="gps-auto">AUTOPILOT</i>' : '') + (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
     if (txt !== this._gpsTxt) { el.innerHTML = txt; this._gpsTxt = txt; }
     el.style.display = '';
   }

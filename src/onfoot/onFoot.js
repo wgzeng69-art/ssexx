@@ -4,7 +4,7 @@ import { Character } from './character.js';
 
 // Walking around the island: character physics, collisions with the world
 // and cars, third-person orbit camera, and getting in/out of your car.
-const G = 22, WALK = 2.3, RUN = 6.4, JUMP = 7.2, RADIUS = 0.35;
+const G = 22, WALK = 2.3, RUN = 6.4, JUMP = 7.2, RADIUS = 0.35, PUNCH = 0.42;
 const _info = {}, _info2 = {};
 
 export class OnFoot {
@@ -74,6 +74,7 @@ export class OnFoot {
     this.knock = 0;
     this.char.tumble = 0;
     this.char.sit = 0;
+    this.sitting = false; this.char.gsit = 0; this.punchT = 0;
     this.active = true;
     this.char.root.visible = true;
     this.seq = { type: 'exit', t: 0, car };
@@ -277,6 +278,23 @@ export class OnFoot {
     this.active = false; this.char.root.visible = false;
     if (this.seq) { const c = this.seq.car; this.seq = null; if (c) this._setDoor(c, 0); }
     this.char.sit = 0; this.char.ov = null;
+    this.sitting = false; this.char.gsit = 0; this.punchT = 0; this.char.punch = 0;
+  }
+
+  // sit down on the ground right here / get back up
+  sit(on) {
+    if (on && (this.air || this.knock > 0 || this.seq)) return false;
+    this.sitting = on;
+    if (on) { this.vx = this.vz = 0; }
+    return true;
+  }
+
+  // throw a punch (or shove): true if a new one started
+  startPunch() {
+    if (this.seq || this.knock > 0 || this.punchT > 0 || this.eatT > 0) return false;
+    if (this.sitting) { this.sitting = false; return false; }
+    this.punchT = PUNCH;
+    return true;
   }
 
   _project() {
@@ -410,7 +428,12 @@ export class OnFoot {
     // run only while the run button is held (the stick alone always walks)
     const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun;
     if (this.boostT > 0) this.boostT -= dt;
-    const want = this.knock > 0 || this.eatT > 0 ? 0 : mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
+    // sitting: moving the stick (or jump) gets you up
+    if (this.sitting && (mag > 0.35 || this.touchJump || inp.hit(...b.codes('handbrake'), 'GP_A') || this.knock > 0)) { this.sitting = false; this.touchJump = false; this._standT = 0.35; }
+    if (this._standT > 0) this._standT -= dt;
+    const still = this.sitting || this._standT > 0;
+    if (this.punchT > 0) this.punchT -= dt;
+    const want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
     // world direction: camera forward = (sin camYaw, cos camYaw); right = (-cos, sin)
     let dirX = 0, dirZ = 0;
     if (mag > 0.05) {
@@ -425,7 +448,7 @@ export class OnFoot {
       this.vx += (tvx - this.vx) * Math.min(1, dt * acc);
       this.vz += (tvz - this.vz) * Math.min(1, dt * acc);
     }
-    if (mag > 0.05 && this.knock <= 0) {
+    if (mag > 0.05 && this.knock <= 0 && !still) {
       const th = Math.atan2(dirX, dirZ);
       let d = th - this.heading;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -433,7 +456,7 @@ export class OnFoot {
       this.heading += d * Math.min(1, dt * 12);
     }
     // jump
-    if (!this.air && this.knock <= 0 && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
+    if (!this.air && this.knock <= 0 && !still && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
       this.vy = JUMP; this.air = true;
     }
     this.touchJump = false;
@@ -480,6 +503,10 @@ export class OnFoot {
     const r = this.char.root;
     r.position.set(this.x, this.y, this.z);
     r.rotation.y = this.heading;
+    const gs = this.sitting ? 1 : 0;
+    this.char.gsit += (gs - this.char.gsit) * Math.min(1, dt * (gs ? 5 : 6));
+    if (this.char.gsit < 0.002 && !gs) this.char.gsit = 0;
+    this.char.punch = this.punchT > 0 ? 1 - this.punchT / PUNCH : 0;
     this.char.animate(dt, sp, this.air && this.knock <= 0, performance.now() / 1000, this.vy);
     if (this.eatT > 0) {
       this.eatT -= dt;
