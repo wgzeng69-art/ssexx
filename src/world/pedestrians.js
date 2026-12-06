@@ -14,6 +14,25 @@ const HAIR = ['#120d0a', '#1f1610', '#2e2018', '#5a3d2b', '#0b0b0b'];
 
 const KEEP = 230, KEEP_SEEN = 340; // recycle beyond KEEP when out of view, always beyond KEEP_SEEN
 
+// When (within T s) and how close (sideways) car c's path comes to (x, z):
+// the car's footprint swept along its current speed and turn rate.
+// null when it never comes within its own length of the spot.
+function pathMiss(c, x, z, T, hl, hw) {
+  const d = c.dyn, u = d.u || 0, v = d.v || 0, r = d.r || 0;
+  let cx = c.x, cz = c.z, h = c.heading, best = null;
+  const dt = 0.05;
+  for (let t = 0; t <= T; t += dt) {
+    const fx = Math.sin(h), fz = Math.cos(h);
+    const dx = x - cx, dz = z - cz;
+    const along = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+    if (Math.abs(along) < hl + 0.4) { if (!best || lat < best.lat) best = { t, lat }; if (lat < hw) return best; }
+    // move: forward speed u along the heading, side slip v, turning at r
+    cx += (fx * u + fz * v) * dt; cz += (fz * u - fx * v) * dt;
+    h += r * dt;
+  }
+  return best;
+}
+
 export class Pedestrians {
   constructor(scene, net, count = 90) {
     this.net = net;
@@ -241,8 +260,11 @@ export class Pedestrians {
         threat = 0;
         break;
       }
-      // coming straight at us, fast: jump clear (most people manage it)
-      if (Math.abs(sp) > 5 && ahead > 0 && ahead < hl + Math.abs(sp) * 0.75 && Math.abs(lat) < hw + 0.7 && p.lie <= 0) {
+      // where the car will really be (following its steering, not just its
+      // nose): only someone actually in its path reacts
+      const path = Math.abs(sp) > 3 && ahead > -hl ? pathMiss(c, p.x, p.z, 1.5, hl, hw) : null;
+      // about to be hit, fast: jump clear (most people manage it)
+      if (Math.abs(sp) > 5 && path && path.t < 0.7 && path.lat < hw + 0.35 && p.lie <= 0) {
         if (p.noDive === undefined) p.noDive = Math.random() < 0.12; // frozen to the spot
         if (!p.noDive) {
           let sd = Math.abs(lat) > 0.25 ? Math.sign(lat) : (Math.random() < 0.5 ? 1 : -1);
@@ -252,12 +274,12 @@ export class Pedestrians {
           p.divx = fz * sd * v; p.divz = -fx * sd * v;
           p.dive = 0.42; p.heading = Math.atan2(p.divx, p.divz);
           if (p.visit) this._endVisit(p);
-          this.panic(p.x, p.z, 0.35);
           threat = 0;
           break;
         }
       }
-      if (ahead < -1 || ahead > 6 + Math.abs(sp) * 1.4 || Math.abs(lat) > hw + 2.4) continue;
+      // its path passes close by: step back from the kerb
+      if (!path || path.lat > hw + 0.9) continue;
       threat = 1;
     }
     if (!threat) p.noDive = undefined;
