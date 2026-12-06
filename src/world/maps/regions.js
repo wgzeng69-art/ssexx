@@ -26,6 +26,13 @@ const TOWNS = [
   ['Rodriguez', 14.735, 121.140], ['Rodriguez', 14.760, 121.145], ['Rodriguez', 14.725, 121.110],
 ];
 const DISTRICTS = TOWNS.map(([n, la, lo]) => [n, ...projectLL(la, lo)]);
+// one name per town on the full-screen map (Caloocan comes in two pieces)
+export const TOWN_LABELS = [
+  ['Quezon City', 14.650, 121.050], ['Quezon City', 14.720, 121.060], ['Caloocan', 14.652, 120.985], ['Caloocan', 14.758, 121.035],
+  ['Malabon', 14.668, 120.955], ['Navotas', 14.650, 120.940], ['Valenzuela', 14.705, 120.968], ['Meycauayan', 14.770, 120.955],
+  ['Marikina', 14.640, 121.103], ['Cainta', 14.585, 121.118], ['Taytay', 14.565, 121.140], ['Antipolo', 14.592, 121.172],
+  ['San Mateo', 14.700, 121.125], ['Rodriguez', 14.750, 121.145], ['Manila', 14.615, 120.975],
+].map(([n, la, lo]) => [n, ...projectLL(la, lo)]);
 const cbd = (la, lo, r, k) => [...projectLL(la, lo), r, k];
 
 export const REGIONS = [

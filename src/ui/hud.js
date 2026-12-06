@@ -1,3 +1,4 @@
+import { drawOverview } from './overview.js';
 import { fmtTime, ordinal } from '../race/session.js';
 import { MAP } from '../world/trackData.js';
 
@@ -290,6 +291,7 @@ export class HUD {
     // track
     c.lineCap = 'round'; c.lineJoin = 'round';
     if (city) {
+      drawOverview(c);
       const img = this._cityMap(tr.net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);

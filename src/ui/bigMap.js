@@ -1,3 +1,4 @@
+import { drawOverview, ALL_LABELS } from './overview.js';
 import { MAP } from '../world/trackData.js';
 
 // Full-screen street map, opened by tapping the minimap (or G). North up;
@@ -124,6 +125,7 @@ export class BigMap {
     c.translate(W / 2, H / 2); c.scale(v.s, v.s); c.translate(-v.x, -v.z);
     const net = game.world.track.net;
     if (game.world.city && net) {
+      drawOverview(c);
       const img = game.hud._cityMap(net);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.imageSmoothingEnabled = true;
@@ -149,7 +151,7 @@ export class BigMap {
       }
     }
     c.font = `700 ${v.s > 0.35 ? 22 : 16}px system-ui, sans-serif`;
-    for (const [n, x, z] of MAP.districtLabels || []) {
+    for (const [n, x, z] of game.world.city ? ALL_LABELS : MAP.districtLabels || []) {
       const [sx, sy] = toS(x, z);
       c.lineWidth = 4; c.strokeStyle = 'rgba(8,12,18,0.8)'; c.strokeText(n.toUpperCase(), sx, sy);
       c.fillStyle = 'rgba(255,210,120,0.75)'; c.fillText(n.toUpperCase(), sx, sy);
