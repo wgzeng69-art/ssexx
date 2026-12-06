@@ -471,7 +471,7 @@ class NetDriver {
     const hit = car.carHit || 0;
     if (hit > (this._hit || 0) + 1.5) this.rec = { t: 0, u: 0, wait: 0, goal: null };
     this._hit = hit;
-    if (this.rec && this._recover(dt, ctx)) { this.why = 'rec'; return; }
+    if (this.rec && this._recover(dt, ctx)) return;
     const nav = car.nav, rd = nav.road, i = nav.i;
     const speed = car.dyn.u;
     // reached the planned junction: carry on along the new road
@@ -507,7 +507,7 @@ class NetDriver {
     car.input.steer = Math.max(-1, Math.min(1, -ang * 2.2 + car.dyn.r * 0.05));
 
     // target speed: road curvature ahead, planned turn, cars in front
-    let vt = this.dead ? 0 : this.cruise; this.why = this.dead ? 'dead' : 'free';
+    let vt = this.dead ? 0 : this.cruise;
     const k2 = rd.closed ? (i + this.dir * 15 + rd.N) % rd.N : Math.max(0, Math.min(rd.N - 1, i + this.dir * 15));
     const turn = Math.abs(Math.atan2(rd.tx[i] * rd.tz[k2] - rd.tz[i] * rd.tx[k2], rd.tx[i] * rd.tx[k2] + rd.tz[i] * rd.tz[k2]));
     if (turn > 0.05) vt = Math.min(vt, Math.sqrt(4.5 * Math.abs(15 * rd.step) / turn));
@@ -543,7 +543,7 @@ class NetDriver {
         if (best !== this.commit && (s === 2 ? bd > (speed < 2 ? -2.5 : -0.2) : s === 1 && bd > brakeD + 2)) {
           const room = Math.max(0, bd - 0.9);
           vt = Math.min(vt, Math.sqrt(2 * 2.6 * room), room * 1.1);
-          this.redStop = true; if (vt < 1) this.why = 'red';
+          this.redStop = true;
         }
       }
     }
@@ -557,12 +557,12 @@ class NetDriver {
       if (ds <= 0 || ds > 40) continue;
       const dl = Math.abs(ox * fz - oz * fx);
       if (dl > (o.isPed ? 2.4 : 2.1) + ds * 0.02) continue;
-      if (o.isPed) { if (ds - 2 < gap) { gap = ds - 2; this._gw = 'ped'; this._gl = dl; } gapSpeed = 0; continue; }
+      if (o.isPed) { gap = Math.min(gap, ds - 2); gapSpeed = 0; continue; }
       const ou = (o.dyn.u || 0) * (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz);
-      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; this._gw = Math.cos(o.heading - car.heading) > 0.8 ? 'car-same' : Math.cos(o.heading - car.heading) < -0.5 ? 'car-onc' : 'car-cross'; this._gl = dl; this._go = o; }
+      if (ds < gap) { gap = ds; gapSpeed = ou; gapObj = o; }
     }
     const L = (car.dims.L + 4) * 0.5 + 3;
-    if (gap < 40) { const v2 = Math.max(0, gapSpeed) + (gap - L - 3) * 0.45; if (v2 < vt && v2 < 1) this.why = this._gw; vt = Math.min(vt, v2); }
+    if (gap < 40) vt = Math.min(vt, Math.max(0, gapSpeed) + (gap - L - 3) * 0.45);
     // held up by a car across our path or coming the other way (a junction
     // standoff): after a few seconds, go anyway
     if (gapObj && speed < 0.8 && gap < 14 && !this.redStop && Math.cos(gapObj.heading - car.heading) < 0.7) {
@@ -574,7 +574,7 @@ class NetDriver {
     if (this.jeep) {
       this.nextStop -= Math.max(0, speed) * dt;
       if (this.nextStop <= 0 && !this.plan) { this.stopT = 3 + Math.random() * 4; this.nextStop = 220 + Math.random() * 380; }
-      if (this.stopT > 0) { this.stopT -= dt; vt = 0; car.indicator = 1; this.why = 'jeep'; } else car.indicator = 0;
+      if (this.stopT > 0) { this.stopT -= dt; vt = 0; car.indicator = 1; } else car.indicator = 0;
     } else car.indicator = this.lc ? this.lc : this.plan ? Math.sign(this._turnSide()) : 0;
     vt = Math.max(0, vt);
     const err = vt - speed;

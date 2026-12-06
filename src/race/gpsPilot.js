@@ -240,7 +240,6 @@ export class GPSPilot {
       this.wedgeT = (this.wedgeT || 0) + dt;
       if (this.wedgeT > 1.2) { this.wedgeT = 0; this.backT = 1.6; this.backSteer = inp.steer; this.stuck = Math.max(0, this.stuck - 2); }
     } else this.wedgeT = 0;
-    this.dbg = { vt: +vt.toFixed(1), gap: +gap.toFixed(1), gobj: gapObj ? (gapObj.isPed ? 'ped' : 'car u' + (gapObj.dyn?.u || 0).toFixed(1)) : '', red, pass: !!this.passCar, off: +this.off.toFixed(1), thr: +inp.throttle.toFixed(2), brk: +inp.brake.toFixed(2), steer: +inp.steer.toFixed(2), cls, k: this.k, n, wall: p.wallHit };
     // wedged against something for a while: hand back control
     if (speed < 0.5 && (vt > 3 || this.passCar)) this.stuck += dt; else this.stuck = 0;
     if (this.stuck > 7) this.stop('Autopilot stuck: take the wheel');
