@@ -81,7 +81,7 @@ float wNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y);
 }
-vec3 weather(vec3 c, vec3 wp, vec4 a) {
+vec3 weather(vec3 c, vec3 wp, vec4 a, float glass, float kd) {
   float sd = a.w;
   if (a.x < -98.0) {
     // flat roof: stained grey concrete, a pale parapet rim with a shadow just inside it
@@ -96,6 +96,27 @@ vec3 weather(vec3 c, vec3 wp, vec4 a) {
   c *= 0.88 + 0.24 * fract(sd * 7.13);
   c *= mix(vec3(1.04, 1.0, 0.95), vec3(0.95, 0.99, 1.05), fract(sd * 3.71));
   float along = wp.x * 0.83 + wp.z * 0.56;
+  // wall finish: 0 painted plaster with touched-up patches, 1 bare concrete, 2 tiles, 3 old and stained
+  float mt = fract(sd * 11.7), old = 1.0;
+  if (glass < 0.5 && kd > 0.5) {
+    if (mt < 0.25) {
+      float l = dot(c, vec3(0.3, 0.59, 0.11));
+      c = mix(c, vec3(l) * vec3(1.0, 0.98, 0.94) * 0.8, 0.85);
+      c *= 0.85 + 0.25 * wNoise(vec2(along, wp.y) * 0.6 + sd * 3.0);
+    } else if (mt < 0.45) {
+      vec2 tg = vec2(along, wp.y) * 3.2;
+      vec2 td = abs(fract(tg) - 0.5);
+      float fwt = fwidth(tg.x) + fwidth(tg.y);
+      c *= 0.93 + 0.12 * wHash(floor(tg));
+      c *= 1.0 - 0.3 * smoothstep(0.42, 0.47, max(td.x, td.y)) * (1.0 - smoothstep(0.2, 0.6, fwt));
+    } else if (mt < 0.65) {
+      old = 1.8; c *= 0.86;
+      c = mix(c, c * vec3(0.82, 0.92, 0.75), (1.0 - smoothstep(0.0, 4.0, a.x)) * 0.8);
+    } else {
+      vec2 pc = floor(vec2(along / 2.7, wp.y / 2.1) + sd * 31.0);
+      if (wHash(pc) < 0.09) c *= mix(vec3(0.88, 0.88, 0.86), vec3(1.08, 1.05, 1.0), wHash(pc + 1.7));
+    }
+  }
   // rain streaks: narrow vertical bands, strongest just below the roofline
   float st = smoothstep(0.62, 0.95, wNoise(vec2(along * 1.6, wp.y * 0.035 + sd * 13.0)));
   st *= 0.45 + 0.55 * (1.0 - smoothstep(0.0, 14.0, a.y));
@@ -103,18 +124,78 @@ vec3 weather(vec3 c, vec3 wp, vec4 a) {
   float bl = wNoise(vec2(along * 0.12, wp.y * 0.09) + sd * 5.0);
   float ground = 1.0 - smoothstep(0.0, 2.8, a.x);
   float corner = 1.0 - smoothstep(0.0, 0.7, a.z);
-  float dark = 0.3 * st + 0.12 * smoothstep(0.45, 1.0, bl) + 0.22 * ground + 0.14 * corner;
+  float dark = (0.3 * st + 0.12 * smoothstep(0.45, 1.0, bl)) * old + 0.22 * ground + 0.14 * corner;
   c *= 1.0 - clamp(dark, 0.0, 0.5);
   // parapet: a concrete coping band with a shadow line under it
+  // roofline: parapet coping, a projecting cornice and its shadow; at the foot a darker plinth
   if (a.y < 0.5) c = mix(c, vec3(0.15, 0.147, 0.14) * (0.85 + 0.3 * fract(sd * 5.3)), 0.75);
-  else if (a.y < 0.75) c *= 0.7;
+  else if (a.y < 0.62) c *= 0.75;
+  else if (a.y < 0.95) c = mix(c, vec3(0.3, 0.295, 0.28), 0.35) * 1.1;
+  else if (a.y < 1.35) c *= mix(0.6, 1.0, smoothstep(0.95, 1.35, a.y));
+  if (kd > 0.5 && glass < 0.5 && a.x < 1.7) c = a.x > 1.55 ? c * 1.2 : mix(c, vec3(0.1, 0.097, 0.092) * (0.85 + 0.3 * wNoise(vec2(along, wp.y) * 2.0)), 0.75);
   return c;
 }`;
+
+// Per-window variety and fake depth, worked out from the window grid of the
+// style: every window gets its own blinds, curtains, open sash, grille and
+// night light; walls get sills, floor ledges and a ground-floor base; and the
+// wall finish (paint, bare concrete, tiles, old stained) comes from the
+// building's seed. Declares fLit for the emissive chunk.
+const FACADE_GLSL = `
+  vec3 fLit = vec3(0.0);
+  {
+    int si = int(vStyle + 0.5);
+    vec4 wn = uWin[si]; float kd = uKind[si];
+    vec4 rmT = textureGrad(roughnessMap, aUv, aGx, aGy);
+    float glass = step(0.45, rmT.b) * step(rmT.g, 0.4);
+    vec2 cf = vFu * wn.xy, cell = floor(cf), wl = fract(cf);
+    float wx = (wl.x - wn.z) / (1.0 - 2.0 * wn.z), wt = (1.0 - wn.w - wl.y) / (1.0 - 2.0 * wn.w);
+    // the seed is the same at every vertex of a building, but interpolation adds rounding noise: snap it
+    float sd = vAge.w < -0.5 ? fract(sin(dot(floor(vWp.xz / 60.0), vec2(12.9898, 78.233))) * 43758.5453) : vAge.w;
+    sd = floor(sd * 251.0 + 0.5) / 251.0;
+    vec4 ag = vec4(vAge.xyz, sd);
+    float h1 = wHash(cell + sd * 17.0), h2 = wHash(cell.yx + sd * 29.0 + 3.1);
+    float roof = step(vAge.x, -98.0);
+    vec3 c = diffuseColor.rgb;
+    if (roof < 0.5 && glass > 0.5) {
+      c *= 0.65 + 0.7 * h1;
+      float blind = 0.0;
+      if (kd > 0.5) {
+        if (h2 < 0.28) {
+          float bl = 0.2 + 0.7 * fract(h1 * 7.3);
+          if (wt < bl) { blind = 1.0; c = mix(c, vec3(0.32, 0.29, 0.23) * (0.75 + 0.4 * fract(h1 * 3.1)) * (0.85 + 0.15 * step(0.5, fract(wt * 14.0))), 0.85); }
+        } else if (h2 < 0.42) {
+          if (wx < 0.28 || wx > 0.72) c = mix(c, mix(vec3(0.42, 0.1, 0.08), vec3(0.12, 0.25, 0.35), step(0.5, fract(h1 * 5.7))), 0.75);
+        } else if (h2 < 0.52) c *= 0.22;
+        // window grilles, mostly on the lower floors
+        if (fract(sd * 9.1) < 0.55 && (cell.y < 2.0 + 3.0 * fract(sd * 4.3) || h2 > 0.85)) {
+          vec2 gb = vec2(wx * 5.0, wt * 4.0);
+          float fw = max(fwidth(gb.x), fwidth(gb.y));
+          vec2 dd = abs(fract(gb + 0.5) - 0.5);
+          float bar = 1.0 - smoothstep(0.07, 0.07 + fw, min(dd.x, dd.y));
+          c = mix(c, vec3(0.025), bar * 0.9 * (1.0 - smoothstep(0.25, 0.6, fw)));
+        }
+      }
+      // recess: the reveal shades the top and one side of the opening
+      c *= mix(0.5, 1.0, smoothstep(0.0, 0.14, wt)) * mix(0.72, 1.0, smoothstep(0.0, 0.07, wx));
+      // lights at night: a different set of windows in every building
+      if (fract(h1 * 13.1 + h2) < 0.36) fLit = mix(vec3(1.0, 0.78, 0.5), vec3(0.72, 0.85, 1.0), step(0.78, h2)) * (0.45 + 0.55 * h1) * (1.0 - 0.5 * blind);
+    } else if (roof < 0.5 && kd > 0.5) {
+      // sill under each window, a ledge at each floor line
+      float inx = step(-0.1, wx) * step(wx, 1.1);
+      float sy = wl.y - wn.w;
+      if (inx > 0.5 && sy < 0.0 && sy > -0.035) c *= 1.28;
+      else if (inx > 0.5 && sy <= -0.035 && sy > -0.09) c *= 0.68;
+      if (wl.y > 0.972 || wl.y < 0.016) c *= 1.16;
+      else if (wl.y > 0.925) c *= mix(0.72, 1.0, smoothstep(0.972, 0.925, wl.y));
+    }
+    diffuseColor.rgb = weather(c, vWp, ag, glass, kd);
+  }`;
 
 // All facade styles packed in one 4 x 4 atlas so every tile draws its
 // buildings with one material: boxes carry their style per instance,
 // extruded walls per vertex; the shader wraps UVs inside the style's cell.
-function facadeAtlas(styles, mats) {
+function facadeAtlas(styles, mats, kinds) {
   const CW = 256, CH = 512, N = 4;
   const mk = () => { const c = document.createElement('canvas'); c.width = CW * N; c.height = CH * N; return c; };
   const cm = mk(), ce = mk(), cr = mk();
@@ -135,6 +216,10 @@ function facadeAtlas(styles, mats) {
   const map = tex(cm, true), emi = tex(ce, true), rm = tex(cr, false);
   const tiles = styles.map((st) => new THREE.Vector2(st.tile[0], st.tile[1]));
   while (tiles.length < 16) tiles.push(new THREE.Vector2(10, 10));
+  // per style: window grid (cols, rows, x margin, y margin) and kind (0 office glass, 1 mid-rise, 2 house, 3 warehouse)
+  const win = styles.map((st) => new THREE.Vector4(st.cols, st.rows, st.mx, st.my));
+  while (win.length < 16) win.push(new THREE.Vector4(1, 1, 0.3, 0.3));
+  const kind = Array.from({ length: 16 }, (_, k) => kinds[k] ?? 1);
   const make = (instanced) => {
     const m = new THREE.MeshStandardMaterial({
       map, emissiveMap: emi, emissive: '#ffffff', emissiveIntensity: 0,
@@ -142,6 +227,7 @@ function facadeAtlas(styles, mats) {
     });
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTiles = { value: tiles };
+      sh.uniforms.uWin = { value: win }; sh.uniforms.uKind = { value: kind };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nuniform vec2 uTiles[16];\nattribute float aStyle;\nvarying vec2 vFu;\nvarying float vStyle;\nvarying vec3 vWp;\nvarying vec4 vAge;')
         .replace('#include <uv_vertex>', instanced ? `#include <uv_vertex>
@@ -158,15 +244,15 @@ function facadeAtlas(styles, mats) {
   }` : `#include <uv_vertex>
   vFu = uv; vStyle = aStyle;
   vWp = (modelMatrix * vec4(position, 1.0)).xyz;
-  vAge = vec4(uv.y * uTiles[int(aStyle)].y, 99.0, 99.0, fract(sin(dot(floor(vWp.xz / 60.0), vec2(12.9898, 78.233))) * 43758.5453));`);
+  vAge = vec4(uv.y * uTiles[int(aStyle)].y, 99.0, 99.0, -1.0);`);
       const pre = `
   vec2 aCell = vec2(mod(vStyle + 0.5, 4.0) - 0.5, floor((vStyle + 0.5) / 4.0));
   vec2 aUv = (fract(vFu) * 0.97 + 0.015 + aCell) * 0.25;
   vec2 aGx = dFdx(vFu) * 0.2425, aGy = dFdy(vFu) * 0.2425;`;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vFu;\nvarying float vStyle;\nvarying vec3 vWp;\nvarying vec4 vAge;' + WEATHER_GLSL)
-        .replace('#include <map_fragment>', pre + '\n  diffuseColor *= textureGrad(map, aUv, aGx, aGy);\n  diffuseColor.rgb = weather(diffuseColor.rgb, vWp, vAge);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= textureGrad(emissiveMap, aUv, aGx, aGy).rgb;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vFu;\nvarying float vStyle;\nvarying vec3 vWp;\nvarying vec4 vAge;\nuniform vec4 uWin[16];\nuniform float uKind[16];' + WEATHER_GLSL)
+        .replace('#include <map_fragment>', pre + '\n  diffuseColor *= textureGrad(map, aUv, aGx, aGy);' + FACADE_GLSL)
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= fLit;')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vAge.x < -98.0 ? 0.95 : roughness * textureGrad(roughnessMap, aUv, aGx, aGy).g;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vAge.x < -98.0 ? 0.0 : metalness * textureGrad(metalnessMap, aUv, aGx, aGy).b;');
     };
@@ -234,7 +320,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const HOUSE = HOUSES;
   const STYLES = [...OFFICE, ...MID, ...HOUSE, WAREHOUSE];
   const S_OFF = 0, S_MID = OFFICE.length, S_HOUSE = S_MID + MID.length, S_WARE = S_HOUSE + HOUSE.length;
-  const ATLAS = sh('osmAtlas', () => facadeAtlas(STYLES, mats));
+  const ATLAS = sh('osmAtlas', () => facadeAtlas(STYLES, mats, STYLES.map((_, k) => (k < S_MID ? 0 : k < S_HOUSE ? 1 : k < S_WARE ? 2 : 3))));
   const SHOP = sh('osmShop', () => {
   const shopTex = makeShopfrontTexture(31);
   const SHOP = new THREE.MeshStandardMaterial({ map: shopTex.map, emissiveMap: shopTex.emissive, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.75 });
@@ -280,7 +366,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       tiles.set(k, (t = {
         cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE,
         box: [], tall: [], walls: null, wallsTall: null, wst: [], wstTall: [],
-        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [], ac: [], bal: [],
+        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [], ac: [], bal: [], laun: [], pipe: [], cab: [],
       }));
     }
     return t;
@@ -578,10 +664,18 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
         for (let k = 0; k < bays; k++) {
           const off = -len / 2 + 1.8 + k * 3.6;
           const px = x + nx * half + tx * off, pz = z + nz * half + tz * off;
-          if (hasBal && (k + (hash(i + 67) < 0.5 ? 0 : 1)) % 2 === 0 && nB < 40) { t.bal.push([px, fy - 0.15, pz, 1, 1, 1, wy]); nB++; }
+          if (hasBal && (k + (hash(i + 67) < 0.5 ? 0 : 1)) % 2 === 0 && nB < 40) {
+            t.bal.push([px, fy - 0.15, pz, 1, 1, 1, wy]); nB++;
+            if (hash(i * 13 + f * 5 + k) < 0.32) t.laun.push([px, fy - 0.15, pz, hash(i + f + k) < 0.5 ? 1 : -1, 1, 1, wy]);
+          }
           else if (hash(i * 31 + f * 7 + k) < pAC && nA < 18) t.ac.push([px + tx * (hash(i + f + k * 3) - 0.5) * 1.4, fy + 0.5, pz, 1, 1, 1, wy]), nA++;
         }
       }
+      // downpipes at the facade corners, and a sagging bundle of cables along the front
+      for (const sg of [-1, 1]) {
+        if (hash(i + sg * 13 + 5) < 0.6) t.pipe.push([x + nx * (half + 0.1) + tx * sg * (len / 2 + 0.6), base - 0.5, z + nz * (half + 0.1) + tz * sg * (len / 2 + 0.6), 1, h + SINK + 0.6, 1, wy]);
+      }
+      if (kind !== K.office && hash(i + 71) < 0.75) t.cab.push([x + nx * (half + 0.35), base + SINK + 5.4 + hash(i + 3) * 0.9, z + nz * (half + 0.35), len + 1.6, 1, 1, wy]);
     }
     if (shop) {
       const [a, b, nx, nz] = face;
@@ -775,6 +869,9 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       add(detail, inst(DETAILS.tank, DETAILS.mat, t.tank.map((e) => [e[0], e[1], e[2], e[3] / 0.9, e[4] / 1.8, e[5] / 0.9, e[6] + e[0] * 0.37, e[7]]), 0, false));
       add(detail, inst(DETAILS.ac, DETAILS.mat, t.ac, 0, false, false));
       add(detail, inst(DETAILS.balcony, DETAILS.mat, t.bal, 0, true, false));
+      add(detail, inst(DETAILS.laundry, DETAILS.clothMat, t.laun, 0, false, false));
+      add(detail, inst(DETAILS.pipe, DETAILS.pipeMat, t.pipe, 0, false, false));
+      add(detail, inst(DETAILS.cable, DETAILS.cableMat, t.cab, 0, false, false));
     } else add(detail, inst(tank, tankMat, t.tank, 0, false));
     for (const g of [near, far, detail]) if (g.children.length) { group.add(g); chunks.push(g); }
   }
