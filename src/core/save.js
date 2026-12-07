@@ -1,4 +1,4 @@
-import { CARS, STYLE_DEFAULT } from '../vehicles/carData.js';
+import { CARS, STYLE_DEFAULT, UPGRADES } from '../vehicles/carData.js';
 
 const KEY = 'apex-horizon-save-v1';
 
@@ -67,6 +67,7 @@ export class SaveSystem {
   constructor() {
     this.data = defaults();
     this.load();
+    this._giftBest();
   }
   load() {
     try {
@@ -88,6 +89,19 @@ export class SaveSystem {
     } catch (e) {
       console.warn('Save load failed, starting fresh', e);
     }
+  }
+  // once per save: the fastest car in the game (all-wheel-drive Aether Hyper X:
+  // best power-to-weight with all-wheel-drive traction, joint-highest top
+  // speed), every performance upgrade maxed, and selected
+  _giftBest() {
+    if (this.data.giftBest) return;
+    const st = this.data.cars.aether;
+    if (!st) return;
+    st.owned = true;
+    for (const k of Object.keys(UPGRADES)) st.upgrades[k] = UPGRADES[k].levels.length - 1;
+    this.data.selected = 'aether';
+    this.data.giftBest = true;
+    this.save();
   }
   save() {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ }
