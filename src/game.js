@@ -872,8 +872,8 @@ export class Game {
       this.audio.reward();
       this.save.addCredits(TOKEN_REWARD);
       const left = this.tokens.remaining(col);
-      s.msg(`TOKEN ${this.tokens.items.length - left}/${this.tokens.items.length}  +${TOKEN_REWARD.toLocaleString()} CR`, 'go', 2);
-      if (left === 0) { this.save.addCredits(TOKEN_BONUS); s.msg(`ALL TOKENS FOUND  +${TOKEN_BONUS.toLocaleString()} CR`, 'go', 4); }
+      s.msg(`TOKEN ${this.tokens.items.length - left}/${this.tokens.items.length}  +₱${TOKEN_REWARD.toLocaleString()}`, 'go', 2);
+      if (left === 0) { this.save.addCredits(TOKEN_BONUS); s.msg(`ALL TOKENS FOUND  +₱${TOKEN_BONUS.toLocaleString()}`, 'go', 4); }
       this.save.save();
     }
   }

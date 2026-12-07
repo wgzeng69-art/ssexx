@@ -453,3 +453,10 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .gps-line b { font-size: 20px; color: #e6c4ff; }
 .gps-line span { font-size: 12px; color: var(--muted); letter-spacing: 1px; }
 .bm-hint { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(8,10,14,.75); padding: 8px 16px; font-size: 13px; color: var(--muted); pointer-events: none; letter-spacing: 1px; }
+
+/* wallet */
+.mode-sub.cash { color: #7ee08a; font-weight: 700; font-size: 14px; letter-spacing: 0.5px; }
+.cash-pop { position: absolute; top: 138px; left: 50%; transform: translateX(-50%); font: 800 20px/1 system-ui, sans-serif; pointer-events: none;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.6); animation: cashpop 2.2s ease-out forwards; z-index: 5; }
+.cash-pop.up { color: #7ee08a; } .cash-pop.down { color: #ff7a6b; }
+@keyframes cashpop { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -18px); } }

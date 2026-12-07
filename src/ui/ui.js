@@ -7,7 +7,7 @@ import { fmtTime, ordinal } from '../race/session.js';
 import { ACTIONS, keyName } from '../core/bindings.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
-const fmtCr = (n) => `CR ${Math.round(n).toLocaleString()}`;
+const fmtCr = (n) => `₱${Math.round(n).toLocaleString()}`;
 
 // Measured performance: run the actual physics model in a straight line.
 const perfCache = new Map();
@@ -282,7 +282,7 @@ export class UI {
         </div>
         <div class="champ-stand">
           <h3>Standings</h3>
-          ${ch ? `<table class="tbl">${standings.map(([n, p], i) => `<tr class="${n === 'You' ? 'me' : ''}"><td>${i + 1}</td><td>${n}</td><td>${p} pts</td></tr>`).join('')}</table>` : '<p class="muted">Points: ' + CHAMP_POINTS.join(' · ') + '</p><p class="muted">Title prize: <b>CR 60,000</b></p>'}
+          ${ch ? `<table class="tbl">${standings.map(([n, p], i) => `<tr class="${n === 'You' ? 'me' : ''}"><td>${i + 1}</td><td>${n}</td><td>${p} pts</td></tr>`).join('')}</table>` : '<p class="muted">Points: ' + CHAMP_POINTS.join(' · ') + '</p><p class="muted">Title prize: <b>₱60,000</b></p>'}
         </div>
       </div>
     `);
@@ -408,7 +408,7 @@ export class UI {
       const raw = b.dataset.style, k = raw.indexOf(':'), cat = raw.slice(0, k), iid = raw.slice(k + 1), price = +b.dataset.price;
       const key = styleKey(cat, iid);
       if (price > 0 && !d.unlocks[key]) {
-        if (!g.save.spend(price)) { this.sfx('error'); this.toast('Not enough credits', 'bad'); return; }
+        if (!g.save.spend(price)) { this.sfx('error'); this.toast('Not enough cash', 'bad'); return; }
         d.unlocks[key] = true; this.sfx('buy'); this.toast('Part installed', 'good');
       } else this.sfx('click');
       st.style[cat] = iid; g.save.save(); g.refreshGarageCar(id); this.garage();
@@ -418,14 +418,14 @@ export class UI {
     if (sel) sel.addEventListener('click', () => { if (selected) return; d.selected = id; g.save.save(); this.sfx('buy'); this.toast(`Now driving the ${def.make} ${def.model}`); this.garage(); });
     const buy = $('[data-buy]', el);
     if (buy) buy.addEventListener('click', () => {
-      if (!g.save.spend(def.price)) { this.sfx('error'); this.toast('Not enough credits', 'bad'); return; }
+      if (!g.save.spend(def.price)) { this.sfx('error'); this.toast('Not enough cash', 'bad'); return; }
       st.owned = true; d.selected = id; g.save.save();
       this.sfx('buy'); this.toast(`Purchased ${def.make} ${def.model}!`, 'good');
       this.garage();
     });
     el.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.up, price = +b.dataset.price;
-      if (!g.save.spend(price)) { this.sfx('error'); this.toast('Not enough credits', 'bad'); return; }
+      if (!g.save.spend(price)) { this.sfx('error'); this.toast('Not enough cash', 'bad'); return; }
       st.upgrades[k] = (st.upgrades[k] || 0) + 1; g.save.save();
       this.sfx('buy'); this.toast(`${UPGRADES[k].label} stage ${st.upgrades[k]} installed`, 'good');
       this.garage();
@@ -437,7 +437,7 @@ export class UI {
     el.querySelectorAll('[data-finish]').forEach((b) => b.addEventListener('click', () => { if (!needOwn()) return; st.finish = b.dataset.finish; g.save.save(); this.sfx('click'); g.refreshGarageCar(id); this.garage(); }));
     el.querySelectorAll('[data-wheel]').forEach((b) => b.addEventListener('click', () => {
       if (!needOwn() || st.wheel === b.dataset.wheel) return;
-      if (!g.save.spend(1000)) { this.sfx('error'); this.toast('Not enough credits', 'bad'); return; }
+      if (!g.save.spend(1000)) { this.sfx('error'); this.toast('Not enough cash', 'bad'); return; }
       st.wheel = b.dataset.wheel; g.save.save(); this.sfx('buy'); g.refreshGarageCar(id); this.garage();
     }));
     el.querySelectorAll('[data-rim]').forEach((b) => b.addEventListener('click', () => { if (!needOwn()) return; st.rim = b.dataset.rim; g.save.save(); this.sfx('click'); g.refreshGarageCar(id); this.garage(); }));
@@ -619,7 +619,7 @@ export class UI {
         <table class="tbl res">${!res.solo ? '<tr><th>#</th><th>Driver</th><th>Time</th><th>Best lap</th></tr>' : ''}${rowsHtml}</table>
         <div class="rewards">
           ${res.lines.map(([t, v], i) => `<div class="rw" style="--i:${i}"><span>${t}</span><b>+${fmtCr(v)}</b></div>`).join('')}
-          <div class="rw total"><span>Total</span><b class="count" data-to="${res.credits}">CR 0</b></div>
+          <div class="rw total"><span>Total</span><b class="count" data-to="${res.credits}">₱0</b></div>
         </div>
         ${isChamp ? `<div class="champ-mini"><h3>${champInfo.final ? 'Final Standings' : 'Championship Standings'}</h3>
           <table class="tbl">${champInfo.standings.map(([n, p], i) => `<tr class="${n === 'You' ? 'me' : ''}"><td>${i + 1}</td><td>${n}</td><td>+${champInfo.gained[n] || 0}</td><td>${p} pts</td></tr>`).join('')}</table>

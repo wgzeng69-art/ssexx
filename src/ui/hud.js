@@ -7,6 +7,8 @@ import { MAP } from '../world/trackData.js';
 export class HUD {
   constructor(root, game) {
     this.game = game;
+    // every gain and spend pops up under the wallet
+    game.save.onMoney = (d) => this.cashPop(d);
     this.el = document.createElement('div');
     this.el.id = 'hud';
     this.el.innerHTML = `
@@ -109,6 +111,7 @@ export class HUD {
       const env = this.game.env;
       const hh = Math.floor(env.time), mm = Math.floor((env.time - hh) * 60);
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
+        <div class="mode-sub cash">₱${this.game.save.data.credits.toLocaleString()}</div>
         <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>
         <div class="mode-sub tok">◆ Tokens ${this.game.tokens.items.length - this.game.tokens.remaining(this.game.save.data.collected)}/${this.game.tokens.items.length}</div>${this._footPrompt(p)}`;
     }
@@ -261,6 +264,15 @@ export class HUD {
     const txt = (session.game.gpsPilot?.active ? '<i class="gps-auto">AUTOPILOT</i>' : '') + (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
     if (txt !== this._gpsTxt) { el.innerHTML = txt; this._gpsTxt = txt; }
     el.style.display = '';
+  }
+
+  cashPop(d) {
+    if (!d) return;
+    const el = document.createElement('div');
+    el.className = 'cash-pop ' + (d > 0 ? 'up' : 'down');
+    el.textContent = (d > 0 ? '+' : '−') + '₱' + Math.abs(d).toLocaleString();
+    this.el.appendChild(el);
+    setTimeout(() => el.remove(), 2200);
   }
 
   _drawMinimap(session, foot = null) {

@@ -95,9 +95,10 @@ export class SaveSystem {
   reset() { this.data = defaults(); this.save(); }
   get settings() { return this.data.settings; }
   carState(id) { return this.data.cars[id]; }
-  addCredits(n) { this.data.credits = Math.max(0, Math.round(this.data.credits + n)); if (n > 0) this.data.stats.earned += n; this.save(); }
+  // cash (pesos); onMoney(delta, balance) lets the HUD show every gain and spend
+  addCredits(n) { const b = this.data.credits; this.data.credits = Math.max(0, Math.round(b + n)); if (n > 0) this.data.stats.earned += n; this.save(); this.onMoney?.(this.data.credits - b, this.data.credits); }
   spend(n) {
     if (this.data.credits < n) return false;
-    this.data.credits -= n; this.save(); return true;
+    this.data.credits -= n; this.save(); this.onMoney?.(-n, this.data.credits); return true;
   }
 }

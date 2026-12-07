@@ -78,15 +78,17 @@ XX=np.broadcast_to(xs,(H,W)); ZZ=np.broadcast_to(zs[:,None],(H,W))
 nz=smooth_noise(60)*0.6+smooth_noise(16)*0.4
 # the hills east of the last streets
 ne=smooth_noise(110)
-east=(XX>BX1-3500+(nz-0.5)*3000)&(XX<BX1+2600+(ne-0.5)*5000)&(ZZ>BZ0-1500+(ne-0.5)*3000)&(ZZ<BZ1+1500+(ne-0.5)*3000)
+east=(XX>BX1-3500+(nz-0.5)*3000)&(XX<BX1+4000+(ne-0.5)*2400)&(ZZ>BZ0-3200+(ne-0.5)*2000)&(ZZ<BZ1+3200+(ne-0.5)*2000)
 droad=ndi.distance_transform_edt(~road)*R
 must=((droad<320)&~sea)|east
 dmust=ndi.distance_transform_edt(~must)*R
 n1=smooth_noise(150); n2=smooth_noise(45); n3=smooth_noise(12)
 # headlands where n1 is high, a ragged coast everywhere else
 reach=80+4200*sstep(0.45,0.8,n1)+1500*sstep(0.35,0.85,n2)+350*n3
+reach=reach*np.where(XX>BX1-1000,0.3,1.0)  # the hills are wide already
 land=must|(dmust<reach)
 land&=~(sea&~nearRoad)
+land[:32]=land[-32:]=False; land[:,:32]=land[:,-32:]=False  # stay clear of the edge of the grid
 # blocky: 100 m blocks, then straight-edged outlines
 B=4; h2,w2=H//B,W//B
 co=land[:h2*B,:w2*B].reshape(h2,B,w2,B).mean((1,3))>0.5
