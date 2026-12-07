@@ -126,6 +126,15 @@ export const CARS = [
     spec: { mass: 1550, hp: 770, redline: 8500, idle: 1000, gears: 7, vTop: 98, v1: 20, drive: 'AWD', frontW: 0.42, cgH: 0.4, mu: 1.26, brake: 1.3, cdA: 0.72, cl: 0.4, steer: 0.58, shift: 0.09 },
   },
   {
+    // the player's own ridiculous machine: 10 gears, ~700 km/h, 0-200 in about 0.7 s
+    // (numbers below are before upgrades; it ships with every upgrade maxed)
+    id: 'omega', make: 'Apex', model: 'Omega', cls: 'hyper', price: 0, year: 2030,
+    desc: 'Ten gears, seven hundred km/h, and grip that should not be possible. Hold on.',
+    paint: '#ff3b1f', finish: 'pearl', rim: '#0f1012', wheel: 'turbine',
+    shape: { L: 4.7, W: 2.02, roofY: 1.06, wb: 2.78, R: 0.36, tw: 0.33, fo: 1.08, noseY: 0.4, hoodY: 0.7, beltY: 0.77, deckY: 0.97, tailY: 1.0, sill: 0.15, cab: [0.31, 0.4, 0.49, 0.63], roofW: 0.52, dip: 0.12, n: 2.7, wing: 'lmp', lights: 'slim', exhaust: 2, fin: true, sideIntake: true },
+    spec: { mass: 1300, hp: 6400, redline: 11000, idle: 1100, gears: 10, vTop: 181, v1: 34, drive: 'AWD', frontW: 0.45, cgH: 0.32, mu: 7.6, brake: 5.6, cdA: 0.6, cl: 0.9, steer: 0.55, shift: 0.05 },
+  },
+  {
     id: 'volta', make: 'Volta', model: 'EV-1', cls: 'hyper', price: 310000, year: 2027,
     desc: 'Four electric motors, instant torque, silent and brutal. No tailpipes, no mercy.',
     paint: '#4dd0e1', finish: 'pearl', rim: '#0f1012', wheel: 'turbine',
