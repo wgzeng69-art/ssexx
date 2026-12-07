@@ -469,3 +469,4 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .need.food b { background: #f2a33a; } .need.nrg b { background: #4fc3f7; }
 .need.low span { color: #ff7a6b; } .need.low b { background: #ff6b5b; }
 .need.gas b { background: #ff9f1a; }
+.mode-sub.job { color: #ffd23f; font-weight: 700; }

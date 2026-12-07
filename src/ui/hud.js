@@ -112,7 +112,7 @@ export class HUD {
       const hh = Math.floor(env.time), mm = Math.floor((env.time - hh) * 60);
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
         <div class="mode-sub cash">₱${this.game.save.data.credits.toLocaleString()}</div>
-        ${this._needsBars()}
+        ${this._needsBars()}${this._jobLine()}
         <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>
         <div class="mode-sub tok">◆ Tokens ${this.game.tokens.items.length - this.game.tokens.remaining(this.game.save.data.collected)}/${this.game.tokens.items.length}</div>${this._footPrompt(p)}`;
     }
@@ -265,6 +265,13 @@ export class HUD {
     const txt = (session.game.gpsPilot?.active ? '<i class="gps-auto">AUTOPILOT</i>' : '') + (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
     if (txt !== this._gpsTxt) { el.innerHTML = txt; this._gpsTxt = txt; }
     el.style.display = '';
+  }
+
+  _jobLine() {
+    const j = this.game.job;
+    if (!j) return '';
+    const left = Math.max(0, Math.ceil(j.limit - j.t));
+    return `<div class="mode-sub job">JOB · ${j.place} · ₱${j.pay.toLocaleString()}${left ? ` · bonus ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''}</div>`;
   }
 
   _needsBars() {

@@ -804,8 +804,50 @@ export class Game {
       'Sana hindi umulan mamaya.', 'Bili ka na ng taho habang mainit pa!', 'Nakita mo ba \'yung jeep papuntang Cubao?',
       'Ayos ang kotse mo, pre!', 'Huwag kang magmadali, mahaba pa ang araw.', 'Mag-ingat ka sa mga nagmamaneho dito.',
     ];
+    // about half the people you talk to have a paid delivery for you
+    if (!this.job && Math.random() < 0.5 && this._offerJob()) return;
     const k = (this._talkK = ((this._talkK ?? Math.floor(Math.random() * lines.length)) + 1 + Math.floor(Math.random() * 3)) % lines.length);
     this.hud.hint(`“${lines[k]}”`, 3.2);
+  }
+
+  // ---- delivery jobs: take a package across town, paid on arrival (bonus if quick)
+  _offerJob() {
+    const f = this.onFoot, net = this.world.track.net;
+    if (!net?.roads?.length) return false;
+    for (let tries = 0; tries < 30; tries++) {
+      const rd = net.roads[Math.floor(Math.random() * net.roads.length)];
+      if (rd.elevated || rd.carpark || rd.cls > 4) continue;
+      const i = Math.floor(Math.random() * rd.N), x = rd.px[i], z = rd.pz[i];
+      const d = Math.hypot(x - f.x, z - f.z);
+      if (d < 1200 || d > 6000) continue;
+      const what = ['a box of ensaymada', 'a sack of rice', 'some documents', 'a lechon order', 'a cellphone repair', 'balikbayan box', 'a birthday cake', 'medicine'][Math.floor(Math.random() * 8)];
+      const place = MAP.districtAt?.(x, z) || 'across town';
+      const pay = Math.round((250 + d * 0.32) / 10) * 10;
+      const limit = Math.round(60 + d / 9); // seconds for the quick bonus
+      this.job = { x, z, d, pay, limit, t: 0, what, place };
+      this.gps.setDest(x, z);
+      this.hud.hint(`“Pwede mo bang ihatid ${what} sa ${place}?” Delivery job: ${(d / 1000).toFixed(1)} km, ₱${pay.toLocaleString()} (bonus if under ${Math.floor(limit / 60)}:${String(limit % 60).padStart(2, '0')}). Follow the GPS`, 5);
+      this.audio.reward?.();
+      return true;
+    }
+    return false;
+  }
+
+  _updateJob(dt) {
+    const j = this.job, s = this.session;
+    if (!j || !s || s.attract) return;
+    j.t += dt;
+    const me = this.onFoot.active ? this.onFoot : s.player;
+    if (Math.hypot(me.x - j.x, me.z - j.z) < 30) {
+      const quick = j.t <= j.limit, bonus = quick ? Math.round(j.pay * 0.5 / 10) * 10 : 0;
+      this.save.addCredits(j.pay + bonus);
+      s.msg(`DELIVERED  +₱${(j.pay + bonus).toLocaleString()}${quick ? '  (QUICK BONUS)' : ''}`, 'go', 3);
+      this.audio.reward?.();
+      this.job = null; this.gps.clear();
+    } else if (this.gps.dest && Math.hypot(this.gps.dest.x - j.x, this.gps.dest.z - j.z) > 50) {
+      // you set another destination: the job's off
+      this.hud.hint('Delivery cancelled', 2); this.job = null;
+    }
   }
 
   // punch (or shove, when running) whoever is right in front of you
@@ -1036,7 +1078,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); }
+    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this._updateJob(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }
