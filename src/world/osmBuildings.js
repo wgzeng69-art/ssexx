@@ -6,6 +6,7 @@ import { GeoBuilder } from './geomUtil.js';
 import { makeFacadeTextures, makeShopfrontTexture, makeRoofTexture } from '../render/textures.js';
 import { LOWRISE } from './manilaProps.js';
 import { FACADES } from './props.js';
+import { DETAILS } from './details.js';
 import { createGlassShops, shopLayout, FLOOR } from './glassShops.js';
 
 // The real buildings of the map, from OpenStreetMap footprints: near-
@@ -210,7 +211,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       tiles.set(k, (t = {
         cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE,
         box: [], tall: [], walls: null, wallsTall: null, wst: [], wstTall: [],
-        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [],
+        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [], ac: [], bal: [],
       }));
     }
     return t;
@@ -487,6 +488,32 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       t.cap.push([x, top, z, w * 0.45, 3, d * 0.45, yaw]);
       if (h > 100) t.cap.push([x, top + 3, z, 0.6, 12, 0.6, yaw]);
     }
+    // balconies and wall AC units (Blender models) up the street-facing wall
+    if (DETAILS.ac && rd && rd.edge < Math.max(w, d) * 0.5 + 40 && h >= 7 && h < 90 && !houseLike && kind !== K.industrial && kind !== K.church && kind !== K.civic && kind !== K.construction && kind !== K.garage) {
+      let wf = null, bd = -2;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = a * c + b * s, nz = -a * s + b * c, dot = nx * rd.dx + nz * rd.dz;
+        if (dot > bd) { bd = dot; wf = [a, b, nx, nz]; }
+      }
+      const [a, , nx, nz] = wf;
+      const half = a ? w / 2 : d / 2, len = (a ? d : w) - 2;
+      const tx = -nz, tz = nx, wy = Math.atan2(nx, nz);
+      const bays = Math.floor(len / 3.6);
+      const floors = Math.min(24, Math.floor((h - FLOOR) / 3.2));
+      const balc = kind === K.apartments ? 0.85 : kind === K.office ? 0 : 0.3;
+      const hasBal = bays >= 1 && hash(i + 61) < balc;
+      const pAC = kind === K.office ? 0.12 : 0.3;
+      let nB = 0, nA = 0;
+      for (let f = 0; f < floors; f++) {
+        const fy = base + SINK + FLOOR + f * 3.2;
+        for (let k = 0; k < bays; k++) {
+          const off = -len / 2 + 1.8 + k * 3.6;
+          const px = x + nx * half + tx * off, pz = z + nz * half + tz * off;
+          if (hasBal && (k + (hash(i + 67) < 0.5 ? 0 : 1)) % 2 === 0 && nB < 40) { t.bal.push([px, fy - 0.15, pz, 1, 1, 1, wy]); nB++; }
+          else if (hash(i * 31 + f * 7 + k) < pAC && nA < 18) t.ac.push([px + tx * (hash(i + f + k * 3) - 0.5) * 1.4, fy + 0.5, pz, 1, 1, 1, wy]), nA++;
+        }
+      }
+    }
     if (shop) {
       const [a, b, nx, nz] = face;
       const half = a ? w / 2 : d / 2, along = a ? d / 2 : w / 2;
@@ -675,7 +702,11 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     add(near, inst(box, flatMat, t.cap));
     add(detail, inst(box, SHOP, t.shop, 0, false));
     add(detail, inst(box, awnMat, t.awn, 0.22, false));
-    add(detail, inst(tank, tankMat, t.tank, 0, false));
+    if (DETAILS.tank) {
+      add(detail, inst(DETAILS.tank, DETAILS.mat, t.tank.map((e) => [e[0], e[1], e[2], e[3] / 0.9, e[4] / 1.8, e[5] / 0.9, e[6] + e[0] * 0.37, e[7]]), 0, false));
+      add(detail, inst(DETAILS.ac, DETAILS.mat, t.ac, 0, false, false));
+      add(detail, inst(DETAILS.balcony, DETAILS.mat, t.bal, 0, true, false));
+    } else add(detail, inst(tank, tankMat, t.tank, 0, false));
     for (const g of [near, far, detail]) if (g.children.length) { group.add(g); chunks.push(g); }
   }
 

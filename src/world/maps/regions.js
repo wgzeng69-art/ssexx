@@ -1,5 +1,6 @@
 import { makeCityMap, projectLL, coreOf } from './cityMap.js';
 import { loadEdge } from './edge.js';
+import { loadDetails } from '../details.js';
 import { DISTRICTS as CORE_DISTRICTS } from './manila.js';
 
 // The regions around the Metro Manila core map. Each one is a separate data
@@ -91,6 +92,7 @@ export function loadMetro() {
     }).then(async (data) => {
       // sea and hills round the edge (the map still works without them)
       const edge = await loadEdge(data.bounds).catch((e) => { console.warn('map edge', e); return null; });
+      await loadDetails().catch((e) => console.warn('building details', e)); // Blender models (tanks, AC units, balconies)
       return [data, edge];
     }).then(([data, edge]) => makeCityMap(data, NO_BLD, {
       edge,
