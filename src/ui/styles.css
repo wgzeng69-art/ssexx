@@ -464,7 +464,8 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 /* hunger and energy */
 .needs { display: flex; gap: 10px; justify-content: center; margin-top: 4px; }
 .need { display: flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: 1px; color: var(--muted); }
-.need i { display: block; width: 54px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.need i { display: block; width: 36px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
 .need b { display: block; height: 100%; }
 .need.food b { background: #f2a33a; } .need.nrg b { background: #4fc3f7; }
 .need.low span { color: #ff7a6b; } .need.low b { background: #ff6b5b; }
+.need.gas b { background: #ff9f1a; }

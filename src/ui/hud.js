@@ -271,7 +271,8 @@ export class HUD {
     const nd = this.game.save.data.needs;
     if (!nd) return '';
     const bar = (v, cls, label) => `<div class="need ${cls}${v < 0.2 ? ' low' : ''}"><span>${label}</span><i><b style="width:${Math.round(v * 100)}%"></b></i></div>`;
-    return `<div class="needs">${bar(nd.hunger, 'food', 'FOOD')}${bar(nd.energy, 'nrg', 'ENERGY')}</div>`;
+    const fu = this.game.save.data.fuel ?? 1;
+    return `<div class="needs">${bar(nd.hunger, 'food', 'FOOD')}${bar(nd.energy, 'nrg', 'ENERGY')}${bar(fu, 'gas', 'FUEL')}</div>`;
   }
 
   cashPop(d) {
@@ -318,6 +319,7 @@ export class HUD {
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
       if (MAP.edge) drawCoastLine(c, scale);
+      this.game.fuel?.drawMap(c, p.x, p.z, 500, scale);
     } else if (tr.net) {
       if (this._netFor !== tr.net) {
         this._netFor = tr.net;

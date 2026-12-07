@@ -25,6 +25,7 @@ import { GPS } from './race/gps.js';
 import { GPSPilot } from './race/gpsPilot.js';
 import { Vendors } from './world/vendors.js';
 import { damageCar, repairCar } from './vehicles/damage.js';
+import { FuelStations } from './world/fuel.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -89,6 +90,7 @@ export class Game {
     this.onFoot = new OnFoot(this);
     this.tokens = new Collectibles(this.scene, this.world);
     this.hud = new HUD(this.uiRoot, this);
+    this.fuel = new FuelStations(this);
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
     this.gpsPilot = new GPSPilot(this);
@@ -1034,7 +1036,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); }
+    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }

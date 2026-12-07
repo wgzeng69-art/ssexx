@@ -131,6 +131,7 @@ export class BigMap {
       c.imageSmoothingEnabled = true;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
       if (MAP.edge) drawCoastLine(c, v.s);
+      if (v.s > 0.06) game.fuel?.drawMap(c, v.x, v.z, (window.innerWidth + window.innerHeight) / v.s, v.s);
     }
     c.restore();
     const toS = (x, z) => [W / 2 + (x - v.x) * v.s, H / 2 + (z - v.z) * v.s];

@@ -100,6 +100,7 @@ export class Vehicle {
     // a wrecked engine loses power
     const thr = this.input.throttle;
     if (this.damage > 0.7) this.input.throttle = thr * Math.max(0.25, 1 - (this.damage - 0.7) * 2.5);
+    if (this.noFuel) this.input.throttle = 0; // empty tank
     this.dyn.step(h, this.input, grade, this.gripScale);
     this.input.throttle = thr;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
