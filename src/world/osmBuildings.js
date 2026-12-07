@@ -70,6 +70,47 @@ function heightOf(i, kind, lv, hd, area, x, z) {
   }
 }
 
+// Weathering, in world space so it never repeats with the facade tile:
+// each building gets its own shade of paint, rain streaks run down from the
+// roofline, grime collects near the ground and in the corners, and flat roofs
+// get a concrete parapet. vAge = (height above base, depth below roofline,
+// distance to the nearest corner, per-building seed), all in metres.
+const WEATHER_GLSL = `
+float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y);
+}
+vec3 weather(vec3 c, vec3 wp, vec4 a) {
+  float sd = a.w;
+  if (a.x < -98.0) {
+    // flat roof: stained grey concrete, a pale parapet rim with a shadow just inside it
+    float n1 = wNoise(wp.xz * 0.12 + sd * 9.0), n2 = wNoise(wp.xz * 1.1);
+    vec3 r = vec3(0.085, 0.083, 0.079) * (0.82 + 0.28 * fract(sd * 7.13)) * (0.72 + 0.4 * n1) * (0.9 + 0.12 * n2);
+    r = mix(r, r * vec3(0.8, 0.86, 0.78), smoothstep(0.6, 0.85, wNoise(wp.xz * 0.05 + 3.0)));
+    if (a.z < 0.35) r = vec3(0.15, 0.147, 0.14);
+    else r *= 0.62 + 0.38 * smoothstep(0.35, 1.6, a.z);
+    return r;
+  }
+  // paint: brightness and a slight warm/cool shift per building
+  c *= 0.88 + 0.24 * fract(sd * 7.13);
+  c *= mix(vec3(1.04, 1.0, 0.95), vec3(0.95, 0.99, 1.05), fract(sd * 3.71));
+  float along = wp.x * 0.83 + wp.z * 0.56;
+  // rain streaks: narrow vertical bands, strongest just below the roofline
+  float st = smoothstep(0.62, 0.95, wNoise(vec2(along * 1.6, wp.y * 0.035 + sd * 13.0)));
+  st *= 0.45 + 0.55 * (1.0 - smoothstep(0.0, 14.0, a.y));
+  // blotchy large-scale staining
+  float bl = wNoise(vec2(along * 0.12, wp.y * 0.09) + sd * 5.0);
+  float ground = 1.0 - smoothstep(0.0, 2.8, a.x);
+  float corner = 1.0 - smoothstep(0.0, 0.7, a.z);
+  float dark = 0.3 * st + 0.12 * smoothstep(0.45, 1.0, bl) + 0.22 * ground + 0.14 * corner;
+  c *= 1.0 - clamp(dark, 0.0, 0.5);
+  // parapet: a concrete coping band with a shadow line under it
+  if (a.y < 0.5) c = mix(c, vec3(0.15, 0.147, 0.14) * (0.85 + 0.3 * fract(sd * 5.3)), 0.75);
+  else if (a.y < 0.75) c *= 0.7;
+  return c;
+}`;
+
 // All facade styles packed in one 4 x 4 atlas so every tile draws its
 // buildings with one material: boxes carry their style per instance,
 // extruded walls per vertex; the shader wraps UVs inside the style's cell.
@@ -102,25 +143,32 @@ function facadeAtlas(styles, mats) {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTiles = { value: tiles };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uTiles[16];\nattribute float aStyle;\nvarying vec2 vFu;\nvarying float vStyle;')
+        .replace('#include <common>', '#include <common>\nuniform vec2 uTiles[16];\nattribute float aStyle;\nvarying vec2 vFu;\nvarying float vStyle;\nvarying vec3 vWp;\nvarying vec4 vAge;')
         .replace('#include <uv_vertex>', instanced ? `#include <uv_vertex>
   {
     vec3 isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
     vFu = uv * vec2(abs(normal.x) > 0.5 ? isc.z : isc.x, isc.y) / uTiles[int(aStyle)];
     if (abs(normal.y) > 0.5) vFu = vec2(0.02);
     vStyle = aStyle;
+    // weathering inputs: height above the base, distance below the roofline, distance to the nearest corner, a per-building seed
+    float fw = abs(normal.x) > 0.5 ? isc.z : isc.x;
+    vAge = abs(normal.y) > 0.5 ? vec4(-99.0, 0.0, min(min(uv.x, 1.0 - uv.x) * isc.x, min(uv.y, 1.0 - uv.y) * isc.z), 0.0) : vec4(uv.y * isc.y, (1.0 - uv.y) * isc.y, min(uv.x, 1.0 - uv.x) * fw, 0.0);
+    vAge.w = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+    vWp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
   }` : `#include <uv_vertex>
-  vFu = uv; vStyle = aStyle;`);
+  vFu = uv; vStyle = aStyle;
+  vWp = (modelMatrix * vec4(position, 1.0)).xyz;
+  vAge = vec4(uv.y * uTiles[int(aStyle)].y, 99.0, 99.0, fract(sin(dot(floor(vWp.xz / 60.0), vec2(12.9898, 78.233))) * 43758.5453));`);
       const pre = `
   vec2 aCell = vec2(mod(vStyle + 0.5, 4.0) - 0.5, floor((vStyle + 0.5) / 4.0));
   vec2 aUv = (fract(vFu) * 0.97 + 0.015 + aCell) * 0.25;
   vec2 aGx = dFdx(vFu) * 0.2425, aGy = dFdy(vFu) * 0.2425;`;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vFu;\nvarying float vStyle;')
-        .replace('#include <map_fragment>', pre + '\n  diffuseColor *= textureGrad(map, aUv, aGx, aGy);')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vFu;\nvarying float vStyle;\nvarying vec3 vWp;\nvarying vec4 vAge;' + WEATHER_GLSL)
+        .replace('#include <map_fragment>', pre + '\n  diffuseColor *= textureGrad(map, aUv, aGx, aGy);\n  diffuseColor.rgb = weather(diffuseColor.rgb, vWp, vAge);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= textureGrad(emissiveMap, aUv, aGx, aGy).rgb;')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * textureGrad(roughnessMap, aUv, aGx, aGy).g;')
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * textureGrad(metalnessMap, aUv, aGx, aGy).b;');
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vAge.x < -98.0 ? 0.95 : roughness * textureGrad(roughnessMap, aUv, aGx, aGy).g;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vAge.x < -98.0 ? 0.0 : metalness * textureGrad(metalnessMap, aUv, aGx, aGy).b;');
     };
     m.customProgramCacheKey = () => (instanced ? 'atlasI' : 'atlasW');
     mats.facades.push(m);
@@ -195,7 +243,28 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   return SHOP;
   });
   const roofMat = sh('osmRoof', () => { const roofTex = makeRoofTexture(); roofTex.repeat.set(1, 1); return new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.55, metalness: 0.35 }); });
-  const flatMat = sh('osmFlat', () => new THREE.MeshStandardMaterial({ color: '#8f8b84', roughness: 0.95 }));
+  const flatMat = sh('osmFlat', () => {
+    // roof slabs of outline buildings and rooftop plant rooms: stained concrete in world space
+    const m = new THREE.MeshStandardMaterial({ color: '#5e5b56', roughness: 0.95 });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+  #ifdef USE_INSTANCING
+  vWp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+  #else
+  vWp = (modelMatrix * vec4(position, 1.0)).xyz;
+  #endif`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;' + WEATHER_GLSL)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    vec2 q = vWp.xz + vWp.y * 0.7;
+    diffuseColor.rgb *= (0.72 + 0.42 * wNoise(q * 0.12)) * (0.9 + 0.14 * wNoise(q * 1.1));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.86, 0.78), smoothstep(0.6, 0.85, wNoise(q * 0.05 + 3.0)));
+  }`);
+    };
+    m.customProgramCacheKey = () => 'osmFlatW';
+    return m;
+  });
   const awnMat = sh('osmAwn', () => new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }));
   const tankMat = sh('osmTank', () => new THREE.MeshStandardMaterial({ roughness: 0.5 }));
   const ROOFC = ['#9c3b2c', '#3f6e9a', '#5b7f4a', '#8b8f93', '#a8552f', '#6c6f74', '#b5b1a8', '#2f5c7c'].map((c) => new THREE.Color(c));
