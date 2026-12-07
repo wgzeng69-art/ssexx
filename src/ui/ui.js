@@ -594,7 +594,7 @@ export class UI {
       if (k === 'resume') g.resume();
       else if (k === 'restart') g.restartEvent();
       else if (k === 'camera') { g.cam.next(); g.save.settings.camera = g.cam.mode; g.save.save(); this.pause(); }
-      else if (k === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog']; g.env.setWeather(w[(w.indexOf(g.env.weather) + 1) % 4]); this.pause(); }
+      else if (k === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog', 'typhoon']; g.env.setWeather(w[(w.indexOf(g.env.weather) + 1) % w.length]); this.pause(); }
       else if (k === 'time') { g.env.setTime(g.env.time + 3); this.pause(); }
       else if (k === 'photo') { g.resume(); g.enterPhoto(); }
       else if (k === 'settings') this.settings(() => this.pause());

@@ -676,7 +676,7 @@ export class Game {
       const a = b.dataset.a;
       if (a === 'exit') this.exitPhoto();
       else if (a === 'time') this.env.setTime(this.env.time + 3);
-      else if (a === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog']; this.env.setWeather(w[(w.indexOf(this.env.weather) + 1) % 4], true); }
+      else if (a === 'weather') { const w = ['clear', 'cloudy', 'rain', 'fog', 'typhoon']; this.env.setWeather(w[(w.indexOf(this.env.weather) + 1) % w.length], true); }
     }));
   }
 
@@ -863,6 +863,26 @@ export class Game {
     this.hud.hint('Your car is waiting on the road', 1.6);
   }
 
+  // typhoon gusts shove the car (more when it's slow and light) and you on foot
+  _updateWind(dt) {
+    const s = this.session, env = this.env;
+    if (!s || s.attract || s.cfg.mode !== 'freeroam' || env.wind < 0.05) return;
+    const wx = env.windX, wz = env.windZ, w = Math.hypot(wx, wz);
+    if (w < 1) return;
+    if (this.onFoot.active) {
+      const f = this.onFoot;
+      if (!f.swimming && !f.sitting) { const k = 0.035 * dt; f.x += wx * k; f.z += wz * k; }
+      if (env.wind > 0.6 && !this._windHint) { this._windHint = true; this.hud.hint('Typhoon! The wind is pushing you around', 3); }
+      return;
+    }
+    const p = s.player;
+    if (!p || p.sunk) return;
+    const sp = Math.abs(p.dyn.u);
+    const k = 0.025 * dt / (1 + sp / 40);
+    p.x += wx * k; p.z += wz * k;
+    if (env.wind > 0.6 && !this._windHint) { this._windHint = true; this.hud.hint('Typhoon warning: strong crosswinds', 3); }
+  }
+
   _updateTokens(dt) {
     const s = this.session;
     if (!s || s.attract || s.cfg.mode !== 'freeroam') return;
@@ -989,7 +1009,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') this._updateTokens(dt);
+    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }

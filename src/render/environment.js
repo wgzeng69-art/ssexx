@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeGroundNoise } from './textures.js';
 import { smoothstep, lerp, clamp } from '../core/noise.js';
+import { MAP } from '../world/trackData.js';
 
 // Time of day, sun/moon lighting, sky, clouds, fog, rain and the
 // reflection environment map. `wetness` and `darkness` are read by other
 // systems (road material, lamps, headlights, audio).
 const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3();
-export const WEATHERS = ['clear', 'cloudy', 'rain', 'fog'];
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'fog', 'typhoon'];
 
 export class Environment {
   constructor(renderer, scene, mats) {
@@ -19,6 +20,8 @@ export class Environment {
     this.weather = 'clear';
     this.target = { cloud: 0.2, rain: 0, fog: 0 };
     this.cloud = 0.2; this.rain = 0; this.fogAmt = 0;
+    this.wind = 0; this.gust = 0; this._windA = Math.random() * 6.28; // typhoon wind, 0..1
+    this.windX = 0; this.windZ = 0; // world wind velocity (m/s), gusts included
     this.wetness = 0;
     this.darkness = 0;
     this.dynamicWeather = false;
@@ -146,18 +149,72 @@ export class Environment {
     scene.add(this.rainLines);
     this._rainPos = rpos;
 
+    // low fog banks drifting over the bay (thickest at dawn and in bad weather)
+    const fc = document.createElement('canvas'); fc.width = fc.height = 128;
+    const fg = fc.getContext('2d'), gr = fg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    fg.fillStyle = gr; fg.fillRect(0, 0, 128, 128);
+    const fogTex = new THREE.CanvasTexture(fc);
+    this.bayFog = [];
+    this.bayFogGroup = new THREE.Group();
+    for (let i = 0; i < 46; i++) {
+      const m = new THREE.SpriteMaterial({ map: fogTex, transparent: true, opacity: 0, depthWrite: false, fog: false });
+      const sp = new THREE.Sprite(m);
+      sp.userData = { a: 0, life: 0 };
+      sp.visible = false;
+      this.bayFog.push(sp); this.bayFogGroup.add(sp);
+    }
+    scene.add(this.bayFogGroup);
+    this.bayFogAmt = 0;
+
     this.sunDir = new THREE.Vector3();
     this._lightningT = 10;
     this.lightning = 0;
   }
 
+  _updateBayFog(dt, cam) {
+    const E = MAP.edge;
+    if (!E || !cam) { this.bayFogGroup.visible = false; return; }
+    const h = this.time;
+    const dawn = smoothstep(4.5, 6, h) * (1 - smoothstep(8, 10, h));
+    const want = clamp(0.18 + dawn * 0.75 + this.fogAmt * 0.7 + Math.min(1, this.rain) * 0.35, 0, 1);
+    this.bayFogAmt = lerp(this.bayFogAmt, want, 1 - Math.exp(-dt * 0.3));
+    this.bayFogGroup.visible = this.bayFogAmt > 0.02;
+    if (!this.bayFogGroup.visible) return;
+    const col = this.scene.fog.color;
+    for (const sp of this.bayFog) {
+      const u = sp.userData;
+      u.life -= dt;
+      const far = Math.hypot(sp.position.x - cam.x, sp.position.z - cam.z);
+      if (u.life <= 0 || far > 4200) {
+        // fade out, then reappear over open water somewhere near
+        u.a -= dt * 0.25;
+        if (u.a <= 0) {
+          u.a = 0; sp.visible = false;
+          const r = 300 + Math.random() * 3200, t = Math.random() * Math.PI * 2;
+          const x = cam.x + Math.cos(t) * r, z = cam.z + Math.sin(t) * r;
+          if (E.isSea(x, z) && E.shore(x, z) < -60) {
+            const w = 260 + Math.random() * 520;
+            sp.position.set(x, 10 + Math.random() * 16, z);
+            sp.scale.set(w, w * (0.16 + Math.random() * 0.1), 1);
+            u.life = 25 + Math.random() * 50; sp.visible = true;
+          } else u.life = 0;
+        }
+      } else u.a = Math.min(1, u.a + dt * 0.12);
+      // drift with the wind (a gentle sea breeze when calm)
+      sp.position.x += (this.windX * 0.3 + 1.2) * dt; sp.position.z += (this.windZ * 0.3 + 0.4) * dt;
+      sp.material.opacity = u.a * this.bayFogAmt * 0.8;
+      sp.material.color.copy(col).lerp(this.sunCol || col, 0.1);
+    }
+  }
+
   setWeather(w, immediate = false) {
     this.weather = w;
-    const t = { clear: { cloud: 0.15, rain: 0, fog: 0 }, cloudy: { cloud: 0.85, rain: 0, fog: 0.1 }, rain: { cloud: 1, rain: 1, fog: 0.18 }, fog: { cloud: 0.6, rain: 0, fog: 1 } }[w];
+    const t = { clear: { cloud: 0.15, rain: 0, fog: 0, wind: 0 }, cloudy: { cloud: 0.85, rain: 0, fog: 0.1, wind: 0.05 }, rain: { cloud: 1, rain: 1, fog: 0.18, wind: 0.15 }, fog: { cloud: 0.6, rain: 0, fog: 1, wind: 0 }, typhoon: { cloud: 1, rain: 1.6, fog: 0.4, wind: 1 } }[w] || { cloud: 0.15, rain: 0, fog: 0, wind: 0 };
     this.target = t;
     if (immediate) {
-      this.cloud = t.cloud; this.rain = t.rain; this.fogAmt = t.fog;
-      this.wetness = t.rain;
+      this.cloud = t.cloud; this.rain = t.rain; this.fogAmt = t.fog; this.wind = t.wind;
+      this.wetness = Math.min(1, t.rain);
     }
   }
 
@@ -169,7 +226,7 @@ export class Environment {
       this._weatherTimer -= dt;
       if (this._weatherTimer <= 0) {
         this._weatherTimer = 90 + Math.random() * 120;
-        const opts = ['clear', 'clear', 'cloudy', 'rain', 'fog'];
+        const opts = ['clear', 'clear', 'cloudy', 'rain', 'rain', 'fog', 'typhoon'];
         this.setWeather(opts[Math.floor(Math.random() * opts.length)]);
       }
     }
@@ -177,9 +234,17 @@ export class Environment {
     this.cloud = lerp(this.cloud, this.target.cloud, k);
     this.rain = lerp(this.rain, this.target.rain, k);
     this.fogAmt = lerp(this.fogAmt, this.target.fog, k);
+    this.wind = lerp(this.wind, this.target.wind || 0, k);
+    // a typhoon's wind swings round slowly and comes in gusts
+    this._windA += dt * 0.02;
+    const tt = performance.now() / 1000;
+    this.gust = clamp(0.55 + 0.3 * Math.sin(tt * 0.7) + 0.25 * Math.sin(tt * 1.9 + 1.3) + 0.15 * Math.sin(tt * 4.3), 0, 1.2);
+    const ws = this.wind * (18 + 26 * this.gust); // up to ~50 m/s in the gusts
+    this.windX = Math.sin(this._windA) * ws; this.windZ = Math.cos(this._windA) * ws;
     // roads get wet quickly, dry slowly
-    const wk = this.rain > this.wetness ? 0.12 : 0.02;
-    this.wetness = clamp(this.wetness + (this.rain - this.wetness) * wk * dt * 3, 0, 1);
+    const rainW = Math.min(1, this.rain);
+    const wk = rainW > this.wetness ? 0.12 : 0.02;
+    this.wetness = clamp(this.wetness + (rainW - this.wetness) * wk * dt * 3, 0, 1);
 
     // sun position: sunrise 6, sunset 19.5
     const dayFrac = (this.time - 6) / 13.5;
@@ -254,16 +319,20 @@ export class Environment {
     this.moon.visible = this.moon.material.opacity > 0.01;
 
     // rain
-    this.rainMat.opacity = this.rain * 0.32;
+    this.rainMat.opacity = Math.min(0.75, this.rain * 0.42);
     this.rainLines.visible = this.rain > 0.02;
     if (this.rainLines.visible) {
       const p = this._rainPos;
-      const fall = dt * 22;
+      const fall = dt * (22 + this.wind * 10);
+      // drops lean with the wind (each streak points along its own fall)
+      const sx = this.windX / 24, sz = this.windZ / 24, len = 0.9 + this.wind * 0.8;
+      const dx = this.windX * dt, dz = this.windZ * dt;
       for (let i = 0; i < p.length; i += 6) {
         p[i + 1] -= fall; p[i + 4] -= fall;
-        if (p[i + 4] < -2) {
-          const x = (Math.random() - 0.5) * 80, z = (Math.random() - 0.5) * 80, y = 30 + Math.random() * 10;
-          p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = x + 0.05; p[i + 4] = y - 0.9; p[i + 5] = z;
+        p[i] += dx; p[i + 2] += dz; p[i + 3] += dx; p[i + 5] += dz;
+        if (p[i + 4] < -2 || Math.abs(p[i]) > 45 || Math.abs(p[i + 2]) > 45) {
+          const x = (Math.random() - 0.5) * 80 - sx * 20, z = (Math.random() - 0.5) * 80 - sz * 20, y = 30 + Math.random() * 10;
+          p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = x - sx * len; p[i + 4] = y - len; p[i + 5] = z - sz * len;
         }
       }
       this.rainLines.geometry.attributes.position.needsUpdate = true;
@@ -271,13 +340,15 @@ export class Environment {
       // occasional lightning
       this._lightningT -= dt;
       if (this._lightningT < 0 && this.rain > 0.8) {
-        this._lightningT = 8 + Math.random() * 20;
+        this._lightningT = (this.wind > 0.5 ? 3 : 8) + Math.random() * (this.wind > 0.5 ? 8 : 20);
         this.lightning = 1;
         this.onLightning?.();
       }
     }
     this.lightning = Math.max(0, this.lightning - dt * 3);
     if (this.lightning > 0) this.hemi.intensity += this.lightning * (0.5 + Math.random() * 1.2);
+
+    this._updateBayFog(dt, camPos);
 
     // materials responding to darkness & wetness
     const m = this.mats;
