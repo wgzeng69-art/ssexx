@@ -130,3 +130,71 @@ export class FuelStations {
     c.restore();
   }
 }
+
+// Tuning shops (at real car-repair / tyre shop spots, renamed): stop in
+// front of one and the garage opens: paint, wheels, body kits, underglow
+// and performance upgrades, paid from your cash.
+export class TuneShops {
+  constructor(game) {
+    this.game = game;
+    this.list = [];
+    this.group = new THREE.Group();
+    game.scene.add(this.group);
+    this.built = new Map();
+    this._stopT = 0; this._armed = true;
+    fetch('world/tune.json').then((r) => (r.ok ? r.json() : [])).then((a) => { this.list = a.map(([x, z]) => ({ x, z })); }).catch(() => {});
+    this._wall = new THREE.MeshStandardMaterial({ color: '#2b2f36', roughness: 0.8 });
+    this._door = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.5, metalness: 0.4 });
+    this._tex = signTex('APEX TUNING', '#7c3aed', '#facc15');
+  }
+
+  nearest(x, z, r) { let b = null, bd = r; for (const s of this.list) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; b = s; } } return b; }
+
+  _build(s) {
+    const g = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 10), this._wall); wall.position.set(0, 3, -6); g.add(wall);
+    for (const dx of [-3.4, 3.4]) { const d = new THREE.Mesh(new THREE.BoxGeometry(5.6, 4.2, 0.2), this._door); d.position.set(dx, 2.1, -0.95); g.add(d); }
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), new THREE.MeshBasicMaterial({ map: this._tex }));
+    sign.position.set(0, 5.1, -0.9); g.add(sign);
+    const y = this.game.world.groundAt(s.x, s.z, {}, 40);
+    g.position.set(s.x, Math.max(1.6, y), s.z);
+    return g;
+  }
+
+  update(dt) {
+    const G = this.game, sess = G.session;
+    if (!sess || sess.attract || sess.cfg.mode !== 'freeroam' || !this.list.length) { this.group.visible = false; return; }
+    this.group.visible = true;
+    const foot = G.onFoot.active, p = sess.player;
+    const fx = foot ? G.onFoot.x : p.x, fz = foot ? G.onFoot.z : p.z;
+    this._scanT = (this._scanT || 0) - dt;
+    if (this._scanT <= 0) {
+      this._scanT = 1.5;
+      const want = new Set(this.list.filter((s) => Math.abs(s.x - fx) < 700 && Math.abs(s.z - fz) < 700));
+      for (const [s, m] of this.built) if (!want.has(s)) { this.group.remove(m); this.built.delete(s); }
+      for (const s of want) if (!this.built.has(s)) { const m = this._build(s); this.built.set(s, m); this.group.add(m); }
+    }
+    if (foot || !p) return;
+    const n = this.nearest(p.x, p.z, 24);
+    if (!n) { this._armed = true; this._stopT = 0; return; }
+    if (!this._armed) return;
+    if (Math.abs(p.dyn.u) < 1.5) {
+      this._stopT += dt;
+      if (this._stopT > 1) {
+        this._armed = false; this._stopT = 0;
+        const pose = G._pose();
+        G.openGarage(() => G.toWorld(pose));
+      }
+    } else this._stopT = 0;
+  }
+
+  drawMap(c, x, z, range, px) {
+    c.save();
+    for (const s of this.list) {
+      if (Math.abs(s.x - x) > range || Math.abs(s.z - z) > range) continue;
+      c.fillStyle = '#b57cff'; c.strokeStyle = 'rgba(0,0,0,0.7)'; c.lineWidth = 1.2 / px;
+      c.beginPath(); c.rect(s.x - 4 / px, s.z - 4 / px, 8 / px, 8 / px); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+}
