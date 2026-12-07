@@ -111,3 +111,10 @@ for k in range(n):
     x = -BW / 2 + 0.03 + k * (BW - 0.06) / (n - 1)
     cube('baluster', (0.025, 0.025, 0.36), (x, -BD + 0.03, 0.84), rail)
 export('balcony')
+
+# The artifact host serves JSON but not .glb: convert to self-contained glTF JSON and drop the .glb files.
+import subprocess, glob
+glbs = glob.glob(os.path.join(out, '*.glb'))
+subprocess.run([sys.executable if 'python' in os.path.basename(sys.executable) else 'python3',
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), 'glb2json.py'), *glbs], check=True)
+for g in glbs: os.remove(g)

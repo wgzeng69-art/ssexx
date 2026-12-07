@@ -35,7 +35,7 @@ let pending = null;
 export function loadDetails() {
   if (pending) return pending;
   const L = new GLTFLoader();
-  const one = (name) => L.loadAsync(`models/${name}.glb`).then((g) => flatten(g.scene));
+  const one = (name) => L.loadAsync(`models/${name}.json`).then((g) => flatten(g.scene));
   pending = Promise.all([one('water_tank'), one('ac_unit'), one('balcony')]).then(([tank, ac, balcony]) => {
     Object.assign(DETAILS, { tank, ac, balcony, mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1 }) });
     return DETAILS;
