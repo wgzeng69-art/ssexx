@@ -440,7 +440,10 @@ export class OnFoot {
     mx += this.touchMove.x; my += this.touchMove.y;
     const mag = Math.min(1, Math.hypot(mx, my));
     // run only while the run button is held (the stick alone always walks)
-    const sprint = inp.held('shiftUp') || inp.held('nitro') || this.touchRun;
+    const nd = this.game.save.data.needs;
+    // too hungry or too tired to run
+    const sprint = (inp.held('shiftUp') || inp.held('nitro') || this.touchRun) && !(nd && (nd.hunger < 0.08 || nd.energy < 0.08));
+    this._sprinting = sprint;
     if (this.boostT > 0) this.boostT -= dt;
     // sitting: moving the stick (or jump) gets you up
     if (this.sitting && (mag > 0.35 || this.touchJump || inp.hit(...b.codes('handbrake'), 'GP_A') || this.knock > 0)) { this.sitting = false; this.touchJump = false; this._standT = 0.35; }

@@ -344,7 +344,9 @@ export class Vendors {
     if (!g.save.spend(f.price)) { g.hud.hint(`Not enough cash for ${f.label} (₱${f.price})`, 2); return false; }
     g.audio.reward?.();
     g.onFoot.eat(4);
-    g.hud.hint(`${f.eat} · ₱${f.price} · full of energy: faster sprint for 90 s`, 3);
+    const nd = g.save.data.needs;
+    if (nd) { nd.hunger = Math.min(1, nd.hunger + 0.12 + f.price / 120); nd.energy = Math.min(1, nd.energy + 0.08); }
+    g.hud.hint(`${f.eat} · ₱${f.price} · less hungry, faster sprint for 90 s`, 3);
     return true;
   }
 }

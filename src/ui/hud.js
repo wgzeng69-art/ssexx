@@ -112,6 +112,7 @@ export class HUD {
       const hh = Math.floor(env.time), mm = Math.floor((env.time - hh) * 60);
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
         <div class="mode-sub cash">₱${this.game.save.data.credits.toLocaleString()}</div>
+        ${this._needsBars()}
         <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>
         <div class="mode-sub tok">◆ Tokens ${this.game.tokens.items.length - this.game.tokens.remaining(this.game.save.data.collected)}/${this.game.tokens.items.length}</div>${this._footPrompt(p)}`;
     }
@@ -264,6 +265,13 @@ export class HUD {
     const txt = (session.game.gpsPilot?.active ? '<i class="gps-auto">AUTOPILOT</i>' : '') + (t ? `<b>${t.side === 'left' ? '↰' : '↱'} ${fmt(t.d)}</b>` : '<b>↑</b>') + `<span>${fmt(gps.dist)} to go</span>`;
     if (txt !== this._gpsTxt) { el.innerHTML = txt; this._gpsTxt = txt; }
     el.style.display = '';
+  }
+
+  _needsBars() {
+    const nd = this.game.save.data.needs;
+    if (!nd) return '';
+    const bar = (v, cls, label) => `<div class="need ${cls}${v < 0.2 ? ' low' : ''}"><span>${label}</span><i><b style="width:${Math.round(v * 100)}%"></b></i></div>`;
+    return `<div class="needs">${bar(nd.hunger, 'food', 'FOOD')}${bar(nd.energy, 'nrg', 'ENERGY')}</div>`;
   }
 
   cashPop(d) {

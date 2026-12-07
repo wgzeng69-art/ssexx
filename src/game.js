@@ -883,6 +883,31 @@ export class Game {
     if (env.wind > 0.6 && !this._windHint) { this._windHint = true; this.hud.hint('Typhoon warning: strong crosswinds', 3); }
   }
 
+  // hunger and energy: both run down over time (faster when you run or
+  // swim); food from the carts fills you up, sitting down or a parked car
+  // lets you rest
+  _updateNeeds(dt) {
+    const s = this.session;
+    if (!s || s.attract || s.cfg.mode !== 'freeroam') return;
+    const nd = this.save.data.needs;
+    const f = this.onFoot, foot = f.active;
+    const busy = foot && (f.swimming || f._sprinting);
+    nd.hunger = Math.max(0, nd.hunger - dt / (busy ? 900 : 1800)); // ~30 min to starving
+    let rest = 0;
+    if (foot && f.sitting) rest = 1 / 60;
+    else if (!foot && s.player && Math.abs(s.player.dyn.u) < 0.5) rest = 1 / 150;
+    nd.energy = rest ? Math.min(1, nd.energy + dt * rest) : Math.max(0, nd.energy - dt / (busy ? 700 : 2400));
+    // warnings once per dip
+    const warn = (k, low, msg) => {
+      if (nd[k] < low && !this['_warn_' + k]) { this['_warn_' + k] = true; this.hud.hint(msg, 4); }
+      if (nd[k] > low + 0.1) this['_warn_' + k] = false;
+    };
+    warn('hunger', 0.2, 'You are getting hungry. Find a food cart (fishballs, taho, mais...)');
+    warn('energy', 0.2, 'You are getting tired. Sit on a bench, or park up and rest');
+    this._needsSave = (this._needsSave || 0) + dt;
+    if (this._needsSave > 10) { this._needsSave = 0; this.save.save(); }
+  }
+
   _updateTokens(dt) {
     const s = this.session;
     if (!s || s.attract || s.cfg.mode !== 'freeroam') return;
@@ -1009,7 +1034,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); }
+    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }
