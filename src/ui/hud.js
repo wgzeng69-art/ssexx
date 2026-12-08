@@ -326,7 +326,6 @@ export class HUD {
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
       if (MAP.edge) drawCoastLine(c, scale);
-      this.game.fuel?.drawMap(c, p.x, p.z, 500, scale);
       this.game.tune?.drawMap(c, p.x, p.z, 500, scale);
     } else if (tr.net) {
       if (this._netFor !== tr.net) {

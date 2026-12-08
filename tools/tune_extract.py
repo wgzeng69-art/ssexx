@@ -22,3 +22,4 @@ for s in out:
 from collections import Counter
 print(len(out),len(keep),Counter(k[2] for k in keep).most_common(8))
 json.dump(keep,open('/home/user/ssexx/public/world/tune.json','w'),separators=(',',':'))
+# then: python3 tools/tune_thin.py 17
