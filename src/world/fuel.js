@@ -98,7 +98,7 @@ export class FuelStations {
     const before = this.fuel;
     this.fuel = before - sp * dt * PER_M * (0.55 + 0.6 * (p.input.throttle || 0));
     if (this.fuel <= 0 && before > 0) G.hud.hint('Out of fuel! Push on to a gas station, or get out and walk', 4);
-    if (this.fuel < 0.15 && before >= 0.15) G.hud.hint('Fuel low: find a gas station (orange dots on the minimap)', 4);
+    if (this.fuel < 0.15 && before >= 0.15) G.hud.hint('Fuel low: find a gas station (orange dots on the full map)', 4);
     p.noFuel = this.fuel <= 0;
     // filling up: stop at a station
     const n = this.nearest(p.x, p.z, 26);
