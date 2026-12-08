@@ -29,6 +29,8 @@ import { FuelStations, TuneShops } from './world/fuel.js';
 import { Wildlife } from './world/wildlife.js';
 import { Schools } from './world/schools.js';
 import { loadSchools } from './world/schoolsData.js';
+import { loadAirport } from './world/airportData.js';
+import { Airport } from './world/airport.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -78,7 +80,7 @@ export class Game {
     try { await ensureMap(mapId); } catch (e) { console.warn(e); mapId = this.save.settings.map = 'manila'; }
     applyMapText(setMap(mapId));
     await progress(0.05, MAP.loading);
-    await loadSchools();
+    await Promise.all([loadSchools(), loadAirport()]);
     this.world = new World(this.scene, this.mats, (p, t) => this.ui.loading(0.05 + p * 0.85, t));
     await progress(0.92, 'Preparing traffic');
     this.traffic = this._makeTraffic();
@@ -98,6 +100,7 @@ export class Game {
     this.tune = new TuneShops(this);
     this.wildlife = new Wildlife(this);
     this.schools = new Schools(this);
+    this.airport = new Airport(this);
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
     this.gpsPilot = new GPSPilot(this);
@@ -182,6 +185,8 @@ export class Game {
     this.vendors = new Vendors(this);
     this.schools?.dispose();
     this.schools = new Schools(this);
+    this.airport?.dispose();
+    this.airport = new Airport(this);
     this._linkPeds();
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
@@ -759,7 +764,7 @@ export class Game {
     if (f.sitting) return { kind: 'stand', label: 'Stand up', btn: 'STAND' };
     const stall = this.vendors?.at(f.x, f.z);
     if (stall && !(f.eatT > 0)) return { kind: 'buy', stall, label: `Buy ${stall.label} ₱${stall.price}`, btn: 'BUY FOOD' };
-    const sch = this.schools?.target(f); // a school's uniform stall or canteen, or climbing its wall
+    const sch = this.schools?.target(f) || this.airport?.target(f); // a school's uniform stall or canteen, climbing its wall; airport counters
     if (sch && sch.pri === 'high') return sch;
     const tgt = this._carToEnter();
     if (tgt) return { kind: 'car', tgt, label: tgt.jack ? 'Take this car' : 'Get in', btn: tgt.jack ? 'STEAL CAR' : 'GET IN' };
@@ -1091,7 +1096,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); this.schools?.update(dt); }
+    if (s && this.state === 'race') { this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); this.schools?.update(dt); this.airport?.update(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }

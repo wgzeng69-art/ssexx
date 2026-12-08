@@ -56,7 +56,7 @@ function hull(pts) {
 }
 
 // Triangles with vertex colours, in a school's own frame (x = u, z = v)
-class Mesher {
+export class Mesher {
   constructor() { this.p = []; this.n = []; this.c = []; this.i = []; }
   _face(v, hex, n) {
     const c = col(hex), b = this.p.length / 3;

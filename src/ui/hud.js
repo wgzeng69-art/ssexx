@@ -3,6 +3,7 @@ import { fmtTime, ordinal } from '../race/session.js';
 import { MAP } from '../world/trackData.js';
 import { roadLayer, loadOuterRoads } from './mapRoads.js';
 import { drawIcons, loadIcons } from './mapIcons.js';
+import { drawAirport } from '../world/airportData.js';
 
 // In-race heads-up display: tachometer/speed cluster, minimap, timing tower,
 // event-specific panels (drift, rush hour), messages, countdown.
@@ -431,6 +432,7 @@ export class HUD {
       for (let i = 0; i < pk.p.length; i += 2) (i ? g.lineTo(pk.p[i], pk.p[i + 1]) : g.moveTo(pk.p[i], pk.p[i + 1]));
       g.closePath(); g.fill();
     }
+    if (MAP.edge) drawAirport(g);
     g.strokeStyle = MAP_SEA; // opaque, so overlapping river pieces don't show as blotches
     for (const r of MAP.water.rivers) {
       g.lineWidth = r.hw * 2;

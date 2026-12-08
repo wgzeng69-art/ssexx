@@ -80,7 +80,11 @@ nz=smooth_noise(60)*0.6+smooth_noise(16)*0.4
 ne=smooth_noise(110)
 east=(XX>BX1-3500+(nz-0.5)*3000)&(XX<BX1+4000+(ne-0.5)*2400)&(ZZ>BZ0-3200+(ne-0.5)*2000)&(ZZ<BZ1+3200+(ne-0.5)*2000)
 droad=ndi.distance_transform_edt(~road)*R
-must=((droad<320)&~sea)|east
+# the airport (airport.json) is flat city land, whatever the coast data says
+am=Image.new('L',(W,H),0)
+ImageDraw.Draw(am).polygon([px(x,z) for x,z in json.load(open('/home/user/ssexx/public/world/airport.json'))['fence']],fill=1)
+air=ndi.binary_dilation(np.array(am)>0,iterations=4)
+must=((droad<320)&~sea)|east|air
 dmust=ndi.distance_transform_edt(~must)*R
 n1=smooth_noise(150); n2=smooth_noise(45); n3=smooth_noise(12)
 # headlands where n1 is high, a ragged coast everywhere else
@@ -120,7 +124,7 @@ print('roads outside', (road&~land25).sum(), 'of', road.sum())
 mount=land25&(east|(droad>900))
 v=np.where(land25,np.where(mount,2,0),1).astype(np.uint8)
 v[(lake|sea)&~nearRoad]=1  # the real bay shore and lakes stay exact
-v[nearRoad]=0
+v[nearRoad|air]=0
 print('water',(v==1).mean(),'mount',(v==2).mean())
 Image.fromarray(v*100).resize((W//4,H//4)).save('prev2.png')
 Image.fromarray(v*127).save('/home/user/ssexx/public/world/edge.png',optimize=True)

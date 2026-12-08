@@ -1,4 +1,5 @@
 import { fbm, smoothstep, lerp } from '../../core/noise.js';
+import { inFence } from '../airportData.js';
 
 // A Metro Manila city map at true 1:1 scale, built from OpenStreetMap data.
 // +x is east, +z south (north is -z). Every region shares one projection
@@ -93,6 +94,7 @@ const GROUND = 1.62; // streets sit at y = 2
 // the sea, lakes and hills round the metro (seamless map only)
 const EDGE = meta.edge || null;
 function height(x, z) {
+  if (EDGE && inFence(x, z)) return GROUND; // the airfield is dead flat (airport.js)
   let h = GROUND + fbm(x * 0.01, z * 0.01, 2) * 0.08;
   if (EDGE) h = EDGE.height(x, z, h);
   // river channels with short embankments
@@ -100,7 +102,7 @@ function height(x, z) {
   h = lerp(-4.5, h, smoothstep(-8, 5, d));
   return h;
 }
-const isWaterAt = EDGE ? (x, z) => riverEdge(x, z) < -2 || EDGE.isSea(x, z) : (x, z) => riverEdge(x, z) < -2;
+const isWaterAt = EDGE ? (x, z) => !inFence(x, z) && (riverEdge(x, z) < -2 || EDGE.isSea(x, z)) : (x, z) => riverEdge(x, z) < -2;
 
 // ---------------------------------------------------------------- districts
 // High-rise districts: [x, z, radius, strength]
@@ -160,7 +162,7 @@ return {
   roadY: 2,
   terrain: T,
   height,
-  cityMask: EDGE ? (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)) * smoothstep(20, 60, EDGE.shore(x, z)) * (1 - smoothstep(2.4, 6, height(x, z))) : (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)),
+  cityMask: EDGE ? (x, z) => (inPark(x, z) || inFence(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)) * smoothstep(20, 60, EDGE.shore(x, z)) * (1 - smoothstep(2.4, 6, height(x, z))) : (x, z) => (inPark(x, z) ? 0 : 1) * smoothstep(4, 20, riverEdge(x, z)),
   cityColor: '#55565a',
   waterColor: '#2c4f4c',
   isWaterAt,

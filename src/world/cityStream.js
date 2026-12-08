@@ -4,6 +4,7 @@ import { footprints, signPool } from './osmBuildings.js';
 import { shared, sharedResources } from './shared.js';
 import { ROAD_TILE } from './cityRoads.js';
 import { loadSchools, schoolsReady } from './schoolsData.js';
+import { loadAirport, airportReady } from './airportData.js';
 
 // Seamless map, stage 2: the buildings, car parks, street lamps and trees of
 // each 600 m tile within render distance. A tile's real (OSM) buildings come
@@ -78,6 +79,7 @@ export class CityStream {
     const [i, j] = key.split(':').map(Number);
     let ok = true;
     if (!schoolsReady()) { loadSchools(); ok = false; } // campuses keep their ground clear
+    if (!airportReady()) { loadAirport(); ok = false; } // and the airfield
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const k = (i + a) + ':' + (j + b);
       if (this._slice(k) === undefined) { this._fetch(this._superOf(k)); ok = false; }
