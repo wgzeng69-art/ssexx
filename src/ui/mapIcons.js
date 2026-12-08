@@ -116,7 +116,7 @@ export function drawIcons(c, x, z, range, opts) {
   for (const s of opts.tune || []) add(s.x, s.z, ICON.tune, 1);
   for (const p of places) {
     if (MINOR.has(p[2]) && !opts.minor) continue;
-    add(p[0], p[1], p[2], MINOR.has(p[2]) ? 3 : 2);
+    add(p[0], p[1], p[2], p[2] === ICON.school ? 2.5 : MINOR.has(p[2]) ? 3 : 2); // schools win over stores
   }
   // most important first for the overlap test, but drawn back to front (lower on screen in front)
   pts.sort((a, b) => a[3] - b[3]);
@@ -128,6 +128,18 @@ export function drawIcons(c, x, z, range, opts) {
     if (placed.some((q) => Math.abs(q[0] - hx) < (q[2] + r) * 0.95 && Math.abs(q[1] - hy) < (q[2] + r) * 1.05)) continue;
     placed.push([hx, hy, r, p[2]]);
   }
+  // no school in view: a small school badge on the rim, pointing at the nearest one within 2 km
+  let edge = null;
+  if (opts.clip && opts.minor && !placed.some((q) => q[3] === ICON.school)) {
+    let best = 2000, bp = null;
+    for (const p of places) if (p[2] === ICON.school) { const d = Math.hypot(p[0] - x, p[1] - z); if (d < best) { best = d; bp = p; } }
+    if (bp) {
+      const [cx, cy, cr] = opts.clip;
+      const sx = (T.a * bp[0] + T.c * bp[1] + T.e) / k - cx, sy = (T.b * bp[0] + T.d * bp[1] + T.f) / k - cy, l = Math.hypot(sx, sy) || 1;
+      const er = Math.round(R * 0.85), rr = cr - er - 3;
+      edge = [cx + (sx / l) * rr, cy + (sy / l) * rr, er];
+    }
+  }
   placed.sort((a, b) => a[1] - b[1]);
   c.save();
   c.setTransform(k, 0, 0, k, 0, 0);
@@ -136,6 +148,7 @@ export function drawIcons(c, x, z, range, opts) {
     const s = sprite(t, r, sk, true);
     c.drawImage(s.cv, hx - s.ox, hy - s.oy, s.w, s.h);
   }
+  if (edge) { const s = sprite(ICON.school, edge[2], sk, false); c.drawImage(s.cv, edge[0] - s.ox, edge[1] - s.oy, s.w, s.h); }
   c.restore();
 }
 
