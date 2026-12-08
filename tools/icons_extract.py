@@ -1,5 +1,6 @@
 """Places that get an icon on the minimap / full map: malls, schools, clothing and
-shoe stores, the airport. Usage: python3 tools/icons_extract.py <ph.pbf> -> public/world/icons.json
+shoe stores, the airport (school pins come from tools/schools_extract.py,
+one per campus with a school). Usage: python3 tools/icons_extract.py <ph.pbf> -> public/world/icons.json
 as [[x, z, type], ...] with type 0 mall, 1 school, 2 clothes, 3 shoes, 4 airport."""
 import json, math, sys
 import osmium
@@ -9,7 +10,6 @@ KX = 111320 * math.cos(math.radians(LAT0)); KZ = 110574
 out = []
 def typ(t):
     if t.get('shop') == 'mall' or t.get('shop') == 'department_store' and t.get('building'): return 0
-    if t.get('amenity') in ('school', 'college', 'university') and t.get('name'): return 1
     if t.get('shop') == 'clothes': return 2
     if t.get('shop') == 'shoes': return 3
     if t.get('aeroway') == 'aerodrome' and t.get('iata'): return 4

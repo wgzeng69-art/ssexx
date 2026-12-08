@@ -332,6 +332,7 @@ export class OnFoot {
         continue;
       }
       if (o.h && this.y > o.h - 0.5) continue; // on the roof
+      if (o.y0 !== undefined && this.y + 1.6 < o.y0) continue; // a wall on the floor above
       const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
       const dx = this.x - o.x, dz = this.z - o.z;
       const lx = dx * c - dz * s, lz = dx * s + dz * c;

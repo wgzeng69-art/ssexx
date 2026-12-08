@@ -355,6 +355,12 @@ export class Character {
     const fab = fabricTexture();
     const jacket = new THREE.MeshPhysicalMaterial({ color: opts.jacket || '#b01e30', roughness: 0.8, bumpMap: fab, bumpScale: 0.5, sheen: 0.5, sheenRoughness: 0.6, sheenColor: '#ff8a8a' });
     const jeans = new THREE.MeshPhysicalMaterial({ color: opts.pants || '#2d3e5c', roughness: 0.86, bumpMap: fab, bumpScale: 0.8, sheen: 0.4, sheenColor: '#8fa6c8' });
+    // change of clothes (a school uniform): null puts back the usual
+    const base = [jacket.color.clone(), jacket.sheenColor.clone(), jeans.color.clone()];
+    this.outfit = (top, pants) => {
+      if (top) { jacket.color.set(top); jacket.sheenColor.set(top); } else { jacket.color.copy(base[0]); jacket.sheenColor.copy(base[1]); }
+      if (pants) jeans.color.set(pants); else jeans.color.copy(base[2]);
+    };
     const skin = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setRGB(SKIN[0] / 255, SKIN[1] / 255, SKIN[2] / 255, THREE.SRGBColorSpace), roughness: 0.55, sheen: 0.35, sheenRoughness: 0.5, sheenColor: '#ff9c7a' });
     const face = new THREE.MeshPhysicalMaterial({ map: faceTexture(), roughness: 0.55, sheen: 0.35, sheenRoughness: 0.5, sheenColor: '#ff9c7a' });
     const hairM = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: hairTexture(), bumpMap: hairTexture(), bumpScale: 1.2, roughness: 0.5, sheen: 0.6, sheenRoughness: 0.4, sheenColor: '#7a5c48' });

@@ -106,7 +106,13 @@ export class World {
   // terrain elsewhere. `info.wall` is set where you can't walk (water, bridge
   // edge, tunnel wall).
   groundAt(x, z, info = {}, refY = -1e9) {
-    if (this.city) return this._cityGround(x, z, info, refY);
+    if (this.city) {
+      const y = this._cityGround(x, z, info, refY);
+      // inside a school: its floors, stairs and yard
+      const s = this.schools ? this.schools.floorAt(x, z, refY) : -Infinity;
+      if (s > y) { info.wall = false; info.water = false; info.road = false; info.school = true; return s; }
+      return y;
+    }
     const tr = this.track;
     info.wall = false; info.road = false; info.water = false; info.index = -1;
     let y = this.terrain.heightAt(x, z);
