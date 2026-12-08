@@ -429,10 +429,10 @@ export class Game {
     this.touch.show(this.touchEnabled);
     this.resultsShown = false;
     this.autopilot = null;
-    this.tokens.group.visible = cfg.mode === 'freeroam';
+    this.tokens.group.visible = false; // tokens removed from the game
     this.tokens.sync(this.save.data.collected);
     this._footUI(false);
-    if (cfg.mode === 'freeroam') this.hud.hint(`Explore freely · ${this.touchEnabled ? 'tap EXIT CAR' : 'press E'} to get out and walk · ${this.tokens.remaining(this.save.data.collected)} gold tokens hidden off-road`, 6);
+    if (cfg.mode === 'freeroam') this.hud.hint(`Explore freely · ${this.touchEnabled ? 'tap EXIT CAR' : 'press E'} to get out and walk`, 6);
     else this.hud.hint(`${mode.title} · R resets your car · C changes camera`, 4);
   }
 
@@ -1081,7 +1081,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateTokens(dt); this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); }
+    if (s && this.state === 'race') { this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }

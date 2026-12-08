@@ -158,15 +158,7 @@ export class BigMap {
       c.lineWidth = 4; c.strokeStyle = 'rgba(8,12,18,0.8)'; c.strokeText(n.toUpperCase(), sx, sy);
       c.fillStyle = 'rgba(255,210,120,0.75)'; c.fillText(n.toUpperCase(), sx, sy);
     }
-    // tokens, parked car, you
-    if (s.cfg.mode === 'freeroam') {
-      c.fillStyle = '#ffd23f';
-      for (const it of game.tokens.items) {
-        if (!it.g.visible) continue;
-        const [sx, sy] = toS(it.x, it.z);
-        c.save(); c.translate(sx, sy); c.rotate(Math.PI / 4); c.fillRect(-4, -4, 8, 8); c.restore();
-      }
-    }
+    // parked car, you
     // satnav route
     const gps = game.gps;
     this.clearBtn.style.display = gps.dest ? '' : 'none';

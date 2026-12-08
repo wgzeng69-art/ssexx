@@ -113,8 +113,7 @@ export class HUD {
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
         <div class="mode-sub cash">₱${this.game.save.data.credits.toLocaleString()}</div>
         ${this._needsBars()}${this._jobLine()}
-        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>
-        <div class="mode-sub tok">◆ Tokens ${this.game.tokens.items.length - this.game.tokens.remaining(this.game.save.data.collected)}/${this.game.tokens.items.length}</div>${this._footPrompt(p)}`;
+        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>${this._footPrompt(p)}`;
     }
     mp.style.display = mhtml ? '' : 'none';
     if (mp._h !== mhtml) { mp.innerHTML = mhtml; mp._h = mhtml; }
