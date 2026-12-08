@@ -338,7 +338,7 @@ export class HUD {
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
       roadLayer(tr.net).draw(c, p.x, p.z, (W / 2 + 40) / scale, scale);
       if (MAP.edge) drawCoastLine(c, scale);
-      drawIcons(c, p.x, p.z, (W / 2 + 40) / scale, { r: 7.5, minor: true, tune: this.game.tune?.list, gas: this.lowFuelStation(p), clip: [W / 2, H / 2, W / 2 - 4] });
+      drawIcons(c, p.x, p.z, (W / 2 + 40) / scale, { r: 9, minor: true, tune: this.game.tune?.list, gas: this.lowFuelStation(p), clip: [W / 2, H / 2, W / 2 - 4] });
     } else if (tr.net) {
       if (this._netFor !== tr.net) {
         this._netFor = tr.net;
