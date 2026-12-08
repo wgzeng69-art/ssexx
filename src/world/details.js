@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // rooftop water tanks, wall AC units and balconies. Each model is flattened
 // to one geometry with its material colours baked into vertex colours, so
 // the city can draw thousands of them as a single instanced mesh.
-export const DETAILS = { tank: null, ac: null, balcony: null, mat: null, laundry: null, pipe: null, cable: null, clothMat: null, pipeMat: null, cableMat: null };
+export const DETAILS = { tank: null, ac: null, balcony: null, mat: null, laundry: null, pipe: null, cable: null, pole: null, clothMat: null, pipeMat: null, cableMat: null };
 
 // Street clutter, built here rather than in Blender because they are a few boxes each.
 // A box from (x0,y0,z0) to (x1,y1,z1) with flat normals and one colour.
@@ -44,6 +44,17 @@ function laundryGeo() {
 function pipeGeo() {
   const o = { p: [], n: [], c: [] };
   boxInto(o, -0.06, 0, -0.06, 0.06, 1, 0.06, [0.42, 0.43, 0.42]);
+  return geoOf(o);
+}
+// a concrete utility pole with a crossarm and insulators, foot at y = 0
+function poleGeo() {
+  const o = { p: [], n: [], c: [] };
+  const con = [0.55, 0.54, 0.5], arm = [0.3, 0.3, 0.3], ins = [0.75, 0.75, 0.7];
+  boxInto(o, -0.13, 0, -0.13, 0.13, 9.2, 0.13, con);
+  boxInto(o, -0.8, 8.2, -0.05, 0.8, 8.32, 0.05, arm);
+  boxInto(o, -0.05, 8.2, -0.8, 0.05, 8.32, 0.8, arm);
+  for (const [ix, iz] of [[-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.7]]) boxInto(o, ix - 0.04, 8.32, iz - 0.04, ix + 0.04, 8.45, iz + 0.04, ins);
+  boxInto(o, 0.13, 6.4, -0.25, 0.6, 7.1, 0.25, [0.42, 0.44, 0.43]); // transformer can
   return geoOf(o);
 }
 // a sagging bundle of cables along x from -0.5 to 0.5 (scaled to the facade width; sag stays in metres)
@@ -99,7 +110,7 @@ export function loadDetails() {
   pending = Promise.all([one('water_tank'), one('ac_unit'), one('balcony')]).then(([tank, ac, balcony]) => {
     Object.assign(DETAILS, {
       tank, ac, balcony, mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1 }),
-      laundry: laundryGeo(), pipe: pipeGeo(), cable: cableGeo(),
+      laundry: laundryGeo(), pipe: pipeGeo(), cable: cableGeo(), pole: poleGeo(),
       clothMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
       pipeMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 }),
       cableMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }),

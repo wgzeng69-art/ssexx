@@ -156,7 +156,9 @@ const FACADE_GLSL = `
     vec4 ag = vec4(vAge.xyz, sd);
     float h1 = wHash(cell + sd * 17.0), h2 = wHash(cell.yx + sd * 29.0 + 3.1);
     float roof = step(vAge.x, -98.0);
-    vec3 c = diffuseColor.rgb;
+    vec3 c = diffuseColor.rgb, c0 = c;
+    // how small a window is on screen: past about a pixel, per-window detail only shimmers
+    float far = smoothstep(0.22, 0.7, max(fwidth(cf.x), fwidth(cf.y)));
     if (roof < 0.5 && glass > 0.5) {
       c *= 0.65 + 0.7 * h1;
       float blind = 0.0;
@@ -189,6 +191,8 @@ const FACADE_GLSL = `
       if (wl.y > 0.972 || wl.y < 0.016) c *= 1.16;
       else if (wl.y > 0.925) c *= mix(0.72, 1.0, smoothstep(0.972, 0.925, wl.y));
     }
+    c = mix(c, c0 * (kd > 0.5 ? 0.85 : 1.0), far);
+    fLit = mix(fLit, vec3(0.95, 0.8, 0.6) * 0.24 * smoothstep(0.1, 0.6, rmT.b) * (0.7 + 0.6 * fract(sd * 3.3)), far * (1.0 - roof));
     diffuseColor.rgb = weather(c, vWp, ag, glass, kd);
   }`;
 
@@ -319,6 +323,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const MID = LOWRISE;
   const HOUSE = HOUSES;
   const STYLES = [...OFFICE, ...MID, ...HOUSE, WAREHOUSE];
+  const ledgeCol = (st) => ledgeColFor(STYLES, st);
   const S_OFF = 0, S_MID = OFFICE.length, S_HOUSE = S_MID + MID.length, S_WARE = S_HOUSE + HOUSE.length;
   const ATLAS = sh('osmAtlas', () => facadeAtlas(STYLES, mats, STYLES.map((_, k) => (k < S_MID ? 0 : k < S_HOUSE ? 1 : k < S_WARE ? 2 : 3))));
   const SHOP = sh('osmShop', () => {
@@ -329,6 +334,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   return SHOP;
   });
   const roofMat = sh('osmRoof', () => { const roofTex = makeRoofTexture(); roofTex.repeat.set(1, 1); return new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.55, metalness: 0.35 }); });
+  const ledgeMat = sh('osmLedge', () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }));
   const flatMat = sh('osmFlat', () => {
     // roof slabs of outline buildings and rooftop plant rooms: stained concrete in world space
     const m = new THREE.MeshStandardMaterial({ color: '#5e5b56', roughness: 0.95 });
@@ -355,7 +361,13 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const tankMat = sh('osmTank', () => new THREE.MeshStandardMaterial({ roughness: 0.5 }));
   const ROOFC = ['#9c3b2c', '#3f6e9a', '#5b7f4a', '#8b8f93', '#a8552f', '#6c6f74', '#b5b1a8', '#2f5c7c'].map((c) => new THREE.Color(c));
   const AWNC = ['#a63a33', '#2f5d8c', '#3f7a52', '#c99a3e', '#d9d4c7', '#5f6a74', '#8a4a3a', '#3a3f45'].map((c) => new THREE.Color(c));
-  const TANKC = ['#2f6fb5', '#eceae4', '#2a8fbf', '#d8d4ca'].map((c) => new THREE.Color(c));
+  const _lc = new Map();
+// ledges and cornices: the wall paint of the style, a shade lighter
+function ledgeColFor(styles, st) {
+  if (!_lc.has(st)) _lc.set(st, new THREE.Color(styles[st].wall).multiplyScalar(1.02));
+  return _lc.get(st);
+}
+const TANKC = ['#2f6fb5', '#eceae4', '#2a8fbf', '#d8d4ca'].map((c) => new THREE.Color(c));
 
   // ------------------------------------------------------------ tiles
   const tiles = new Map();
@@ -366,7 +378,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       tiles.set(k, (t = {
         cx: (Math.floor(x / TILE) + 0.5) * TILE, cz: (Math.floor(z / TILE) + 0.5) * TILE,
         box: [], tall: [], walls: null, wallsTall: null, wst: [], wstTall: [],
-        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [], ac: [], bal: [], laun: [], pipe: [], cab: [],
+        flat: null, gable: [], shop: [], awn: [], tank: [], cap: [], ac: [], bal: [], laun: [], pipe: [], cab: [], ledge: [], sill: [], pole: [],
       }));
     }
     return t;
@@ -378,7 +390,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
   const toRoad = (x, z) => {
     const n = net.nearest(x, z, 1, -1, nTmp, true);
     if (!n) return null;
-    return { d: n.dist, dx: (n.x - x) / (n.dist || 1), dz: (n.z - z) / (n.dist || 1), cls: n.road.cls, edge: n.edge };
+    return { d: n.dist, dx: (n.x - x) / (n.dist || 1), dz: (n.z - z) / (n.dist || 1), cls: n.road.cls, edge: n.edge, elev: !!n.road.elevated };
   };
   const pickStyle = (i, kind, h, area) => {
     const q = hash(i + 31);
@@ -628,6 +640,13 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     // roof
     const top = base + SINK + h;
     const houseLike = st >= S_HOUSE && st < S_WARE;
+    // modelled depth: a slab ring at every floor line (where the painted ledge is) and a cornice under the roofline
+    if (!glass && st >= S_MID && st < S_WARE && h >= 5.5 && h < 90) {
+      const S = STYLES[st], fh = S.tile[1] / S.rows, y0 = base - dep, lc = ledgeCol(st);
+      let n = 0;
+      for (let y = y0 + Math.ceil((base + SINK + 2.6 - y0) / fh) * fh; y < top - 1.6 && n < 30; y += fh, n++) t.ledge.push([x, y - 0.05, z, w + 0.26, 0.12, d + 0.26, yaw, lc]);
+      if (!houseLike) t.ledge.push([x, top - 0.95, z, w + 0.5, 0.33, d + 0.5, yaw, lc]);
+    }
     if (houseLike && hash(i + 13) < 0.7) {
       const long = w >= d;
       const span = long ? d : w;
@@ -676,6 +695,33 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
         if (hash(i + sg * 13 + 5) < 0.6) t.pipe.push([x + nx * (half + 0.1) + tx * sg * (len / 2 + 0.6), base - 0.5, z + nz * (half + 0.1) + tz * sg * (len / 2 + 0.6), 1, h + SINK + 0.6, 1, wy]);
       }
       if (kind !== K.office && hash(i + 71) < 0.75) t.cab.push([x + nx * (half + 0.35), base + SINK + 5.4 + hash(i + 3) * 0.9, z + nz * (half + 0.35), len + 1.6, 1, 1, wy]);
+      // window sills that really stick out, under each window of the street face (the facade's UVs run along -tangent)
+      if (st >= S_MID && st < S_HOUSE) {
+        const S = STYLES[st], cw = S.tile[0] / S.cols, fh = S.tile[1] / S.rows, L = a ? d : w, y0 = base - dep, lc = ledgeCol(st);
+        const sw = cw * (1 - 2 * S.mx) + 0.24;
+        let n = 0;
+        for (let r = 0; n < 150; r++) {
+          const y = y0 + (r + S.my) * fh;
+          if (y > base + SINK + h - 1.4) break;
+          if (y < base + SINK + 2.8) continue;
+          for (let k = 0; (k + 1) * cw <= L + 0.01 && n < 150; k++, n++) {
+            const off = L / 2 - (k + 0.5) * cw;
+            t.sill.push([x + nx * (half + 0.07) + tx * off, y - 0.09, z + nz * (half + 0.07) + tz * off, sw, 0.08, 0.16, wy, lc]);
+          }
+        }
+      }
+      // overhead cables across the street, strung between a utility pole on each kerb
+      const hw = rd.d - rd.edge;
+      if (!rd.elev && hw > 2.5 && hw < 13 && rd.edge - half < 9 && hash(i + 83) < 0.3) {
+        const k1 = rd.d - hw - 0.7, k2 = rd.d + hw + 0.7, py = base + SINK - 0.4;
+        const p1x = x + rd.dx * k1, p1z = z + rd.dz * k1, p2x = x + rd.dx * k2, p2z = z + rd.dz * k2;
+        t.pole.push([p1x, py, p1z, 1, 1, 1, 0], [p2x, py, p2z, 1, 1, 1, 0]);
+        const cy = py + 8.3, span = k2 - k1, cyaw = Math.atan2(-rd.dz, rd.dx);
+        t.cab.push([(p1x + p2x) / 2, cy, (p1z + p2z) / 2, span, 1, 1, cyaw]);
+        // and the service drop from the pole to the building
+        const fx = x + nx * half, fz = z + nz * half, dl = Math.hypot(p1x - fx, p1z - fz);
+        if (dl > 1) t.cab.push([(p1x + fx) / 2, cy - 1.4, (p1z + fz) / 2, dl, 1, 1, Math.atan2(-(p1z - fz) / dl, (p1x - fx) / dl)]);
+      }
     }
     if (shop) {
       const [a, b, nx, nz] = face;
@@ -863,6 +909,8 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
     if (t.flat) { const m = new THREE.Mesh(t.flat.build(), flatMat); m.castShadow = m.receiveShadow = true; add(near, m); }
     add(near, inst(gable, roofMat, t.gable));
     add(near, inst(box, flatMat, t.cap));
+    add(detail, inst(box, ledgeMat, t.ledge, 0, false));
+    add(detail, inst(box, ledgeMat, t.sill, 0, false));
     add(detail, inst(box, SHOP, t.shop, 0, false));
     add(detail, inst(box, awnMat, t.awn, 0.22, false));
     if (DETAILS.tank) {
@@ -872,6 +920,7 @@ export function buildOSMBuildings({ net, terrain, mats, obstacles, group, chunks
       add(detail, inst(DETAILS.laundry, DETAILS.clothMat, t.laun, 0, false, false));
       add(detail, inst(DETAILS.pipe, DETAILS.pipeMat, t.pipe, 0, false, false));
       add(detail, inst(DETAILS.cable, DETAILS.cableMat, t.cab, 0, false, false));
+      add(detail, inst(DETAILS.pole, DETAILS.pipeMat, t.pole, 0, true, false));
     } else add(detail, inst(tank, tankMat, t.tank, 0, false));
     for (const g of [near, far, detail]) if (g.children.length) { group.add(g); chunks.push(g); }
   }
@@ -965,6 +1014,38 @@ function buildSignList(placed, grid, gkey, kept, net, toRoad) {
   return signs;
 }
 
+// Most shop signs in the city have been up for years: sun-bleached, streaked
+// with dirt, peeling and rusting at the edges. Seeded by the sign's position,
+// so a sign looks the same every time it is drawn.
+function weatherSign(ctx, W, H, s) {
+  let q = (Math.floor(s.x * 7.3) * 73856093) ^ (Math.floor(s.z * 5.1) * 19349663);
+  const r = () => ((q = Math.imul(q, 1103515245) + 12345 >>> 0) / 4294967296);
+  r(); r();
+  const age = r();
+  if (age < 0.3) return;
+  const k = (age - 0.3) / 0.7;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = `rgba(236,230,214,${(s.big ? 0.12 : 0.18) + k * (s.big ? 0.18 : 0.4)})`;
+  ctx.fillRect(0, 0, W, H);
+  if (!s.big) {
+    for (let i = 0; i < 4 + k * 10; i++) {
+      const x = r() * W, len = H * (0.3 + r() * 0.8);
+      const g = ctx.createLinearGradient(0, 0, 0, len);
+      g.addColorStop(0, `rgba(40,32,22,${0.25 + k * 0.3})`); g.addColorStop(1, 'rgba(40,32,22,0)');
+      ctx.fillStyle = g; ctx.fillRect(x, 0, 2 + r() * 6, len);
+    }
+    for (let i = 0; i < k * 9; i++) {
+      ctx.fillStyle = r() < 0.5 ? `rgba(220,214,200,${0.5 + r() * 0.4})` : `rgba(150,140,120,${0.4 + r() * 0.4})`;
+      ctx.fillRect(r() * W, r() * H, 4 + r() * 22, 3 + r() * 10);
+    }
+    ctx.fillStyle = `rgba(120,60,25,${0.25 + k * 0.45})`;
+    for (const cx of [0, W]) for (let i = 0; i < 6; i++) ctx.fillRect(cx - (cx ? 10 + r() * 14 : 0), H * (0.5 + r() * 0.5), 6 + r() * 12, 3 + r() * 6);
+    ctx.fillStyle = `rgba(30,25,18,${0.2 + k * 0.3})`; ctx.fillRect(0, H - 6, W, 6);
+  }
+  ctx.restore();
+}
+
 // Only the signs near the camera exist as meshes; each gets its own small
 // canvas texture when it comes into range.
 export function signPool(group, mats) {
@@ -1011,6 +1092,7 @@ export function signPool(group, mats) {
     if (s.big) { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 6; }
     ctx.fillText(s.text, W / 2, H / 2 + 1);
     ctx.shadowBlur = 0;
+    weatherSign(ctx, W, H, s);
     e.tex.needsUpdate = true;
     e.m.position.set(s.x, s.y, s.z);
     e.m.rotation.set(0, Math.atan2(s.nx, s.nz), 0);

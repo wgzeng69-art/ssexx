@@ -410,16 +410,36 @@ function instancedFacade(m, tile) {
   const uTile = { value: new THREE.Vector2(tile[0], tile[1]) };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTile = uTile;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTile;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uTile;\nvarying vec4 vRoof;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
+  vRoof = vec4(0.0);
   #ifdef USE_INSTANCING
   {
     vec3 isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
     vec2 fu = uv * vec2(abs(normal.x) > 0.5 ? isc.z : isc.x, isc.y) / uTile;
     if (abs(normal.y) > 0.5) fu = vec2(0.01);
     vMapUv = fu; vEmissiveMapUv = fu; vRoughnessMapUv = fu; vMetalnessMapUv = fu;
+    // flat roofs: world position and distance to the roof edge, for stained concrete instead of wall paint
+    if (normal.y > 0.5) vRoof = vec4((modelMatrix * instanceMatrix * vec4(position, 1.0)).xz, min(min(uv.x, 1.0 - uv.x) * isc.x, min(uv.y, 1.0 - uv.y) * isc.z), 1.0);
   }
   #endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec4 vRoof;
+float rHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rHash(i), rHash(i + vec2(1, 0)), f.x), mix(rHash(i + vec2(0, 1)), rHash(i + vec2(1, 1)), f.x), f.y);
+}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  if (vRoof.w > 0.5) {
+    vec2 q = vRoof.xy;
+    vec3 r = vec3(0.085, 0.083, 0.079) * (0.72 + 0.4 * rNoise(q * 0.12)) * (0.9 + 0.12 * rNoise(q * 1.1));
+    r = mix(r, r * vec3(0.8, 0.86, 0.78), smoothstep(0.6, 0.85, rNoise(q * 0.05 + 3.0)));
+    diffuseColor.rgb = vRoof.z < 0.3 ? vec3(0.15, 0.147, 0.14) : r * (0.62 + 0.38 * smoothstep(0.3, 1.4, vRoof.z));
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  if (vRoof.w > 0.5) roughnessFactor = 0.95;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  if (vRoof.w > 0.5) metalnessFactor = 0.0;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  if (vRoof.w > 0.5) totalEmissiveRadiance = vec3(0.0);');
   };
   m.customProgramCacheKey = () => 'facadeInst';
 }
