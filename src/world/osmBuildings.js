@@ -944,6 +944,18 @@ function stampPoly(stamp, pts) {
 }
 
 // ---------------------------------------------------------------- signs
+// Names were parodied when the map data was built (tools: process_tiles.py),
+// but chains not on its brand list only had one letter changed. The common ones
+// get a clearer parody here.
+const STRONGER = [
+  [/Philippine Bosiness Bank/i, 'Philippine Busyness Bank'], [/Asie United Bank/i, 'Asia Untied Bank'], [/Philtrost Bank/i, 'Philtrust-Me Bank'],
+  [/Bank of Commerca/i, 'Bank of Commas'], [/Robinsens/i, 'Robbinsons'], [/Savamore/i, 'SaveLots'], [/Ace Herdware/i, 'Ace Hardwear'],
+  [/Kenny Rogers Roastars/i, 'Kenny Rodgers Roasters'], [/M Lhuellier/i, 'M Luiller'], [/Cebuano Lhuiller/i, 'Cebuana Lullier'],
+  [/Mightee Mert/i, 'Mighty Mart-ish'], [/Minuta Burger/i, 'Minute-ish Burger'], [/Office Werehouse/i, 'Office Wherehouse'],
+  [/Social Security Systam/i, 'Social Secure-ity System'], [/PCSO Latto/i, 'PSCO Lotta'], [/\bHonde\b/, 'Hondo'], [/Phoanix/i, 'Phoenics'],
+  [/Saaoil/i, 'Seaoyl'], [/Totel/i, 'TotalE'], [/Flyeng V/i, 'Flying Vee'], [/Motortrada/i, 'Motortrader'], [/Uncle Jon's/i, "Uncle Juan's"],
+];
+const stronger = (n) => { if (!n) return n; for (const [re, to] of STRONGER) if (re.test(n)) return n.replace(re, to); return n; };
 const CATC = {
   1: [['#c8312b', '#fff'], ['#f2c230', '#222'], ['#1d5fa8', '#fff'], ['#2d8a4b', '#fff'], ['#e8732a', '#fff'], ['#f4f1ea', '#c8312b']],
   2: [['#c8312b', '#ffd23a'], ['#ffd23a', '#c8312b'], ['#2b2b2b', '#f7e7c3'], ['#6b3a1f', '#fff'], ['#e8732a', '#fff']],
@@ -998,7 +1010,7 @@ function buildSignList(placed, grid, gkey, kept, net, toRoad) {
     const pal = CATC[cat] || CATC[1];
     const [bg, fg] = pal[Math.floor(hash(signs.length + 3) * pal.length)];
     const y = b.base + SINK + (b.h > 5 ? 3.95 : b.h - 0.6);
-    signs.push({ x: f[0] + f[2] * 0.3 + tx * off, y, z: f[1] + f[3] * 0.3 + tz * off, nx: f[2], nz: f[3], w, h: 0.95, text: name, bg, fg, big: false });
+    signs.push({ x: f[0] + f[2] * 0.3 + tx * off, y, z: f[1] + f[3] * 0.3 + tz * off, nx: f[2], nz: f[3], w, h: 0.95, text: stronger(name), bg, fg, big: false });
   }
   // named buildings (malls, towers, churches, schools): a big sign near the top
   for (const [type, idx, name] of BLD.names) {
@@ -1009,7 +1021,7 @@ function buildSignList(placed, grid, gkey, kept, net, toRoad) {
     const f = faceOf(b, b.x, b.z); if (!f) continue;
     const w = Math.min(f[4] * 0.75, Math.max(6, Math.min(22, name.length * 1.1)));
     const y = b.base + SINK + Math.max(5, b.h - (b.h > 30 ? 4 : 2.2));
-    signs.push({ x: f[0] + f[2] * 0.3, y, z: f[1] + f[3] * 0.3, nx: f[2], nz: f[3], w, h: w * 0.2, text: name, bg: 'rgba(0,0,0,0)', fg: '#ffffff', big: true });
+    signs.push({ x: f[0] + f[2] * 0.3, y, z: f[1] + f[3] * 0.3, nx: f[2], nz: f[3], w, h: w * 0.2, text: stronger(name), bg: 'rgba(0,0,0,0)', fg: '#ffffff', big: true });
   }
   return signs;
 }

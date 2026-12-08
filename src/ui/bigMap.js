@@ -1,5 +1,7 @@
 import { drawOverview, drawLand, drawCoastLine, MAP_SEA, ALL_LABELS } from './overview.js';
 import { MAP } from '../world/trackData.js';
+import { roadLayer, outerLayer } from './mapRoads.js';
+import { drawIcons, drawLegend } from './mapIcons.js';
 
 // Full-screen street map, opened by tapping the minimap (or G). North up;
 // drag to pan, pinch / wheel to zoom, double-tap to centre on you. The
@@ -126,14 +128,21 @@ export class BigMap {
     const net = game.world.track.net;
     if (game.world.city && net) {
       if (MAP.edge) drawLand(c); else drawOverview(c);
-      const img = game.hud._cityMap(net);
+      // zoomed in: sharp vector streets; zoomed out: the whole city from its picture, plus the outer roads
+      const sharp = v.s >= 0.12, R = Math.hypot(W, H) / 2 / v.s;
+      const img = game.hud._cityMap(net, !sharp);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.imageSmoothingEnabled = true;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
+      if (sharp) roadLayer(net).draw(c, v.x, v.z, R, v.s);
+      else roadLayer(net).draw(c, v.x, v.z, R, v.s, true, outerLayer());
       if (MAP.edge) drawCoastLine(c, v.s);
-      game.tune?.drawMap(c, v.x, v.z, (window.innerWidth + window.innerHeight) / v.s, v.s);
+      // malls, the airport and the tuning shops always; schools and stores once zoomed in
+      const pl = s.player;
+      drawIcons(c, v.x, v.z, R, { r: v.s < 0.03 ? 7 : 10, minor: v.s >= 0.25, tune: game.tune?.list, gas: game.hud.lowFuelStation(pl), scale: dpr });
     }
     c.restore();
+    if (game.world.city) drawLegend(c, 14, H - 14);
     const toS = (x, z) => [W / 2 + (x - v.x) * v.s, H / 2 + (z - v.z) * v.s];
     // road names (zoomed in) and district names
     c.textAlign = 'center'; c.textBaseline = 'middle';

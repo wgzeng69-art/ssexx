@@ -1,11 +1,15 @@
 import { drawOverview, drawLand, drawCoastLine, MAP_SEA } from './overview.js';
 import { fmtTime, ordinal } from '../race/session.js';
 import { MAP } from '../world/trackData.js';
+import { roadLayer, loadOuterRoads } from './mapRoads.js';
+import { drawIcons, loadIcons } from './mapIcons.js';
 
 // In-race heads-up display: tachometer/speed cluster, minimap, timing tower,
 // event-specific panels (drift, rush hour), messages, countdown.
 export class HUD {
   constructor(root, game) {
+    loadOuterRoads(); // map-only streets beyond the drivable network
+    loadIcons();
     this.game = game;
     // every gain and spend pops up under the wallet
     game.save.onMoney = (d) => this.cashPop(d);
@@ -290,6 +294,14 @@ export class HUD {
     setTimeout(() => el.remove(), 2200);
   }
 
+  // the nearest gas station while the tank is low (shown on the maps), else null
+  lowFuelStation(p) {
+    const f = this.game.fuel;
+    if (!f || !p || (this.game.save.data.fuel ?? 1) > 0.2) return null;
+    const n = f.nearest(p.x, p.z);
+    return n ? n.s : null;
+  }
+
   _drawMinimap(session, foot = null) {
     const c = this.mctx, W = 220, H = 220;
     const tr = session.game.world.track;
@@ -321,11 +333,12 @@ export class HUD {
         c.save(); c.resetTransform(); c.fillStyle = MAP_SEA; c.fillRect(0, 0, W, H); c.restore();
         drawLand(c);
       } else drawOverview(c);
-      const img = this._cityMap(tr.net);
+      const img = this._cityMap(tr.net, false);
       const [x0, z0, x1, z1] = MAP.bounds;
       c.drawImage(img, x0, z0, x1 - x0, z1 - z0);
+      roadLayer(tr.net).draw(c, p.x, p.z, (W / 2 + 40) / scale, scale);
       if (MAP.edge) drawCoastLine(c, scale);
-      this.game.tune?.drawMap(c, p.x, p.z, 500, scale);
+      drawIcons(c, p.x, p.z, (W / 2 + 40) / scale, { r: 7.5, minor: true, tune: this.game.tune?.list, gas: this.lowFuelStation(p), clip: [W / 2, H / 2, W / 2 - 4] });
     } else if (tr.net) {
       if (this._netFor !== tr.net) {
         this._netFor = tr.net;
@@ -393,8 +406,17 @@ export class HUD {
   }
 
   // the whole street map drawn once (rivers, parks, streets by class)
-  _cityMap(net) {
+  _cityMap(net, roads = true) {
+    if (!roads) {
+      if (this._cbFor !== net) { this._cbFor = net; this._cb = this._cityImage(net, false); }
+      return this._cb;
+    }
     if (this._cmFor === net) return this._cm;
+    this._cmFor = net; this._cm = this._cityImage(net, true);
+    return this._cm;
+  }
+
+  _cityImage(net, roads) {
     const [x0, z0, x1, z1] = MAP.bounds;
     const S = 2048, k = S / Math.max(x1 - x0, z1 - z0);
     const cv = document.createElement('canvas');
@@ -415,7 +437,7 @@ export class HUD {
       g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke();
     }
     const style = [['rgba(255,190,90,0.95)', 1.6], ['rgba(245,236,200,0.95)', 1.4], ['rgba(230,230,235,0.9)', 1.3], ['rgba(210,212,220,0.85)', 1.2], ['rgba(170,174,184,0.7)', 1.0], ['rgba(170,174,184,0.7)', 1.0], ['rgba(255,190,90,0.8)', 1.0]];
-    for (const cls of [5, 4, 3, 2, 6, 1, 0]) {
+    for (const cls of roads ? [5, 4, 3, 2, 6, 1, 0] : []) {
       g.strokeStyle = style[cls][0];
       g.beginPath();
       for (const r of net.roads) {
@@ -426,7 +448,6 @@ export class HUD {
       g.lineWidth = Math.max(4, 0) * style[cls][1] + (cls <= 1 ? 6 : cls <= 3 ? 3 : 0);
       g.stroke();
     }
-    this._cmFor = net; this._cm = cv;
     return cv;
   }
 
