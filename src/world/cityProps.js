@@ -5,6 +5,7 @@ import { buildManila, LOWRISE, FACADE_TILE } from './manilaProps.js';
 import { FACADES, buildVegetation } from './props.js';
 import { buildOSMBuildings } from './osmBuildings.js';
 import { campusAt, campusesNear } from './schoolsData.js';
+import { florenceAt, florenceToWorld } from './florence.js';
 import { airport, inFence, terminalAt } from './airportData.js';
 import { buildSignals } from './trafficSignals.js';
 import { makeFacadeTextures, makeLightPoolTexture, makeSignTexture, rng } from '../render/textures.js';
@@ -115,6 +116,14 @@ export function buildCity(track, terrain, mats, tile = null) {
       const [x0, z0, x1, z1] = sc.box;
       for (let x = Math.max(x0, BX0 - 40); x <= Math.min(x1, BX1 + 40); x += G * 0.5) for (let z = Math.max(z0, BZ0 - 40); z <= Math.min(z1, BZ1 + 40); z += G * 0.5) if (campusAt(x, z) === sc) mark(x, z);
     }
+    // nor where The Florence stands (florence.js)
+    {
+      const cs = [[-60, -36], [60, -36], [60, 24], [-60, 24]].map(([a, b]) => florenceToWorld(a, b));
+      const fx0 = Math.min(...cs.map((c) => c[0])), fx1 = Math.max(...cs.map((c) => c[0])), fz0 = Math.min(...cs.map((c) => c[1])), fz1 = Math.max(...cs.map((c) => c[1]));
+      if (fx0 < BX1 + 40 && fx1 > BX0 - 40 && fz0 < BZ1 + 40 && fz1 > BZ0 - 40) {
+        for (let x = Math.max(fx0, BX0 - 40); x <= Math.min(fx1, BX1 + 40); x += G * 0.5) for (let z = Math.max(fz0, BZ0 - 40); z <= Math.min(fz1, BZ1 + 40); z += G * 0.5) if (florenceAt(x, z)) mark(x, z);
+      }
+    }
     // nor on the airfield (airport.js)
     const ap = airport();
     if (ap && ap.box[0] < BX1 + 40 && ap.box[2] > BX0 - 40 && ap.box[1] < BZ1 + 40 && ap.box[3] > BZ0 - 40) {
@@ -144,7 +153,7 @@ export function buildCity(track, terrain, mats, tile = null) {
   const osm = !tile || tile.bld ? buildOSMBuildings({
     net, terrain, mats, obstacles, group, chunks,
     bld: tile ? tile.bld : MAP.bld, signSink: tile ? tile.signs : null,
-    skip: (x, z) => onLandmark(x, z) || !!campusAt(x, z) || !!terminalAt(x, z, 2), // schools and airport terminals get their own buildings (schools.js, airport.js)
+    skip: (x, z) => onLandmark(x, z) || florenceAt(x, z) || !!campusAt(x, z) || !!terminalAt(x, z, 2), // schools and airport terminals get their own buildings (schools.js, airport.js)
     nearRoad: (x, z) => {
       const i = Math.floor((x - OX0) / G), j = Math.floor((z - OZ0) / G);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {

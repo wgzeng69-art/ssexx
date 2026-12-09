@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GeoBuilder } from './geomUtil.js';
 import { MAP, isWaterAt } from './trackData.js';
 import { makeFacadeTextures, makeSignTexture } from '../render/textures.js';
+import { buildFlorence } from './florence.js';
 
 // Landmarks of the Metro Manila map (see maps/manila.js for the layout) and
 // the dense city blocks that fill the spaces between its roads.
@@ -445,6 +446,7 @@ export function buildManila(track, terrain, group, mats, obstacles) {
     group.add(mesh);
   }
   (mats.townGlow ||= []).push(...glowMats);
+  buildFlorence(track, terrain, group, mats, obstacles); // The Florence, McKinley Hill (replaces its mapped footprints)
   console.info(`landmarks: ${nTrim} blocks trimmed off streets, ${nGone} dropped`);
   return { animate };
 }
