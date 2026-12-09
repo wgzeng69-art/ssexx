@@ -331,23 +331,23 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   }
 
   // ---------------------------------------------------------------- pool court between the wings
-  const wall = (x) => 15.0 - 3.0 * Math.pow(x / 13, 2);          // the front arc wall bulges to the street
+  const wall = (x) => 12.4 - 2.4 * Math.pow(x / 13, 2);          // the front arc wall bulges to the street
   {
-    flat('brick', 26, 24, 0, 6, 0.02);
-    flat('brick2', 12, 12, 0, 7.5, 0.03);
-    put('white', B(9.6, 0.25, 9.6), 0, 0.13, 6.6);               // coping
-    flat('water', 8.6, 8.6, 0, 6.6, 0.28);
+    flat('brick', 26, 20, 0, 3.4, 0.02);
+    flat('brick2', 12, 12, 0, 4.6, 0.03);
+    put('white', B(9.6, 0.25, 9.0), 0, 0.13, 4.6);               // coping
+    flat('water', 8.6, 8.4, 0, 4.6, 0.28);
     for (const sx of [-1, 1]) {                                   // pool-in lounges either side: dark glass, white roof
-      put('glass', B(3.4, 2.6, 4.6), sx * 7.4, 1.3, 7.2); put('white', B(4.0, 0.25, 5.2), sx * 7.4, 2.75, 7.2);
-      for (let k = -1; k <= 1; k++) put('iron', B(0.05, 2.6, 0.06), sx * 7.4 - sx * 1.72, 1.3, 7.2 + k * 1.5);
+      put('glass', B(3.0, 2.6, 4.2), sx * 6.9, 1.3, 4.4); put('white', B(3.6, 0.25, 4.8), sx * 6.9, 2.75, 4.4);
+      for (let k = -1; k <= 1; k++) put('iron', B(0.05, 2.6, 0.06), sx * 6.9 - sx * 1.52, 1.3, 4.4 + k * 1.4);
     }
     // cascading water feature along the front edge
-    put('white', B(10, 1.0, 0.8), 0, 0.5, 11.4);
-    put('cascade', new THREE.PlaneGeometry(9.4, 1.0), 0, 0.55, 11.82);
-    for (let k = 0; k < 6; k++) put('white', B(1.6, 0.14, 1.2), -4 + k * 1.6, 0.12 + (k % 2) * 0.08, 5.0 + k * 0.5 - 1.2);
+    put('white', B(10, 1.0, 0.8), 0, 0.5, 9.2);
+    put('cascade', new THREE.PlaneGeometry(9.4, 1.0), 0, 0.55, 9.62);
+    for (let k = 0; k < 6; k++) put('white', B(1.6, 0.14, 1.2), -4 + k * 1.6, 0.12 + (k % 2) * 0.08, 3.2 + k * 0.4);
     // loungers and little planters round the pool
-    for (let k = 0; k < 6; k++) { put('white', B(0.7, 0.22, 1.9), -4.2 + k * 1.7, 0.35, 1.7); }
-    for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) put('hedge', new THREE.SphereGeometry(0.55, 8, 6), sx * 5.6, 0.45, 2.6 + k * 1.9);
+    for (let k = 0; k < 6; k++) put('white', B(0.7, 0.22, 1.9), -4.2 + k * 1.7, 0.35, -0.2);
+    for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) put('hedge', new THREE.SphereGeometry(0.55, 8, 6), sx * 5.4, 0.45, 0.6 + k * 1.8);
   }
 
   // ---------------------------------------------------------------- the curved slate wall, mosaic band, hedge and sign
@@ -366,11 +366,11 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     wallStrip(hed, hf, PH, PH + 0.95, false, 0.0001); wallStrip(hed, hb, PH, PH + 0.95, true, 0.0001); topStrip(hed, hf, hb, PH + 0.95);
     endCap(hed, hf[0], hb[0], PH, PH + 0.95, true); endCap(hed, hf[N_SEG], hb[N_SEG], PH, PH + 0.95, false);
     mesh(hed.build(), M.hedge, site, false);
-    rect(-6, 13, 14, 2.4, 0, PH); rect(6, 13, 14, 2.4, 0, PH);
-    // THE FLORENCE, white letters bent along the wall
-    const sg = new GeoBuilder(), S0 = -4.2, S1 = 8.0, n = 24;
+    rect(-6, 10.6, 14, 2.4, 0, PH); rect(6, 10.6, 14, 2.4, 0, PH);
+    // THE FLORENCE, white letters bent along the wall, straight ahead of the entry lane
+    const sg = new GeoBuilder(), S0 = -7, S1 = 8.5, n = 24;
     for (let i = 0; i <= n; i++) {
-      const sx = S0 + ((S1 - S0) * i) / n, zf = wall(sx) + 0.07, sl = (-6 * sx) / 169, nl = Math.hypot(sl, 1);
+      const sx = S0 + ((S1 - S0) * i) / n, zf = wall(sx) + 0.07, sl = (-4.8 * sx) / 169, nl = Math.hypot(sl, 1);
       sg.vert(sx, 1.2, zf, i / n, 0, -sl / nl, 0, 1 / nl); sg.vert(sx, 3.1, zf, i / n, 1, -sl / nl, 0, 1 / nl);
     }
     for (let i = 0; i < n; i++) sg.quad(i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1);
@@ -381,77 +381,81 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   // ---------------------------------------------------------------- tip lobbies: grooved white piers, dark glazing, a glass-railed terrace
   {
     for (const sx of [-1, 1]) {
-      const lg = new THREE.Group(); lg.position.set(sx * 19.6, 0, 17.4); lg.rotation.y = sx * WA; site.add(lg);
+      const lg = new THREE.Group(); lg.position.set(sx * 19.6, 0, 15.6); lg.rotation.y = sx * WA; site.add(lg);
       const lp = (key, geo, x, y, z) => { const m = new THREE.Mesh(geo, M[key]); m.position.set(x, y, z); m.castShadow = key !== 'glass' && key !== 'rail'; m.receiveShadow = true; if (key === 'rail') m.renderOrder = 2; lg.add(m); return m; };
       lp('glass', B(9.6, 4.6, 0.2), 0, 2.5, 0.4);
       lp('lamp', B(9.2, 0.14, 0.12), 0, 4.8, 0.55);
       for (const x of [-4.2, 0, 4.2]) {
-        lp('white', B(1.6, 9.2, 1.6), x, 4.6, 1.9);
-        for (let k = 1; k < 8; k++) lp('slate', B(1.64, 0.05, 1.64), x, k * 1.1, 1.9);
+        lp('white', B(1.5, 9.2, 1.5), x, 4.6, 1.6);
+        for (let k = 1; k < 8; k++) lp('slate', B(1.54, 0.05, 1.54), x, k * 1.1, 1.6);
       }
-      lp('white', B(11, 0.8, 3.6), 0, 9.5, 1.6);
-      if (sx > 0) { lp('rail', B(11, 1.1, 0.05), 0, 10.45, 3.4); lp('rail', B(0.05, 1.1, 3.4), -5.5, 10.45, 1.7); lp('rail', B(0.05, 1.1, 3.4), 5.5, 10.45, 1.7); }
-      lp('white', B(9.4, 0.5, 0.8), 0, 0.25, 3.3); lp('hedge', B(9, 0.5, 0.55), 0, 0.72, 3.3);
-      for (const x of [-4.2, 0, 4.2]) { const [wx, wz] = world(sx * 19.6 + Math.cos(sx * WA) * x + Math.sin(sx * WA) * 1.9, 17.4 - Math.sin(sx * WA) * x + Math.cos(sx * WA) * 1.9); obstacles.push({ x: wx, z: wz, w: 1.8, d: 1.8, yaw: YAW, h: y0 + 10 }); }
+      lp('white', B(11, 0.8, 3.0), 0, 9.5, 1.4);
+      if (sx > 0) { lp('rail', B(11, 1.1, 0.05), 0, 10.45, 2.85); lp('rail', B(0.05, 1.1, 2.85), -5.5, 10.45, 1.45); lp('rail', B(0.05, 1.1, 2.85), 5.5, 10.45, 1.45); }
+      lp('white', B(9.4, 0.5, 0.7), 0, 0.25, 2.7); lp('hedge', B(9, 0.5, 0.5), 0, 0.72, 2.7);
+      for (const x of [-4.2, 0, 4.2]) { const [wx, wz] = world(sx * 19.6 + Math.cos(sx * WA) * x + Math.sin(sx * WA) * 1.6, 15.6 - Math.sin(sx * WA) * x + Math.cos(sx * WA) * 1.6); obstacles.push({ x: wx, z: wz, w: 1.7, d: 1.7, yaw: YAW, h: y0 + 10 }); }
     }
   }
 
-  // ---------------------------------------------------------------- the drive in
-  const ZG = 21.0;                                                // the fence and gate line
+  // ---------------------------------------------------------------- the forecourt and the drive in (8 m deep, two lanes round the guard island)
+  const ZG = 21.2;                                                // the fence and gate line
   {
-    flat('asphalt', 8, 8.2, 0.5, 19.3, 0.045);
-    flat('brick', 60, 9.6, 0, 16.4, 0.025);                       // forecourt under the tips
-    flat('brick2', 18, 4.2, 0, 16.4, 0.032);
+    flat('brick', 19.4, 8.6, 0, 16.9, 0.025);                     // forecourt between the tips
+    flat('brick2', 9.6, 7.2, 0.4, 16.9, 0.032);                   // the two lanes, laid in a darker brick
+    for (let k = 0; k < 7; k++) flat('brick', 0.12, 7.0, -4.0 + k * 1.4 + 0.5, 16.9, 0.036);   // brick-course lines
+    put('white', B(0.18, 0.05, 7.0), 0.5, 0.05, 16.9);           // centre line between entry and exit
+    // brick under the tip lobbies and a curb cut to each drop-off court
     for (const sx of [-1, 1]) {
-      // round drop-off courts between the wings and the outer towers
-      put('brick2', new THREE.CircleGeometry(5.4, 32), sx * 29.5, 0.03, 11, 0, -Math.PI / 2);
-      put('brick', new THREE.CircleGeometry(4.2, 32), sx * 29.5, 0.04, 11, 0, -Math.PI / 2);
-      put('hedge', new THREE.CylinderGeometry(1.7, 1.7, 0.45, 20), sx * 29.5, 0.27, 11);
-      for (let k = 0; k < 7; k++) { const a = k * 0.9; put('hedge', new THREE.SphereGeometry(0.5, 8, 6), sx * 29.5 + Math.cos(a) * 1.5, 0.75, 11 + Math.sin(a) * 1.5); }
-      flat('brick', 14, 5.0, sx * 21.6, 13.6, 0.026);
-      // lawns on the street side of the outer towers and behind
-      flat('grass', 30, 9, sx * 46, 13.2, 0.012); flat('grass', 40, 14, sx * 40, -22, 0.012);
+      flat('brick', 14, 6.2, sx * 19.8, 18.4, 0.026);
+      flat('brick', 9, 12.2, sx * 29.5, 16.2, 0.026);
+      put('brick2', new THREE.CircleGeometry(5.4, 32), sx * 29.5, 0.03, 10.4, 0, -Math.PI / 2);
+      put('brick', new THREE.CircleGeometry(4.2, 32), sx * 29.5, 0.04, 10.4, 0, -Math.PI / 2);
+      put('hedge', new THREE.CylinderGeometry(1.7, 1.7, 0.45, 20), sx * 29.5, 0.27, 10.4);
+      for (let k = 0; k < 7; k++) { const a = k * 0.9; put('hedge', new THREE.SphereGeometry(0.5, 8, 6), sx * 29.5 + Math.cos(a) * 1.5, 0.75, 10.4 + Math.sin(a) * 1.5); }
+      // lawns, and low shrubs along them
+      flat('grass', 6, 4.6, sx * 12.6, 18.7, 0.012);
+      flat('grass', 28, 9, sx * 48, 14.4, 0.012); flat('grass', 40, 14, sx * 40, -22, 0.012);
       flat('grass', 18, 40, sx * 58, 0, 0.012); flat('grass', 36, 14, sx * 20, -22, 0.012);
-      // low box hedges and shrubs along the lawns
-      for (let k = 0; k < 6; k++) put('hedge', new THREE.SphereGeometry(0.75, 8, 6), sx * (35 + k * 4.2), 0.6, 18.4);
+      for (let k = 0; k < 5; k++) put('hedge', new THREE.SphereGeometry(0.75, 8, 6), sx * (38 + k * 4.4), 0.6, 18.9);
     }
     flat('grass', 4, 6, 0, -19, 0.012);
-    // guardhouse with a dark lattice window, a stripe of white trim and string lights
-    const gx = -7.6, gz = 18.2;
-    put('guard', B(5, 3.6, 3.4), gx, 1.8, gz);
-    put('glass', B(3.9, 2.3, 0.06), gx, 1.9, gz + 1.72);
-    put('glass', B(0.06, 2.3, 2.6), gx + 2.52, 1.9, gz);
-    for (let k = 1; k < 4; k++) put('iron', B(3.9, 0.05, 0.08), gx, 0.9 + k * 0.5, gz + 1.76);
-    for (let k = -2; k <= 2; k++) put('iron', B(0.05, 2.3, 0.08), gx + k * 0.78, 1.9, gz + 1.76);
-    put('white', B(6.4, 0.28, 4.6), gx, 3.75, gz);
-    for (let i = 0; i < 8; i++) put('lamp', new THREE.SphereGeometry(0.07, 6, 4), gx - 3.2 + i * 0.9, 3.5, gz + 2.3 + Math.sin(i * 0.9) * 0.06);
-    rect(gx, gz, 6.2, 4.4, 0, 4);
-    // the exit booth on the far side of the gate
-    put('guard', B(2.6, 3.2, 2.6), 9.6, 1.6, 18.8); put('glass', B(2.0, 1.9, 0.06), 9.6, 1.8, 20.12); put('white', B(3.4, 0.24, 3.4), 9.6, 3.3, 18.8);
-    rect(9.6, 18.8, 3.2, 3.2, 0, 3.5);
-    // barrier arm raised on an orange post, and a second, lowered one on the exit lane
-    put('orange', B(0.45, 1.1, 0.45), -4.0, 0.55, ZG - 1.6);
-    put('stripe', B(0.14, 4.4, 0.14), -4.0, 3.0, ZG - 1.6, 0, 0, 0.22);
-    put('orange', B(0.4, 1.0, 0.4), 6.6, 0.5, ZG - 1.6);
-    put('stripe', B(3.2, 0.12, 0.12), 8.2, 1.05, ZG - 1.6);
-    // gate posts and the retracted iron gate
-    for (const x of [-4.8, 5.0]) { put('white', B(0.6, 2.5, 0.6), x, 1.25, ZG); put('lamp', new THREE.SphereGeometry(0.15, 8, 6), x, 2.62, ZG); }
+    // the guardhouse island on the left: a dark lattice window, a white roof, string lights
+    const gx = -6.9, gz = 17.2;
+    put('brick2', B(3.8, 0.12, 4.8), gx, 0.06, gz);                // island kerb
+    put('guard', B(2.8, 3.4, 3.0), gx, 1.7, gz);
+    put('glass', B(2.2, 2.2, 0.06), gx, 1.8, gz + 1.52);
+    put('glass', B(0.06, 2.2, 2.2), gx + 1.42, 1.8, gz);
+    for (let k = 1; k < 4; k++) put('iron', B(2.2, 0.05, 0.08), gx, 0.8 + k * 0.5, gz + 1.56);
+    for (let k = -1; k <= 1; k++) put('iron', B(0.05, 2.2, 0.08), gx + k * 0.7, 1.8, gz + 1.56);
+    put('white', B(4.0, 0.26, 4.2), gx, 3.6, gz);
+    for (let i = 0; i < 6; i++) put('lamp', new THREE.SphereGeometry(0.07, 6, 4), gx - 1.8 + i * 0.72, 3.38, gz + 2.1);
+    rect(gx, gz, 3.8, 4.4, 0, 4);
+    // barrier arms on orange posts: the entry arm up, the exit arm across
+    put('orange', B(0.4, 1.1, 0.4), -4.3, 0.55, ZG - 1.0);
+    put('stripe', B(0.14, 4.0, 0.14), -4.3, 2.9, ZG - 1.0, 0, 0, 0.22);
+    put('orange', B(0.4, 1.1, 0.4), 5.3, 0.55, ZG - 1.0);
+    put('stripe', B(4.4, 0.12, 0.12), 3.1, 1.05, ZG - 1.0);
+    // the pedestrian canopy and the retracted iron gate on the right
+    put('guard', B(1.6, 3.0, 2.4), 8.4, 1.5, 18.6); put('white', B(3.2, 0.24, 3.6), 8.4, 3.1, 18.6);
+    for (const [ox, oz] of [[-1.4, -1.5], [1.4, -1.5], [-1.4, 1.5], [1.4, 1.5]]) put('iron', B(0.1, 3.0, 0.1), 8.4 + ox, 1.5, 18.6 + oz);
+    rect(8.4, 18.6, 3.2, 3.6, 0, 3.2);
+    for (const x of [-4.6, 5.5]) { put('white', B(0.6, 2.5, 0.6), x, 1.25, ZG); put('lamp', new THREE.SphereGeometry(0.15, 8, 6), x, 2.62, ZG); }
     const bt = barTexture();
-    const plane = (x0, x1, h, y) => {
+    const plane = (x0, x1, h, y, dz = 0) => {
       const w = x1 - x0, t = bt.clone(); t.needsUpdate = true; t.repeat.set(w / 2.0, 1);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.3 }));
-      m.position.set((x0 + x1) / 2, y, ZG); site.add(m);
+      m.position.set((x0 + x1) / 2, y, ZG + dz); site.add(m);
     };
-    plane(5.3, 11, 2.2, 1.2);
-    for (const [x0, x1] of [[-30, -9], [11, 31]]) {
+    plane(5.8, 9.4, 2.2, 1.2, 0.25);                              // the gate leaf, slid aside
+    for (const [x0, x1] of [[-24.5, -9.6], [9.6, 24.5], [-62, -34.5], [34.5, 62]]) {
       plane(x0, x1, 1.6, 0.9);
       put('hedge', B(x1 - x0, 1.35, 1.1), (x0 + x1) / 2, 0.68, ZG - 1.1);
       for (let x = x0; x <= x1 + 0.1; x += 3) put('iron', B(0.16, 1.8, 0.16), x, 0.9, ZG);
+      put('white', B(0.4, 1.9, 0.4), x0, 0.95, ZG); put('white', B(0.4, 1.9, 0.4), x1, 0.95, ZG);
       rect((x0 + x1) / 2, ZG, x1 - x0, 0.5, 0, 1.8);
     }
     // sidewalk strip along the fence and street lamps
     flat('walk', 70, 1.3, 0, ZG + 0.9, 0.03);
-    for (const x of [-26, -14, 17, 28, -44, 44]) {
+    for (const x of [-32, -15, 16, 32, -46, 46]) {
       put('iron', new THREE.CylinderGeometry(0.07, 0.1, 5.6, 8), x, 2.8, ZG + 0.2);
       put('iron', B(1.3, 0.12, 0.2), x + 0.6, 5.6, ZG + 0.2); put('lamp', B(0.7, 0.1, 0.3), x + 1.0, 5.5, ZG + 0.2);
     }
@@ -460,7 +464,7 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
       put('bark', new THREE.CylinderGeometry(0.1, 0.17, h * 0.85, 7), x, h * 0.42, z);
       for (let i = 0; i < 4; i++) put('leaf', new THREE.IcosahedronGeometry(h * (0.15 + tr() * 0.05), 1), x + (tr() - 0.5) * 2.4, h * (0.62 + tr() * 0.32), z + (tr() - 0.5) * 2.4, 0, 0, 0, 1, 0.8, 1);
     };
-    for (const [x, z, h] of [[-20, 19.2, 8.5], [-14, 19.4, 8], [15, 19.2, 9], [22, 19.0, 8], [27, 19.3, 8.6]]) slim(x, z, h);
+    for (const [x, z, h] of [[-20, 19.4, 8.5], [-13, 19.6, 8], [14, 19.4, 9], [21, 19.2, 8], [-38, 19.3, 8.6], [38, 19.3, 8.6]]) slim(x, z, h);
     const round = (x, z, h, r) => {
       put('bark', new THREE.CylinderGeometry(0.2, 0.3, h * 0.6, 8), x, h * 0.3, z);
       for (let i = 0; i < 5; i++) put('leaf', new THREE.IcosahedronGeometry(r * (0.6 + tr() * 0.3), 1), x + (tr() - 0.5) * r, h * 0.62 + (tr() - 0.3) * r * 0.8, z + (tr() - 0.5) * r, 0, 0, 0, 1, 0.85, 1);
