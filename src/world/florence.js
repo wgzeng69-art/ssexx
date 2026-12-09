@@ -65,6 +65,9 @@ function facadeTextures() {
     // sill
     x.fillStyle = '#f4f0e4'; x.fillRect(gx - 6, gy + gh, gw + 12, 8);
     x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(gx - 6, gy + gh + 8, gw + 12, 3);
+    // floor line shadow and a groove at each balcony bay
+    x.fillStyle = 'rgba(90,78,56,0.22)'; x.fillRect(x0, y0 + cell - 3, cell, 3);
+    if (balc) { x.fillStyle = 'rgba(90,78,56,0.2)'; x.fillRect(x0, y0, 3, cell); x.fillStyle = 'rgba(255,252,240,0.35)'; x.fillRect(x0 + 3, y0, 2, cell); }
     // lit at night
     if (r() < 0.34) { e.fillStyle = r() < 0.5 ? '#ffd9a0' : '#fff0cf'; e.globalAlpha = 0.55 + r() * 0.4; e.fillRect(gx + 4, gy + 4, gw - 8, gh - 8); e.globalAlpha = 1; }
   }
@@ -164,6 +167,7 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
   const M = {
     white: std('#f1eee6', { roughness: 0.7 }),
+    cream: std('#ece2cc', { roughness: 0.75 }),
     slate: std('#575c63', { roughness: 0.9 }),
     hedge: std('#2f6a37', { roughness: 1 }),
     iron: std('#17191c', { roughness: 0.5, metalness: 0.4 }),
@@ -179,6 +183,14 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     bark: std('#6b4f3a', { roughness: 1 }),
     leaf: std('#4f8a3e', { roughness: 1 }),
     mosaic: new THREE.MeshStandardMaterial({ map: mosaicTexture(), roughness: 0.4 }),
+    brick2: std('#a98467', { roughness: 0.95 }),
+    grass: std('#4c7d3a', { roughness: 1 }),
+    water: new THREE.MeshStandardMaterial({ color: '#2aa3dc', emissive: '#0c4d78', emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.25 }),
+    cascade: new THREE.MeshStandardMaterial({ color: '#bfe6f5', roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.7 }),
+    ac: std('#bcc0c4', { roughness: 0.6 }),
+    red: new THREE.MeshStandardMaterial({ color: '#ff3b2f', emissive: '#ff1a10', emissiveIntensity: 0.9, roughness: 0.4 }),
+    steel: std('#8b9097', { roughness: 0.4, metalness: 0.6 }),
+    deep: std('#0e1419', { roughness: 0.3, metalness: 0.4 }),
   };
   (mats.townGlow ||= []).push([M.lamp, 0.2, 2.2]);
 
@@ -202,102 +214,93 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   // ---------------------------------------------------------------- towers
   const balcSlab = new THREE.BoxGeometry(3.0, 0.26, 1.55); balcSlab.translate(0, 0, 0.78);
   const balcRail = new THREE.BoxGeometry(3.0, 0.95, 0.05); balcRail.translate(0, 0.52, 1.52);
-  const balcSide = new THREE.BoxGeometry(0.05, 0.95, 1.5); balcSide.translate(1.5, 0.52, 0.78);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const acBox = new THREE.BoxGeometry(0.7, 0.62, 0.36);
+  const m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const world = (lx, lz) => florenceToWorld(lx, lz);
+  const rect = (lx, lz, w, d, yaw, h) => { const [x, z] = world(lx, lz); obstacles.push({ x, z, w, d, yaw: YAW + yaw, h: y0 + h }); };
+  const tr = rng(9);
 
-  // one tower: wall prism on an S plan, roof, balcony slabs with glass rails
-  function tower({ L, D, A, floors, x = 0, z = 0, rot = 0, cut = 0 }) {
+  // one tower: wall prism on a gently curved plan, parapet roof, plant room,
+  // balcony slabs with glass rails and air-con boxes, white end cores
+  function tower({ L, D, A, floors, x = 0, z = 0, rot = 0, balc = true, cores = [], crown = false }) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; site.add(g);
     const H = floors * FL, { front, back } = plan(L, D, A);
     const gb = new GeoBuilder();
     wallStrip(gb, front, 0, H, false); wallStrip(gb, back, 0, H, true);
     endCap(gb, front[0], back[0], 0, H, true); endCap(gb, front[N_SEG], back[N_SEG], 0, H, false);
-    // parapet and roof
     topStrip(gb, front, back, H);
     mesh(gb.build(), facade, g);
-    const roofG = new GeoBuilder();
-    const rb = [], rf = [];
+    // parapet and roof furniture
+    const roofG = new GeoBuilder(), rb = [], rf = [];
     for (let i = 0; i <= N_SEG; i++) { rf.push([front[i][0], front[i][1] + 0.18]); rb.push([back[i][0], back[i][1] - 0.18]); }
     wallStrip(roofG, rf, H, H + 1.1, false, 0.0001); wallStrip(roofG, rb, H, H + 1.1, true, 0.0001);
     topStrip(roofG, rf, rb, H + 1.1);
     endCap(roofG, rf[0], rb[0], H, H + 1.1, true); endCap(roofG, rf[N_SEG], rb[N_SEG], H, H + 1.1, false);
-    // plant room on top
-    const pr = new GeoBuilder(); pr.box(0, H + 2.6, 0, L * 0.4, 3, D * 0.55, 0, [4, 4]);
-    mesh(roofG.build(), M.white, g, false); mesh(pr.build(), M.white, g, false);
+    roofG.box(0, H + 2.4, 0, L * 0.34, 2.6, D * 0.5, 0, [4, 4]);
+    roofG.box(L * 0.22, H + 1.9, D * 0.1, 3, 1.6, 3, 0, [4, 4]);
+    mesh(roofG.build(), M.white, g, false);
+    const roofKit = [];
+    roofKit.push([steel(), 0.09, 7.5, -L * 0.1, H + 7.8, 0]);               // antenna mast
+    for (const [ox, oz] of [[-L * 0.3, 0.2], [L * 0.32, -0.3]]) roofKit.push([steel(), 0.5, 1.4, ox, H + 1.8, oz]); // tanks
+    function steel() { return M.steel; }
+    for (const [m, r, h, ox, oy, oz] of roofKit) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 8), m); c.position.set(ox, oy, oz); g.add(c); }
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), M.red); beacon.position.set(-L * 0.1, H + 11.7, 0); g.add(beacon);
+    (mats.townGlow ||= []);
+    if (crown) {                                                  // the open square frame on top of Tower 3
+      const cg = new GeoBuilder(), cx = -L * 0.3, h0 = H + 1.1;
+      cg.box(cx, h0 + 1.2, -2.4, 6, 2.4, 0.4, 0, [4, 4]); cg.box(cx, h0 + 1.2, 2.4, 6, 2.4, 0.4, 0, [4, 4]);
+      cg.box(cx - 2.8, h0 + 1.2, 0, 0.4, 2.4, 5, 0, [4, 4]); cg.box(cx + 2.8, h0 + 1.2, 0, 0.4, 2.4, 5, 0, [4, 4]);
+      mesh(cg.build(), M.white, g, false);
+    }
+    // white end cores, a little taller than the glass body, with a dark slit
+    const cg = new GeoBuilder(), sl = new GeoBuilder();
+    for (const e of cores) {
+      const ex = e * (L / 2 - 1.9), ez = A * Math.cos((2 * Math.PI * ex) / L);
+      cg.box(ex, (H + 2 * FL) / 2, ez, 3.8, H + 2 * FL, D + 0.7, 0, [4, 4]);
+      sl.box(e * (L / 2 + 0.03), (H + 1.4 * FL) / 2, A * Math.cos((2 * Math.PI * e * L / 2) / L), 0.1, H, 0.5, 0, [4, 4]);
+      for (let k = 1; k < floors + 2; k += 1) cg.box(ex, k * FL, ez, 4.0, 0.07, D + 0.8, 0, [4, 4]);
+    }
+    if (cores.length) { mesh(cg.build(), M.cream, g); mesh(sl.build(), M.glass, g, false); }
+    if (!balc) return { g, H };
     // balconies: alternate bays, every floor, both faces, angled like a sawtooth
     const nB = Math.floor(L / BAY), spots = [];
     for (let k = 0; k < nB; k++) {
       if (k % 2) continue;
       const s = -L / 2 + (k + 0.5) * BAY * (L / (nB * BAY));
-      const cz = A * Math.cos((2 * Math.PI * s) / L), sl = slopeAt(L, A, s);
-      const ang = Math.atan(sl);
+      const cz = A * Math.cos((2 * Math.PI * s) / L), ang = Math.atan(slopeAt(L, A, s));
       for (const side of [1, -1]) {
-        const zf = side > 0 ? cz + D / 2 : cz - D / 2;
-        const tilt = (k % 4 === 0 ? 1 : -1) * 0.2;
-        // facing +z for the front, -z for the back: yaw = ang (+ pi for the back)
+        const zf = side > 0 ? cz + D / 2 : cz - D / 2, tilt = (k % 4 === 0 ? 1 : -1) * 0.2;
         spots.push({ s, zf, yaw: (side > 0 ? -ang : Math.PI - ang) + tilt * side });
       }
     }
     const cnt = spots.length * (floors - 1);
-    const slabs = new THREE.InstancedMesh(balcSlab, M.white, cnt), rails = new THREE.InstancedMesh(balcRail, M.rail, cnt), sides = new THREE.InstancedMesh(balcSide, M.rail, cnt);
-    let n = 0;
+    const slabs = new THREE.InstancedMesh(balcSlab, M.white, cnt), rails = new THREE.InstancedMesh(balcRail, M.rail, cnt);
+    const acs = []; let n = 0;
     for (const b of spots) for (let f = 1; f < floors; f++) {
-      p.set(b.s, f * FL, b.zf);
-      q.setFromAxisAngle(up, b.yaw); m4.compose(p, q, sc);
-      slabs.setMatrixAt(n, m4); rails.setMatrixAt(n, m4); sides.setMatrixAt(n, m4); n++;
+      p.set(b.s, f * FL, b.zf); q.setFromAxisAngle(up, b.yaw); m4.compose(p, q, sc);
+      slabs.setMatrixAt(n, m4); rails.setMatrixAt(n++, m4);
+      if (tr() < 0.16) { m5.makeTranslation(0.95 * (tr() < 0.5 ? 1 : -1), 0.46, 1.15); acs.push(m4.clone().multiply(m5)); }
     }
-    slabs.castShadow = false; slabs.receiveShadow = true; rails.castShadow = false; rails.renderOrder = 2; sides.renderOrder = 2;
-    g.add(slabs, rails, sides);
+    slabs.castShadow = false; slabs.receiveShadow = true; rails.castShadow = false; rails.renderOrder = 2;
+    g.add(slabs, rails);
+    if (acs.length) { const am = new THREE.InstancedMesh(acBox, M.ac, acs.length); acs.forEach((m, i) => am.setMatrixAt(i, m)); g.add(am); }
     return { g, H };
   }
 
-  // Tower 2, the big central block; Towers 1 and 3 on either side leaning out
-  const L2 = 46, D2 = 11, A2 = 3.0;
-  tower({ L: L2, D: D2, A: A2, floors: 28 });
-  const FLANK = { L: 32, D: 10.5, A: 1.4 };
-  tower({ ...FLANK, floors: 27, x: -37.5, z: -2, rot: -Math.PI / 2 - 0.16 });
-  tower({ ...FLANK, floors: 28, x: 37.5, z: -2, rot: -Math.PI / 2 + 0.16 });
-
-  // collision: the three tower bodies
-  const world = (lx, lz) => florenceToWorld(lx, lz);
-  const rect = (lx, lz, w, d, yaw, h) => { const [x, z] = world(lx, lz); obstacles.push({ x, z, w, d, yaw: YAW + yaw, h: y0 + h }); };
-  rect(0, 0, L2, D2 + 2 * A2, 0, 90);
-  rect(-37.5, -2, FLANK.L, FLANK.D + 2, -Math.PI / 2 - 0.16, 90);
-  rect(37.5, -2, FLANK.L, FLANK.D + 2, -Math.PI / 2 + 0.16, 90);
-
-  // ---------------------------------------------------------------- podium
-  const POD = 4.4, PH = 5.2;
-  {
-    const { front, back } = plan(L2 + 8, D2, A2, POD);
-    // widen the podium past the tower ends
-    const slate = new GeoBuilder(), frontL = front, pb = back;
-    // the podium plan uses the tower's S, stretched over the longer span
-    wallStrip(slate, frontL, 0, PH, false, 0.0001); topStrip(slate, frontL, pb, PH);
-    endCap(slate, frontL[0], pb[0], 0, PH, true); endCap(slate, frontL[N_SEG], pb[N_SEG], 0, PH, false);
-    mesh(slate.build(), M.slate);
-    // blue mosaic band and the planter hedge along the top
-    const band = new GeoBuilder();
-    wallStrip(band, frontL.map(([s, z]) => [s, z + 0.03]), 3.6, 4.5, false, 0.0001);
-    mesh(band.build(), M.mosaic, site, false);
-    const hf = frontL.map(([s, z]) => [s, z - 0.1]), hb = frontL.map(([s, z]) => [s, z - 1.4]);
-    const hed = new GeoBuilder();
-    wallStrip(hed, hf, PH, PH + 1.0, false, 0.0001); wallStrip(hed, hb, PH, PH + 1.0, true, 0.0001); topStrip(hed, hf, hb, PH + 1.0);
-    endCap(hed, hf[0], hb[0], PH, PH + 1.0, true); endCap(hed, hf[N_SEG], hb[N_SEG], PH, PH + 1.0, false);
-    mesh(hed.build(), M.hedge, site, false);
-    // collision: the wall either side of the lobby
-    for (const sx of [-1, 1]) rect(sx * 14.5, 10.5, 17, 4, 0, PH);
-    // the sign: white letters on the slate, left of the lobby, bent to follow the wall
-    {
-      const sg = new GeoBuilder(), S0 = -26, S1 = -9.5, n = 16, LP = L2 + 8;
-      for (let i = 0; i <= n; i++) {
-        const sx = S0 + ((S1 - S0) * i) / n, zf = A2 * Math.cos((2 * Math.PI * sx) / LP) + D2 / 2 + POD + 0.07, sl = slopeAt(LP, A2, sx), nl = Math.hypot(sl, 1);
-        sg.vert(sx, 1.7, zf, i / n, 0, -sl / nl, 0, 1 / nl); sg.vert(sx, 3.7, zf, i / n, 1, -sl / nl, 0, 1 / nl);
-      }
-      for (let i = 0; i < n; i++) sg.quad(i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1);
-      const sm = new THREE.Mesh(sg.build(), new THREE.MeshBasicMaterial({ map: signTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-      sm.renderOrder = 3; site.add(sm);
-    }
-  }
+  // Tower 2: two wings splayed from a joined back core around the pool court;
+  // Towers 1 and 3 either side, leaning out (the developer's site plan)
+  const WING = { L: 34, D: 10.5, A: 0.8 }, FL1 = { L: 30, D: 10, A: 1.0 };
+  const WA = 0.339, FA = 0.28;
+  tower({ ...WING, floors: 28, x: -13.7, z: 1.5, rot: -Math.PI / 2 - WA, cores: [1] });
+  tower({ ...WING, floors: 28, x: 13.7, z: 1.5, rot: -Math.PI / 2 + WA, cores: [1] });
+  tower({ L: 24, D: 7, A: 0, floors: 28, x: 0, z: -12.5, balc: false });
+  tower({ ...FL1, floors: 27, x: -37, z: 0, rot: -Math.PI / 2 - FA, cores: [1, -1] });
+  tower({ ...FL1, floors: 24, x: 37, z: 0, rot: -Math.PI / 2 + FA, cores: [-1], crown: true });
+  rect(-13.7, 1.5, WING.L, WING.D + 2, -Math.PI / 2 - WA, 90);
+  rect(13.7, 1.5, WING.L, WING.D + 2, -Math.PI / 2 + WA, 90);
+  rect(0, -12.5, 24, 7, 0, 90);
+  rect(-37, 0, FL1.L, FL1.D + 2, -Math.PI / 2 - FA, 80);
+  rect(37, 0, FL1.L, FL1.D + 2, -Math.PI / 2 + FA, 75);
 
   // small props are baked into one mesh per material
   const bake = {};
@@ -310,80 +313,173 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     (bake[key] ||= []).push(g.index ? g.toNonIndexed() : g);
   };
   const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const flat = (key, w, d, x, z, y, ry = 0) => put(key, new THREE.PlaneGeometry(w, d), x, y, z, ry, -Math.PI / 2);
 
-  // ---------------------------------------------------------------- lobby
+  // ---------------------------------------------------------------- the central spine: glass slit and the arch at the foot of the V
   {
-    // white grooved piers, a cantilever slab with a glass-railed terrace, dark glazing behind
-    const zw = A2 + D2 / 2 + POD;                             // podium face at the lobby
-    put('glass', B(14, 4.6, 0.2), 0, 2.5, zw + 0.15);
-    put('lamp', B(13.6, 0.14, 0.12), 0, 4.8, zw + 0.3);
-    for (const x of [-7.4, -2.5, 2.5, 7.4]) {
-      put('white', B(1.7, 9.2, 1.7), x, 4.6, zw + 2.3);
-      for (let k = 1; k < 8; k++) put('slate', B(1.74, 0.05, 1.74), x, k * 1.1, zw + 2.3);
+    const zc = -12.5 + 3.5 + 0.05;                              // front face of the back core
+    put('deep', B(2.6, 28 * FL, 0.5), 0, 14 * FL, zc + 0.15);
+    for (let k = 1; k < 28; k++) put('white', B(2.7, 0.08, 0.55), 0, k * FL, zc + 0.16);
+    const R = 4.3, hS = 3.8, T = 0.9;
+    const outer = new THREE.Shape(); outer.moveTo(-R - 0.9, 0); outer.lineTo(-R - 0.9, hS); outer.absarc(0, hS, R + 0.9, Math.PI, 0, true); outer.lineTo(R + 0.9, 0); outer.lineTo(-R - 0.9, 0);
+    const hole = new THREE.Path(); hole.moveTo(-R, 0); hole.lineTo(-R, hS); hole.absarc(0, hS, R, Math.PI, 0, true); hole.lineTo(R, 0); hole.lineTo(-R, 0);
+    outer.holes.push(hole);
+    put('white', new THREE.ExtrudeGeometry(outer, { depth: T, bevelEnabled: false }), 0, 0, zc + 0.2);
+    const fill = new THREE.Shape(); fill.moveTo(-R, 0); fill.lineTo(-R, hS); fill.absarc(0, hS, R, Math.PI, 0, true); fill.lineTo(R, 0); fill.lineTo(-R, 0);
+    put('glass', new THREE.ShapeGeometry(fill), 0, 0, zc + 0.35);
+    for (let k = -3; k <= 3; k++) put('iron', B(0.06, 7.6, 0.08), k * 1.1, 3.8, zc + 0.4);
+  }
+
+  // ---------------------------------------------------------------- pool court between the wings
+  const wall = (x) => 15.0 - 3.0 * Math.pow(x / 13, 2);          // the front arc wall bulges to the street
+  {
+    flat('brick', 26, 24, 0, 6, 0.02);
+    flat('brick2', 12, 12, 0, 7.5, 0.03);
+    put('white', B(9.6, 0.25, 9.6), 0, 0.13, 6.6);               // coping
+    flat('water', 8.6, 8.6, 0, 6.6, 0.28);
+    for (const sx of [-1, 1]) {                                   // pool-in lounges either side: dark glass, white roof
+      put('glass', B(3.4, 2.6, 4.6), sx * 7.4, 1.3, 7.2); put('white', B(4.0, 0.25, 5.2), sx * 7.4, 2.75, 7.2);
+      for (let k = -1; k <= 1; k++) put('iron', B(0.05, 2.6, 0.06), sx * 7.4 - sx * 1.72, 1.3, 7.2 + k * 1.5);
     }
-    put('white', B(18, 0.8, 4.4), 0, 9.5, zw + 1.9);
-    put('rail', B(18, 1.1, 0.05), 0, 10.45, zw + 4.0);
-    put('white', B(15, 0.6, 0.9), 0, 0.3, zw + 5.6);
-    put('hedge', B(14.5, 0.5, 0.6), 0, 0.85, zw + 5.6);
-    for (const x of [-7.4, -2.5, 2.5, 7.4]) rect(x, zw + 2.3, 1.8, 1.8, 0, 10);
+    // cascading water feature along the front edge
+    put('white', B(10, 1.0, 0.8), 0, 0.5, 11.4);
+    put('cascade', new THREE.PlaneGeometry(9.4, 1.0), 0, 0.55, 11.82);
+    for (let k = 0; k < 6; k++) put('white', B(1.6, 0.14, 1.2), -4 + k * 1.6, 0.12 + (k % 2) * 0.08, 5.0 + k * 0.5 - 1.2);
+    // loungers and little planters round the pool
+    for (let k = 0; k < 6; k++) { put('white', B(0.7, 0.22, 1.9), -4.2 + k * 1.7, 0.35, 1.7); }
+    for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) put('hedge', new THREE.SphereGeometry(0.55, 8, 6), sx * 5.6, 0.45, 2.6 + k * 1.9);
+  }
+
+  // ---------------------------------------------------------------- the curved slate wall, mosaic band, hedge and sign
+  const PH = 4.6;
+  {
+    const front = [], back = [];
+    for (let i = 0; i <= N_SEG; i++) { const x = -13 + (26 * i) / N_SEG; front.push([x, wall(x)]); back.push([x, wall(x) - 1.3]); }
+    const slate = new GeoBuilder();
+    wallStrip(slate, front, 0, PH, false, 0.0001); wallStrip(slate, back, 0, PH, true, 0.0001); topStrip(slate, front, back, PH);
+    endCap(slate, front[0], back[0], 0, PH, true); endCap(slate, front[N_SEG], back[N_SEG], 0, PH, false);
+    mesh(slate.build(), M.slate);
+    const band = new GeoBuilder();
+    wallStrip(band, front.map(([x, z]) => [x, z + 0.03]), 3.4, 4.2, false, 0.0001);
+    mesh(band.build(), M.mosaic, site, false);
+    const hf = front.map(([x, z]) => [x, z - 0.1]), hb = front.map(([x, z]) => [x, z - 1.2]), hed = new GeoBuilder();
+    wallStrip(hed, hf, PH, PH + 0.95, false, 0.0001); wallStrip(hed, hb, PH, PH + 0.95, true, 0.0001); topStrip(hed, hf, hb, PH + 0.95);
+    endCap(hed, hf[0], hb[0], PH, PH + 0.95, true); endCap(hed, hf[N_SEG], hb[N_SEG], PH, PH + 0.95, false);
+    mesh(hed.build(), M.hedge, site, false);
+    rect(-6, 13, 14, 2.4, 0, PH); rect(6, 13, 14, 2.4, 0, PH);
+    // THE FLORENCE, white letters bent along the wall
+    const sg = new GeoBuilder(), S0 = -4.2, S1 = 8.0, n = 24;
+    for (let i = 0; i <= n; i++) {
+      const sx = S0 + ((S1 - S0) * i) / n, zf = wall(sx) + 0.07, sl = (-6 * sx) / 169, nl = Math.hypot(sl, 1);
+      sg.vert(sx, 1.2, zf, i / n, 0, -sl / nl, 0, 1 / nl); sg.vert(sx, 3.1, zf, i / n, 1, -sl / nl, 0, 1 / nl);
+    }
+    for (let i = 0; i < n; i++) sg.quad(i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1);
+    const sm = new THREE.Mesh(sg.build(), new THREE.MeshBasicMaterial({ map: signTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    sm.renderOrder = 3; site.add(sm);
+  }
+
+  // ---------------------------------------------------------------- tip lobbies: grooved white piers, dark glazing, a glass-railed terrace
+  {
+    for (const sx of [-1, 1]) {
+      const lg = new THREE.Group(); lg.position.set(sx * 19.6, 0, 17.4); lg.rotation.y = sx * WA; site.add(lg);
+      const lp = (key, geo, x, y, z) => { const m = new THREE.Mesh(geo, M[key]); m.position.set(x, y, z); m.castShadow = key !== 'glass' && key !== 'rail'; m.receiveShadow = true; if (key === 'rail') m.renderOrder = 2; lg.add(m); return m; };
+      lp('glass', B(9.6, 4.6, 0.2), 0, 2.5, 0.4);
+      lp('lamp', B(9.2, 0.14, 0.12), 0, 4.8, 0.55);
+      for (const x of [-4.2, 0, 4.2]) {
+        lp('white', B(1.6, 9.2, 1.6), x, 4.6, 1.9);
+        for (let k = 1; k < 8; k++) lp('slate', B(1.64, 0.05, 1.64), x, k * 1.1, 1.9);
+      }
+      lp('white', B(11, 0.8, 3.6), 0, 9.5, 1.6);
+      if (sx > 0) { lp('rail', B(11, 1.1, 0.05), 0, 10.45, 3.4); lp('rail', B(0.05, 1.1, 3.4), -5.5, 10.45, 1.7); lp('rail', B(0.05, 1.1, 3.4), 5.5, 10.45, 1.7); }
+      lp('white', B(9.4, 0.5, 0.8), 0, 0.25, 3.3); lp('hedge', B(9, 0.5, 0.55), 0, 0.72, 3.3);
+      for (const x of [-4.2, 0, 4.2]) { const [wx, wz] = world(sx * 19.6 + Math.cos(sx * WA) * x + Math.sin(sx * WA) * 1.9, 17.4 - Math.sin(sx * WA) * x + Math.cos(sx * WA) * 1.9); obstacles.push({ x: wx, z: wz, w: 1.8, d: 1.8, yaw: YAW, h: y0 + 10 }); }
+    }
   }
 
   // ---------------------------------------------------------------- the drive in
+  const ZG = 21.0;                                                // the fence and gate line
   {
-    const ZG = 19.4;                                          // the fence and gate line
-    put('asphalt', new THREE.PlaneGeometry(8, 15), 0.5, 0.045, ZG - 1.5, 0, -Math.PI / 2);
-    put('brick', new THREE.PlaneGeometry(44, 10.5), 0, 0.02, 13.3, 0, -Math.PI / 2);
-    // round drop-off courts between the towers
+    flat('asphalt', 8, 8.2, 0.5, 19.3, 0.045);
+    flat('brick', 60, 9.6, 0, 16.4, 0.025);                       // forecourt under the tips
+    flat('brick2', 18, 4.2, 0, 16.4, 0.032);
     for (const sx of [-1, 1]) {
-      put('brick', new THREE.CircleGeometry(4.6, 28), sx * 27.5, 0.03, 9, 0, -Math.PI / 2);
-      put('hedge', new THREE.CylinderGeometry(1.8, 1.8, 0.5, 20), sx * 27.5, 0.28, 9);
+      // round drop-off courts between the wings and the outer towers
+      put('brick2', new THREE.CircleGeometry(5.4, 32), sx * 29.5, 0.03, 11, 0, -Math.PI / 2);
+      put('brick', new THREE.CircleGeometry(4.2, 32), sx * 29.5, 0.04, 11, 0, -Math.PI / 2);
+      put('hedge', new THREE.CylinderGeometry(1.7, 1.7, 0.45, 20), sx * 29.5, 0.27, 11);
+      for (let k = 0; k < 7; k++) { const a = k * 0.9; put('hedge', new THREE.SphereGeometry(0.5, 8, 6), sx * 29.5 + Math.cos(a) * 1.5, 0.75, 11 + Math.sin(a) * 1.5); }
+      flat('brick', 14, 5.0, sx * 21.6, 13.6, 0.026);
+      // lawns on the street side of the outer towers and behind
+      flat('grass', 30, 9, sx * 46, 13.2, 0.012); flat('grass', 40, 14, sx * 40, -22, 0.012);
+      flat('grass', 18, 40, sx * 58, 0, 0.012); flat('grass', 36, 14, sx * 20, -22, 0.012);
+      // low box hedges and shrubs along the lawns
+      for (let k = 0; k < 6; k++) put('hedge', new THREE.SphereGeometry(0.75, 8, 6), sx * (35 + k * 4.2), 0.6, 18.4);
     }
-    // guardhouse with a dark lattice window and string lights
-    const gx = -7.2, gz = 16.2;
-    put('guard', B(5, 3.6, 3.6), gx, 1.8, gz);
-    put('glass', B(3.8, 2.3, 0.06), gx, 1.9, gz + 1.82);
-    for (let k = 1; k < 4; k++) put('iron', B(3.8, 0.05, 0.08), gx, 0.9 + k * 0.5, gz + 1.86);
-    for (let k = -2; k <= 2; k++) put('iron', B(0.05, 2.3, 0.08), gx + k * 0.75, 1.9, gz + 1.86);
-    put('white', B(6.4, 0.28, 4.8), gx, 3.75, gz);
-    for (let i = 0; i < 7; i++) put('lamp', new THREE.SphereGeometry(0.07, 6, 4), gx - 3 + i, 3.5, gz + 2.5);
-    rect(gx, gz, 6.2, 4.6, 0, 4);
-    // barrier arm raised on an orange post
-    put('orange', B(0.45, 1.1, 0.45), -3.6, 0.55, ZG - 1.2);
-    put('stripe', B(0.14, 4.4, 0.14), -3.6, 3.2, ZG - 1.2, 0, 0, 0.2);
+    flat('grass', 4, 6, 0, -19, 0.012);
+    // guardhouse with a dark lattice window, a stripe of white trim and string lights
+    const gx = -7.6, gz = 18.2;
+    put('guard', B(5, 3.6, 3.4), gx, 1.8, gz);
+    put('glass', B(3.9, 2.3, 0.06), gx, 1.9, gz + 1.72);
+    put('glass', B(0.06, 2.3, 2.6), gx + 2.52, 1.9, gz);
+    for (let k = 1; k < 4; k++) put('iron', B(3.9, 0.05, 0.08), gx, 0.9 + k * 0.5, gz + 1.76);
+    for (let k = -2; k <= 2; k++) put('iron', B(0.05, 2.3, 0.08), gx + k * 0.78, 1.9, gz + 1.76);
+    put('white', B(6.4, 0.28, 4.6), gx, 3.75, gz);
+    for (let i = 0; i < 8; i++) put('lamp', new THREE.SphereGeometry(0.07, 6, 4), gx - 3.2 + i * 0.9, 3.5, gz + 2.3 + Math.sin(i * 0.9) * 0.06);
+    rect(gx, gz, 6.2, 4.4, 0, 4);
+    // the exit booth on the far side of the gate
+    put('guard', B(2.6, 3.2, 2.6), 9.6, 1.6, 18.8); put('glass', B(2.0, 1.9, 0.06), 9.6, 1.8, 20.12); put('white', B(3.4, 0.24, 3.4), 9.6, 3.3, 18.8);
+    rect(9.6, 18.8, 3.2, 3.2, 0, 3.5);
+    // barrier arm raised on an orange post, and a second, lowered one on the exit lane
+    put('orange', B(0.45, 1.1, 0.45), -4.0, 0.55, ZG - 1.6);
+    put('stripe', B(0.14, 4.4, 0.14), -4.0, 3.0, ZG - 1.6, 0, 0, 0.22);
+    put('orange', B(0.4, 1.0, 0.4), 6.6, 0.5, ZG - 1.6);
+    put('stripe', B(3.2, 0.12, 0.12), 8.2, 1.05, ZG - 1.6);
     // gate posts and the retracted iron gate
-    for (const x of [-4.6, 4.8]) put('white', B(0.6, 2.5, 0.6), x, 1.25, ZG);
+    for (const x of [-4.8, 5.0]) { put('white', B(0.6, 2.5, 0.6), x, 1.25, ZG); put('lamp', new THREE.SphereGeometry(0.15, 8, 6), x, 2.62, ZG); }
     const bt = barTexture();
     const plane = (x0, x1, h, y) => {
       const w = x1 - x0, t = bt.clone(); t.needsUpdate = true; t.repeat.set(w / 2.0, 1);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.3 }));
       m.position.set((x0 + x1) / 2, y, ZG); site.add(m);
     };
-    plane(5.1, 10, 2.2, 1.2);                                   // the gate, slid aside
-    for (const [x0, x1] of [[-26, -8.8], [10, 27]]) {          // the fence with its hedge behind
+    plane(5.3, 11, 2.2, 1.2);
+    for (const [x0, x1] of [[-30, -9], [11, 31]]) {
       plane(x0, x1, 1.6, 0.9);
       put('hedge', B(x1 - x0, 1.35, 1.1), (x0 + x1) / 2, 0.68, ZG - 1.1);
       for (let x = x0; x <= x1 + 0.1; x += 3) put('iron', B(0.16, 1.8, 0.16), x, 0.9, ZG);
       rect((x0 + x1) / 2, ZG, x1 - x0, 0.5, 0, 1.8);
     }
-    // slim, sparse trees along the fence
-    const tr = rng(9);
-    for (const [x, z, h] of [[-19, 17.6, 8.5], [14, 17.8, 9], [21, 17.4, 8], [-12.5, 18.4, 8], [25, 17.8, 8.6]]) {
+    // sidewalk strip along the fence and street lamps
+    flat('walk', 70, 1.3, 0, ZG + 0.9, 0.03);
+    for (const x of [-26, -14, 17, 28, -44, 44]) {
+      put('iron', new THREE.CylinderGeometry(0.07, 0.1, 5.6, 8), x, 2.8, ZG + 0.2);
+      put('iron', B(1.3, 0.12, 0.2), x + 0.6, 5.6, ZG + 0.2); put('lamp', B(0.7, 0.1, 0.3), x + 1.0, 5.5, ZG + 0.2);
+    }
+    // slim sparse trees along the fence, round trees round the back and sides
+    const slim = (x, z, h) => {
       put('bark', new THREE.CylinderGeometry(0.1, 0.17, h * 0.85, 7), x, h * 0.42, z);
       for (let i = 0; i < 4; i++) put('leaf', new THREE.IcosahedronGeometry(h * (0.15 + tr() * 0.05), 1), x + (tr() - 0.5) * 2.4, h * (0.62 + tr() * 0.32), z + (tr() - 0.5) * 2.4, 0, 0, 0, 1, 0.8, 1);
-    }
+    };
+    for (const [x, z, h] of [[-20, 19.2, 8.5], [-14, 19.4, 8], [15, 19.2, 9], [22, 19.0, 8], [27, 19.3, 8.6]]) slim(x, z, h);
+    const round = (x, z, h, r) => {
+      put('bark', new THREE.CylinderGeometry(0.2, 0.3, h * 0.6, 8), x, h * 0.3, z);
+      for (let i = 0; i < 5; i++) put('leaf', new THREE.IcosahedronGeometry(r * (0.6 + tr() * 0.3), 1), x + (tr() - 0.5) * r, h * 0.62 + (tr() - 0.3) * r * 0.8, z + (tr() - 0.5) * r, 0, 0, 0, 1, 0.85, 1);
+    };
+    for (let k = -5; k <= 5; k++) round(k * 11 + (k % 2) * 3, -27 - (k % 3) * 2, 9 + (k % 2) * 2, 3.6);
+    for (const sx of [-1, 1]) for (let k = 0; k < 6; k++) round(sx * (60 + (k % 2) * 2.5), -18 + k * 8, 8.5 + (k % 3), 3.4);
   }
   for (const [k, list] of Object.entries(bake)) {
     const m = new THREE.Mesh(mergeGeometries(list, false), M[k]);
-    m.castShadow = !['asphalt', 'brick', 'glass', 'rail'].includes(k); m.receiveShadow = true;
-    if (k === 'rail') m.renderOrder = 2;
+    m.castShadow = !['asphalt', 'brick', 'brick2', 'glass', 'rail', 'water', 'grass', 'walk', 'cascade', 'deep'].includes(k); m.receiveShadow = k !== 'lamp';
+    if (k === 'rail' || k === 'cascade') m.renderOrder = 2;
     site.add(m);
   }
 
-  // ---------------------------------------------------------------- a plinth under everything, so a slope never shows daylight
+  // a plinth under everything, so a slope never shows daylight
   {
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(124, 3, 56), M.walk);
-    plinth.position.set(0, -1.53, 3); plinth.receiveShadow = true; site.add(plinth);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(128, 3, 48), M.walk);
+    plinth.position.set(0, -1.53, -1); plinth.receiveShadow = true; site.add(plinth);
   }
-  console.info('florence: three towers, podium, lobby and gate built');
+  console.info('florence: V wings, pool court, lobbies, gate and grounds built');
   return site;
 }
