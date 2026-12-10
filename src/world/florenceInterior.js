@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import MODELS from './florenceModels.js';
 
 // Inside The Florence: the ground-floor lobby of the central back core (through
 // the arch at the foot of the V) and a furnished unit on the 22nd floor, reached
@@ -134,6 +136,7 @@ export function buildInterior(site, y0, rect) {
   // ============================================================ the lobby
   {
     const L = LOBBY, yF = 0.05, yC = L.h, cx = (L.x0 + L.x1) / 2, cz = (L.z0 + L.z1) / 2;
+    box('blue', 4.2, 0.02, 2.6, -6.4, yF, -10.9);                          // lounge rug
     floorCeil('marble', L.x0, L.x1, L.z0, L.z1, yF, yC, [6, 3]);
     room(L, yF, 'panel', 1);
     // ceiling light strips
@@ -142,37 +145,11 @@ export function buildInterior(site, y0, rect) {
     box('dark', L.x1 - L.x0, 0.3, 0.12, cx, yC - 0.3, L.z1);
     for (let k = -3; k <= 3; k++) if (Math.abs(k) > 1) box('dark', 0.07, yC - 0.3, 0.1, k * 3.3, yF, L.z1);
     box('dark', 0.1, yC - 0.3, 0.12, -1.85, yF, L.z1); box('dark', 0.1, yC - 0.3, 0.12, 1.85, yF, L.z1);
-    // reception: a curved-ish desk of three stone-topped wood boxes under THE FLORENCE
-    const dz = -13.3;
-    box('wood', 5.4, 1.05, 0.7, -6.4, yF, dz); box('top', 5.7, 0.07, 0.95, -6.4, yF + 1.05, dz);
-    box('wood', 0.7, 1.05, 2.2, -9.15, yF, dz - 1.1); box('top', 0.95, 0.07, 2.5, -9.15, yF + 1.05, dz - 1.1);
-    box('wood', 0.7, 1.05, 2.2, -3.65, yF, dz - 1.1); box('top', 0.95, 0.07, 2.5, -3.65, yF + 1.05, dz - 1.1);
-    box('dark', 0.55, 0.38, 0.05, -6.8, yF + 1.12, dz + 0.1);              // a monitor
     wallPlane('sign', 7.2, 0.9, -6.4, 2.2, L.z0 + 0.02, 0);
     box('brass', 7.4, 0.04, 0.03, -6.4, 3.12, L.z0 + 0.03);
     // a wood slat feature wall behind the sign
     box('wood', 7.6, 3.1, 0.06, -6.4, yF, L.z0 + 0.04);
     wallPlane('sign', 7.2, 0.9, -6.4, 1.9, L.z0 + 0.075, 0);
-    // elevator bank on the back wall: four steel doors with floor indicators
-    for (let i = 0; i < 4; i++) {
-      const ex = 2.2 + i * 2.3;
-      box('steel', 1.5, 2.45, 0.08, ex, yF, L.z0 + 0.05); box('dark', 0.03, 2.45, 0.1, ex, yF, L.z0 + 0.06);
-      box('brass', 1.74, 0.07, 0.12, ex, yF + 2.45, L.z0 + 0.06); box('brass', 0.07, 2.52, 0.12, ex - 0.82, yF, L.z0 + 0.06); box('brass', 0.07, 2.52, 0.12, ex + 0.82, yF, L.z0 + 0.06);
-      wallPlane('ind', 0.5, 0.25, ex, 2.7, L.z0 + 0.04, 0);
-    }
-    box('brass', 0.12, 0.3, 0.05, 1.05, yF + 1.1, L.z0 + 0.05); box('brass', 0.12, 0.3, 0.05, 10.2, yF + 1.1, L.z0 + 0.05);
-    // lounge: two sofas and a low table on a rug, an armchair, plants
-    box('blue', 4.2, 0.02, 2.6, -6.4, yF, -10.9);
-    sofa('sofa', -7.2, yF, -10.2, Math.PI, 2.4); sofa('sofa', -7.2, yF, -11.7, 0, 2.4);
-    box('top', 1.2, 0.04, 0.7, -7.2, yF + 0.36, -10.95); box('white', 0.1, 0.36, 0.1, -7.7, yF, -10.95); box('white', 0.1, 0.36, 0.1, -6.7, yF, -10.95);
-    sofa('sofa2', -4.4, yF, -10.95, -Math.PI / 2, 1.1);
-    sofa('sofa2', 6.6, yF, -11.6, Math.PI, 1.8); box('top', 0.9, 0.04, 0.6, 6.6, yF + 0.36, -10.4); box('white', 0.1, 0.36, 0.1, 6.2, yF, -10.4); box('white', 0.1, 0.36, 0.1, 7.0, yF, -10.4);
-    plant(-10.7, yF, -10.0, 1.4); plant(10.7, yF, -10.0, 1.4); plant(-10.7, yF, -14.8, 1.2); plant(-1.2, yF, -14.8, 1.2); plant(11.0, yF, -14.8, 1.2);
-    // the security desk by the door and the mailboxes
-    box('wood', 2.0, 1.0, 0.6, 3.4, yF, -10.0); box('top', 2.2, 0.06, 0.8, 3.4, yF + 1.0, -10.0);
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) box('steel', 0.34, 0.26, 0.04, 8.2 + i * 0.4, yF + 0.9 + j * 0.3, L.z0 + 0.04) && 0;
-    // pendant globe lights along the middle
-    for (const px of [-8, -3.5, 3.5, 8.5]) { put('lamp', new THREE.SphereGeometry(0.22, 10, 8), px, yC - 0.9, -12.4); box('dark', 0.015, 0.9, 0.015, px, yC - 0.9, -12.4); }
   }
 
   // ============================================================ the unit, 22nd floor
@@ -189,36 +166,62 @@ export function buildInterior(site, y0, rect) {
     // the front door on the back wall, with a shoe cabinet and mirror
     wallPlane('door', 0.95, 2.1, DOOR[0], yF, U.z0 + 0.03, 0);
     box('brass', 1.15, 0.05, 0.05, DOOR[0], yF + 2.1, U.z0 + 0.04); box('brass', 0.05, 2.1, 0.05, DOOR[0] - 0.55, yF, U.z0 + 0.04); box('brass', 0.05, 2.1, 0.05, DOOR[0] + 0.55, yF, U.z0 + 0.04);
-    box('wood', 1.4, 0.9, 0.35, -8.0, yF, U.z0 + 0.2);
     // ceiling lamps
     for (const [lx, lz] of [[-8.5, -12.5], [-6.5, -11.2], [-2.8, -12.4]]) put('lamp', new THREE.CylinderGeometry(0.28, 0.28, 0.05, 14), lx, yC - 0.03, lz);
-    // kitchen run along the back wall (left), island, fridge
-    box('white', 3.0, 0.9, 0.62, -9.5, yF, U.z0 + 0.34); box('top', 3.0, 0.05, 0.66, -9.5, yF + 0.9, U.z0 + 0.36);
-    box('white', 3.0, 0.7, 0.35, -9.5, yF + 1.55, U.z0 + 0.2);
-    box('steel', 0.8, 1.9, 0.7, -11.0, yF, U.z0 + 0.4); box('steel', 0.6, 0.02, 0.5, -9.9, yF + 0.95, U.z0 + 0.4);
-    box('white', 0.1, 1.0, 0.0, 0, yF, 0) && 0;
-    // dining table and four chairs near the glass
-    box('wood', 1.6, 0.06, 0.9, -8.7, yF + 0.72, -10.9); for (const [tx, tz] of [[-9.4, -10.4], [-8.0, -10.4], [-9.4, -11.4], [-8.0, -11.4]]) { box('wood', 0.04, 0.72, 0.04, tx, yF, tz); }
-    for (const [cx2, cz2, ry] of [[-9.3, -10.05, 0], [-8.1, -10.05, 0], [-9.3, -11.75, Math.PI], [-8.1, -11.75, Math.PI]]) { box('white', 0.42, 0.06, 0.42, cx2, yF + 0.45, cz2, ry); box('white', 0.42, 0.45, 0.05, cx2, yF + 0.45, cz2 + (ry ? 0.2 : -0.2), ry); box('wood', 0.05, 0.45, 0.05, cx2, yF, cz2); }
-    // living: TV on the left wall, sofa facing it, rug and a floor lamp; the divider side is the bedroom
-    box('blue', 1.9, 0.02, 2.4, -9.2, yF, -13.2 + 0) && 0;
-    box('wood', 0.4, 0.45, 2.2, U.x0 + 0.22, yF, -13.4); box('tv', 0.05, 0.78, 1.5, U.x0 + 0.1, yF + 0.9, -13.4);
-    sofa('sofa', -6.9, yF, -13.4, -Math.PI / 2, 2.5);
-    box('top', 0.8, 0.04, 0.8, -8.6, yF + 0.38, -13.4);
-    box('blue', 2.2, 0.02, 3.0, -8.4, yF, -13.4);
-    plant(-10.7, yF, -14.9, 1.2);
-    // bedroom: bed with a headboard on the back wall, side tables, wardrobe on the right wall
-    box('bed', 1.7, 0.45, 2.1, -2.5, yF, -14.4); box('white', 1.8, 0.12, 2.2, -2.5, yF + 0.4, -14.4);
-    box('blue', 1.75, 0.08, 1.2, -2.5, yF + 0.52, -13.9); box('white', 0.6, 0.12, 0.38, -3.0, yF + 0.55, -15.0); box('white', 0.6, 0.12, 0.38, -2.0, yF + 0.55, -15.0);
-    box('wood', 2.3, 1.1, 0.1, -2.5, yF, U.z0 + 0.07);
-    box('wood', 0.45, 0.5, 0.4, -3.65, yF, -15.1); box('wood', 0.45, 0.5, 0.4, -1.35, yF, -15.1);
-    box('wood', 0.6, 2.3, 2.4, U.x1 - 0.32, yF, -12.0); box('dark', 0.03, 1.8, 0.03, U.x1 - 0.63, yF + 0.3, -12.0);
-    plant(-4.3, yF, -9.9, 1.0);
     // sheer curtains hanging inside the glass, and a sliding-door frame
     box('dark', U.x1 - U.x0, 0.06, 0.06, (U.x0 + U.x1) / 2, yC - 0.06, U.z1 - 0.04);
     box('dark', 0.06, U.h, 0.06, U.x0 + 0.05, yF, U.z1 - 0.04); box('dark', 0.06, U.h, 0.06, U.x1 - 0.05, yF, U.z1 - 0.04);
     box('dark', 0.05, U.h - 0.1, 0.05, -4.8, yF, U.z1 - 0.04); box('dark', 0.05, U.h - 0.1, 0.05, -8.2, yF, U.z1 - 0.04);
     put('glassy', new THREE.PlaneGeometry(U.x1 - U.x0, U.h), (U.x0 + U.x1) / 2, yF + U.h / 2, U.z1 - 0.02);
+  }
+
+  // ---------------------------------------------------------------- the Blender furniture (placed once the GLB has parsed)
+  const yUp = yU, yL = 0.05, A = Math.PI;
+  const FURN = [
+    // lobby: reception desk, elevators, lounges, chandeliers, plants
+    ['reception', -6.4, yL, -14.5, 0, 1.8, 1, 1], ['reception', 3.4, yL, -9.4, A, 0.6, 1, 0.6],
+    ...[0, 1, 2, 3].map((i) => ['elevator', 2.2 + i * 2.3, yL, -15.4, 0, 1, 1, 1]),
+    ['sofa', -7.2, yL, -10.2, A], ['sofa', -7.2, yL, -11.9, 0], ['coffee_table', -7.2, yL, -11.05, 0], ['armchair', -4.4, yL, -11.0, -Math.PI / 2],
+    ['sofa_tan', 6.6, yL, -11.7, 0], ['coffee_table', 6.6, yL, -10.4, 0, 0.8, 1, 0.8], ['bench', 9.4, yL, -10.4, 0],
+    ['chandelier', 0, yL + LOBBY.h - 0.95, -12.4, 0, 1.3, 1.3, 1.3], ['pendant', -8.5, yL + LOBBY.h - 0.95, -12.5], ['pendant', 8.5, yL + LOBBY.h - 0.95, -12.5],
+    ['plant', -10.7, yL, -10.0], ['plant', 10.7, yL, -10.0], ['plant', -10.7, yL, -14.7], ['plant', -1.2, yL, -14.7], ['plant', 11.0, yL, -14.7], ['plant_small', 2.4, yL + 1.05, -9.9, 0, 1, 1, 1],
+    // unit 2208: kitchen, dining, living, bedroom
+    ['kitchen', -9.2, yUp, -15.12, 0], ['fridge', -11.05, yUp, -15.05, 0],
+    ['dining_table', -8.7, yUp, -10.9, 0], ['dining_chair', -9.3, yUp, -10.1, A], ['dining_chair', -8.1, yUp, -10.1, A], ['dining_chair', -9.3, yUp, -11.7, 0], ['dining_chair', -8.1, yUp, -11.7, 0],
+    ['tv_console', -11.1, yUp, -13.4, Math.PI / 2], ['sofa', -6.9, yUp, -13.4, -Math.PI / 2], ['coffee_table', -8.6, yUp, -13.4, 0, 0.8, 1, 0.8], ['floor_lamp', -7.1, yUp, -15.0, 0],
+    ['armchair', -9.6, yUp, -14.9, 0.5], ['plant', -11.0, yUp, -9.9],
+    ['bed', -2.5, yUp, -14.25, 0], ['bedside', -3.85, yUp, -15.2, 0], ['bedside', -1.15, yUp, -15.2, 0], ['wardrobe', -0.9, yUp, -12.0, -Math.PI / 2], ['plant_small', -4.3, yUp, -9.9, 0],
+  ];
+  const furn = new THREE.Group(); furn.name = 'florence-furniture'; site.add(furn);
+  {
+    const bin = Uint8Array.from(atob(MODELS), (c) => c.charCodeAt(0));
+    new GLTFLoader().parse(bin.buffer, '', (gltf) => {
+      gltf.scene.updateMatrixWorld(true);
+      const cache = new Map();
+      const flat = (name) => {                                       // one model -> geometry with its colours baked in, lamp parts split out
+        if (cache.has(name)) return cache.get(name);
+        const node = gltf.scene.getObjectByName(name), out = { solid: [], warm: [] };
+        node?.traverse((o) => {
+          if (!o.isMesh) return;
+          const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
+          g.applyMatrix4(o.matrixWorld);
+          for (const a of Object.keys(g.attributes)) if (!['position', 'normal'].includes(a)) g.deleteAttribute(a);
+          const c = o.material.color, n = g.attributes.position.count, col = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+          g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+          (o.material.name === 'warm' ? out.warm : out.solid).push(g);
+        });
+        cache.set(name, out); return out;
+      };
+      const solid = [], warm = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      for (const [name, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1] of FURN) {
+        const f = flat(name);
+        m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, ry), new THREE.Vector3(sx, sy, sz));
+        for (const [list, dst] of [[f.solid, solid], [f.warm, warm]]) for (const g of list) dst.push(g.clone().applyMatrix4(m4));
+      }
+      if (solid.length) { const m = new THREE.Mesh(mergeGeometries(solid, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1, emissive: '#3a3a3a', emissiveIntensity: 0.5 })); m.castShadow = false; m.receiveShadow = false; furn.add(m); }
+      if (warm.length) furn.add(new THREE.Mesh(mergeGeometries(warm, false), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    }, (e) => console.warn('florence furniture failed', e));
   }
 
   // ---------------------------------------------------------------- merge by material and place
