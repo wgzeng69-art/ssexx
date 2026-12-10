@@ -6,13 +6,17 @@
 // Every pin is rendered once per size into a small sprite, so they stay crisp
 // and cost one drawImage each.
 
-export const ICON = { mall: 0, school: 1, clothes: 2, shoes: 3, airport: 4, tune: 5, gas: 6 };
+import { florenceToWorld } from '../world/florence.js';
+
+export const ICON = { mall: 0, school: 1, clothes: 2, shoes: 3, airport: 4, tune: 5, gas: 6, house: 7 };
+// the player's home: a unit in The Florence, pinned at its forecourt
+export const HOUSE = (() => { const [x, z] = florenceToWorld(0, 12); return { x, z, name: 'House' }; })();
 // [top, bottom] of each pin's gradient
 const COL = [
   ['#ff7ab8', '#d6246f'], ['#5cb4ff', '#1f6fd1'], ['#3ee0c4', '#0f9a85'], ['#ffb25c', '#e0700f'],
-  ['#7fc8ff', '#2b7bd6'], ['#c89bff', '#7a3fe0'], ['#ff6a6a', '#c81e2b'],
+  ['#7fc8ff', '#2b7bd6'], ['#c89bff', '#7a3fe0'], ['#ff6a6a', '#c81e2b'], ['#ffd45c', '#e8a30f'],
 ];
-export const LEGEND = [[ICON.airport, 'Airport'], [ICON.mall, 'Mall'], [ICON.school, 'School'], [ICON.clothes, 'Clothing'], [ICON.shoes, 'Shoes'], [ICON.tune, 'Apex Tuning'], [ICON.gas, 'Gas (when low)']];
+export const LEGEND = [[ICON.airport, 'Airport'], [ICON.mall, 'Mall'], [ICON.school, 'School'], [ICON.clothes, 'Clothing'], [ICON.shoes, 'Shoes'], [ICON.tune, 'Apex Tuning'], [ICON.gas, 'Gas (when low)'], [ICON.house, 'House']];
 const MINOR = new Set([ICON.school, ICON.clothes, ICON.shoes]);
 
 // glyphs on a 24-unit grid. Bag, cap, plane, wrench and pump are from Material Icons (Apache License 2.0);
@@ -25,6 +29,7 @@ const GLYPH = [
   'M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
   'M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z',
   'M19.77 7.23l.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33 0 1.38 1.12 2.5 2.5 2.5.36 0 .69-.08 1-.21v7.21c0 .55-.45 1-1 1s-1-.45-1-1V14c0-1.1-.9-2-2-2h-1V5c0-1.1-.9-2-2-2H6c-1.1 0-2 .9-2 2v16h10v-7.5h1.5v5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5zm6 0c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z',
+  'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
 ];
 let paths = null;
 
@@ -113,6 +118,7 @@ export function drawIcons(c, x, z, range, opts) {
     pts.push([(T.a * px + T.c * pz + T.e) / k, (T.b * px + T.d * pz + T.f) / k, t, pri]);
   };
   if (opts.gas) add(opts.gas.x, opts.gas.z, ICON.gas, 0);
+  add(HOUSE.x, HOUSE.z, ICON.house, 0.5); // always shown, wins any overlap
   for (const s of opts.tune || []) add(s.x, s.z, ICON.tune, 1);
   for (const p of places) {
     if (MINOR.has(p[2]) && !opts.minor) continue;
@@ -147,6 +153,10 @@ export function drawIcons(c, x, z, range, opts) {
   for (const [hx, hy, r, t] of placed) {
     const s = sprite(t, r, sk, true);
     c.drawImage(s.cv, hx - s.ox, hy - s.oy, s.w, s.h);
+    if (t === ICON.house && opts.labels) {
+      c.font = '700 12px system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.fillStyle = '#ffe9a8';
+      c.strokeText('House', hx + r + 5, hy); c.fillText('House', hx + r + 5, hy);
+    }
   }
   if (edge) { const s = sprite(ICON.school, edge[2], sk, false); c.drawImage(s.cv, edge[0] - s.ox, edge[1] - s.oy, s.w, s.h); }
   c.restore();

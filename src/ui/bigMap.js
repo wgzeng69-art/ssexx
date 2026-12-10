@@ -139,7 +139,7 @@ export class BigMap {
       if (MAP.edge) drawCoastLine(c, v.s);
       // malls, the airport and the tuning shops always; schools and stores once zoomed in
       const pl = s.player;
-      drawIcons(c, v.x, v.z, R, { r: v.s < 0.03 ? 8 : 12, minor: v.s >= 0.25, tune: game.tune?.list, gas: game.hud.lowFuelStation(pl), scale: dpr });
+      drawIcons(c, v.x, v.z, R, { r: v.s < 0.03 ? 8 : 12, minor: v.s >= 0.25, tune: game.tune?.list, gas: game.hud.lowFuelStation(pl), scale: dpr, labels: true });
     }
     c.restore();
     if (game.world.city) drawLegend(c, 14, H - 14);

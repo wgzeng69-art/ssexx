@@ -338,8 +338,10 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   // ---------------------------------------------------------------- the central spine: glass slit and the arch at the foot of the V
   {
     const zc = -12.5 + 3.5 + 0.05;                              // front face of the back core
-    put('deep', B(2.6, 28 * FL, 0.5), 0, 14 * FL, zc + 0.15);
-    for (let k = 1; k < 28; k++) put('white', B(2.7, 0.08, 0.55), 0, k * FL, zc + 0.16);
+    put('deep', B(2.6, 28 * FL - 4.6, 0.5), 0, 4.6 + (28 * FL - 4.6) / 2, zc + 0.15);      // the glass slit starts above the doorway
+    for (const sx of [-1, 1]) put('iron', B(0.12, 4.0, 0.2), sx * 1.86, 2.0, zc + 0.3);     // door frame
+    put('iron', B(3.84, 0.14, 0.2), 0, 3.97, zc + 0.3);
+    for (let k = 2; k < 28; k++) put('white', B(2.7, 0.08, 0.55), 0, k * FL, zc + 0.16);
     const R = 4.3, hS = 3.8, T = 0.9;
     const outer = new THREE.Shape(); outer.moveTo(-R - 0.9, 0); outer.lineTo(-R - 0.9, hS); outer.absarc(0, hS, R + 0.9, Math.PI, 0, true); outer.lineTo(R + 0.9, 0); outer.lineTo(-R - 0.9, 0);
     const hole = new THREE.Path(); hole.moveTo(-R, 0); hole.lineTo(-R, hS); hole.absarc(0, hS, R, Math.PI, 0, true); hole.lineTo(R, 0); hole.lineTo(-R, 0);
