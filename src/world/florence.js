@@ -23,7 +23,7 @@ const toLocal = (x, z) => [(x - FLORENCE.x) * CY - (z - FLORENCE.z) * SY, (x - F
 // the ground the old mapped buildings stood on: they give way to this landmark
 export function florenceAt(x, z) {
   const [lx, lz] = toLocal(x, z);
-  return Math.abs(lx) < 60 && lz > -36 && lz < 24;
+  return Math.abs(lx) < 56 && lz > -30 && lz < 24;
 }
 
 const FL = 3.1, BAY = 3.4;      // floor height, bay width
@@ -436,9 +436,9 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
       for (let k = 0; k < 7; k++) { const a = k * 0.9; put('hedge', new THREE.SphereGeometry(0.5, 8, 6), sx * 29.5 + Math.cos(a) * 1.5, 0.75, 10.4 + Math.sin(a) * 1.5); }
       // lawns, and low shrubs along them
       flat('grass', 6, 4.6, sx * 12.6, 18.7, 0.012);
-      flat('grass', 28, 9, sx * 48, 14.4, 0.012); flat('grass', 40, 14, sx * 40, -22, 0.012);
-      flat('grass', 18, 40, sx * 58, 0, 0.012); flat('grass', 36, 14, sx * 20, -22, 0.012);
-      for (let k = 0; k < 5; k++) put('hedge', new THREE.SphereGeometry(0.75, 8, 6), sx * (38 + k * 4.4), 0.6, 18.9);
+      flat('grass', 20, 9, sx * 44, 14.4, 0.012); flat('grass', 28, 14, sx * 40, -22, 0.012);
+      flat('grass', 8, 40, sx * 50, 0, 0.012); flat('grass', 36, 14, sx * 20, -22, 0.012);
+      for (let k = 0; k < 4; k++) put('hedge', new THREE.SphereGeometry(0.75, 8, 6), sx * (38 + k * 4.4), 0.6, 18.9);
     }
     flat('grass', 4, 6, 0, -19, 0.012);
     // the guardhouse island on the left: a dark lattice window, a white roof, string lights
@@ -469,7 +469,7 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
       m.position.set((x0 + x1) / 2, y, ZG + dz); site.add(m);
     };
     plane(5.8, 9.4, 2.2, 1.2, 0.25);                              // the gate leaf, slid aside
-    for (const [x0, x1] of [[-24.5, -9.6], [9.6, 24.5], [-62, -34.5], [34.5, 62]]) {
+    for (const [x0, x1] of [[-24.5, -9.6], [9.6, 24.5], [-54, -34.5], [34.5, 54]]) {
       plane(x0, x1, 1.6, 0.9);
       put('hedge', B(x1 - x0, 1.35, 1.1), (x0 + x1) / 2, 0.68, ZG - 1.1);
       for (let x = x0; x <= x1 + 0.1; x += 3) put('iron', B(0.16, 1.8, 0.16), x, 0.9, ZG);
@@ -478,6 +478,8 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     }
     // sidewalk strip along the fence and street lamps
     flat('walk', 70, 1.3, 0, ZG + 0.9, 0.03);
+    // the loop road (Florence Way round the east and back, Naples Drive on the west) runs just outside: a sidewalk along each side
+    flat('walk', 1.4, 46, -55.3, -1.0, 0.03); flat('walk', 1.4, 46, 55.3, -1.0, 0.03); flat('walk', 111, 1.4, 0, -25.8, 0.03);
     for (const x of [-32, -15, 16, 32, -46, 46]) {
       put('iron', new THREE.CylinderGeometry(0.07, 0.1, 5.6, 8), x, 2.8, ZG + 0.2);
       put('iron', B(1.3, 0.12, 0.2), x + 0.6, 5.6, ZG + 0.2); put('lamp', B(0.7, 0.1, 0.3), x + 1.0, 5.5, ZG + 0.2);
@@ -492,8 +494,8 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
       put('bark', new THREE.CylinderGeometry(0.2, 0.3, h * 0.6, 8), x, h * 0.3, z);
       for (let i = 0; i < 5; i++) put('leaf', new THREE.IcosahedronGeometry(r * (0.6 + tr() * 0.3), 1), x + (tr() - 0.5) * r, h * 0.62 + (tr() - 0.3) * r * 0.8, z + (tr() - 0.5) * r, 0, 0, 0, 1, 0.85, 1);
     };
-    for (let k = -5; k <= 5; k++) round(k * 11 + (k % 2) * 3, -27 - (k % 3) * 2, 9 + (k % 2) * 2, 3.6);
-    for (const sx of [-1, 1]) for (let k = 0; k < 6; k++) round(sx * (60 + (k % 2) * 2.5), -18 + k * 8, 8.5 + (k % 3), 3.4);
+    for (let k = -5; k <= 5; k++) round(k * 11 + (k % 2) * 3, -25.5 - (k % 3) * 1.5, 9 + (k % 2) * 2, 3.6);
+    for (const sx of [-1, 1]) for (let k = 0; k < 6; k++) round(sx * (54.6 + (k % 2) * 1.2), -18 + k * 8, 8.5 + (k % 3), 3.4);
   }
   for (const [k, list] of Object.entries(bake)) {
     const m = new THREE.Mesh(mergeGeometries(list, false), M[k]);
@@ -504,7 +506,7 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
 
   // a plinth under everything, so a slope never shows daylight
   {
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(128, 3, 48), M.walk);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(112, 3, 48), M.walk);
     plinth.position.set(0, -1.53, -1); plinth.receiveShadow = true; site.add(plinth);
   }
   {
