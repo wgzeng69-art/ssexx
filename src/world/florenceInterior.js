@@ -271,10 +271,11 @@ export class FlorenceInside {
   floorAt(x, z, refY) {
     const L = FlorenceInside.L; if (!L) return -Infinity;
     const [u, v] = this._local(x, z);
-    if (Math.abs(u) > 13 || v < -17 || v > -8) return -Infinity;
+    if (Math.abs(u) > 13 || v < -17 || v > 10) return -Infinity;
     let best = -Infinity;
     const A = LOBBY, B = UNIT;
     if (u > A.x0 - 0.3 && u < A.x1 + 0.3 && v > A.z0 - 0.3 && v < A.z1 + 0.5) { const y = L.y0 + 0.05; if (y <= refY + 1.6 && y > best) best = y; }
+    if (u > -1.25 && u < 1.25 && v > 0.1 && v < 9.1) { const y = L.y0 + 0.3; if (y <= refY + 0.65 && y > best) best = y; }   // the causeway over the pool
     if (u > B.x0 - 0.3 && u < B.x1 + 0.3 && v > B.z0 - 0.3 && v < B.z1 + 0.1) { const y = L.y0 + L.yU; if (y <= refY + 0.65 && y > best) best = y; }
     return best;
   }

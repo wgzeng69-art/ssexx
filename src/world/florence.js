@@ -91,6 +91,20 @@ function signTexture() {
   return t;
 }
 
+// the facade sign, in two lines so it fits the slot between the wings
+function signTexture2() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 440;
+  const x = c.getContext('2d');
+  x.fillStyle = '#f5f2ea'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if ('letterSpacing' in x) x.letterSpacing = '30px';
+  x.font = '500 110px "Segoe UI", Arial, sans-serif'; x.fillText('THE', 512 + 15, 110);
+  if ('letterSpacing' in x) x.letterSpacing = '16px';
+  x.font = '700 168px "Segoe UI", Arial, sans-serif'; x.fillText('FLORENCE', 512 + 8, 290);
+  x.fillRect(180, 392, 664, 5);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 function mosaicTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 32;
   const x = c.getContext('2d'), r = rng(5);
@@ -341,6 +355,9 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     put('deep', B(2.6, 28 * FL - 4.6, 0.5), 0, 4.6 + (28 * FL - 4.6) / 2, zc + 0.15);      // the glass slit starts above the doorway
     for (const sx of [-1, 1]) put('iron', B(0.12, 4.0, 0.2), sx * 1.86, 2.0, zc + 0.3);     // door frame
     put('iron', B(3.84, 0.14, 0.2), 0, 3.97, zc + 0.3);
+    // THE FLORENCE across the facade above the arch, around the third floor
+    put('deep', B(7.8, 3.5, 0.14), 0, 11.5, zc + 1.2);
+    { const sm = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 3.1), new THREE.MeshBasicMaterial({ map: signTexture2(), transparent: true, depthWrite: false })); sm.position.set(0, 11.5, zc + 1.29); sm.renderOrder = 3; site.add(sm); }
     for (let k = 2; k < 28; k++) put('white', B(2.7, 0.08, 0.55), 0, k * FL, zc + 0.16);
     const R = 4.3, hS = 3.8, T = 0.9;
     const outer = new THREE.Shape(); outer.moveTo(-R - 0.9, 0); outer.lineTo(-R - 0.9, hS); outer.absarc(0, hS, R + 0.9, Math.PI, 0, true); outer.lineTo(R + 0.9, 0); outer.lineTo(-R - 0.9, 0);
@@ -365,11 +382,14 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
       for (let k = -1; k <= 1; k++) put('iron', B(0.05, 2.6, 0.06), sx * 6.9 - sx * 1.52, 1.3, 4.4 + k * 1.4);
     }
     // cascading water feature along the front edge
-    put('white', B(10, 1.0, 0.8), 0, 0.5, 9.2);
-    put('cascade', new THREE.PlaneGeometry(9.4, 1.0), 0, 0.55, 9.62);
-    for (let k = 0; k < 6; k++) put('white', B(1.6, 0.14, 1.2), -4 + k * 1.6, 0.12 + (k % 2) * 0.08, 3.2 + k * 0.4);
+    for (const sx of [-1, 1]) { put('white', B(3.8, 1.0, 0.8), sx * 3.1, 0.5, 9.2); put('cascade', new THREE.PlaneGeometry(3.6, 1.0), sx * 3.1, 0.55, 9.62); }
+    for (let k = 0; k < 6; k++) if (k !== 2 && k !== 3) put('white', B(1.6, 0.14, 1.2), -4 + k * 1.6, 0.12 + (k % 2) * 0.08, 3.2 + k * 0.4);
     // loungers and little planters round the pool
-    for (let k = 0; k < 6; k++) put('white', B(0.7, 0.22, 1.9), -4.2 + k * 1.7, 0.35, -0.2);
+    for (let k = 0; k < 6; k++) if (k !== 2 && k !== 3) put('white', B(0.7, 0.22, 1.9), -4.2 + k * 1.7, 0.35, -0.2);
+    // the causeway: a stone path from the gate across the pool to the lobby door
+    put('white', B(2.4, 0.3, 9.6), 0, 0.15, 4.6); flat('walk', 2.4, 3.2, 0, 11.7, 0.04); flat('walk', 2.4, 9.4, 0, -4.4, 0.04);
+    for (const sx of [-1, 1]) put('slate', B(0.1, 0.05, 9.6), sx * 1.25, 0.32, 4.6);
+    rect(-3, 4.6, 3.6, 9.0, 0, 1.0); rect(3, 4.6, 3.6, 9.0, 0, 1.0); rect(-3.1, 9.2, 3.8, 0.8, 0, 1.0); rect(3.1, 9.2, 3.8, 0.8, 0, 1.0);
     for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) put('hedge', new THREE.SphereGeometry(0.55, 8, 6), sx * 5.4, 0.45, 0.6 + k * 1.8);
   }
 
@@ -378,27 +398,20 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   {
     const front = [], back = [];
     for (let i = 0; i <= N_SEG; i++) { const x = -13 + (26 * i) / N_SEG; front.push([x, wall(x)]); back.push([x, wall(x) - 1.3]); }
-    const slate = new GeoBuilder();
-    wallStrip(slate, front, 0, PH, false, 0.0001); wallStrip(slate, back, 0, PH, true, 0.0001); topStrip(slate, front, back, PH);
-    endCap(slate, front[0], back[0], 0, PH, true); endCap(slate, front[N_SEG], back[N_SEG], 0, PH, false);
-    mesh(slate.build(), M.slate);
-    const band = new GeoBuilder();
-    wallStrip(band, front.map(([x, z]) => [x, z + 0.03]), 3.4, 4.2, false, 0.0001);
-    mesh(band.build(), M.mosaic, site, false);
-    const hf = front.map(([x, z]) => [x, z - 0.1]), hb = front.map(([x, z]) => [x, z - 1.2]), hed = new GeoBuilder();
-    wallStrip(hed, hf, PH, PH + 0.95, false, 0.0001); wallStrip(hed, hb, PH, PH + 0.95, true, 0.0001); topStrip(hed, hf, hb, PH + 0.95);
-    endCap(hed, hf[0], hb[0], PH, PH + 0.95, true); endCap(hed, hf[N_SEG], hb[N_SEG], PH, PH + 0.95, false);
-    mesh(hed.build(), M.hedge, site, false);
-    rect(-6, 10.6, 14, 2.4, 0, PH); rect(6, 10.6, 14, 2.4, 0, PH);
-    // THE FLORENCE, white letters bent along the wall, straight ahead of the entry lane
-    const sg = new GeoBuilder(), S0 = -7, S1 = 8.5, n = 24;
-    for (let i = 0; i <= n; i++) {
-      const sx = S0 + ((S1 - S0) * i) / n, zf = wall(sx) + 0.07, sl = (-4.8 * sx) / 169, nl = Math.hypot(sl, 1);
-      sg.vert(sx, 1.2, zf, i / n, 0, -sl / nl, 0, 1 / nl); sg.vert(sx, 3.1, zf, i / n, 1, -sl / nl, 0, 1 / nl);
+    const slate = new GeoBuilder(), band = new GeoBuilder(), hed = new GeoBuilder();
+    const GA = 17, GB = 23;                                         // the opening: x -1.95 .. 1.95, the pedestrian way in to the pool court
+    for (const [i0, i1] of [[0, GA], [GB, N_SEG]]) {
+      const f = front.slice(i0, i1 + 1), b = back.slice(i0, i1 + 1);
+      wallStrip(slate, f, 0, PH, false, 0.0001); wallStrip(slate, b, 0, PH, true, 0.0001); topStrip(slate, f, b, PH);
+      endCap(slate, f[0], b[0], 0, PH, true); endCap(slate, f[f.length - 1], b[b.length - 1], 0, PH, false);
+      wallStrip(band, f.map(([x, z]) => [x, z + 0.03]), 3.4, 4.2, false, 0.0001);
+      const hf = f.map(([x, z]) => [x, z - 0.1]), hb = f.map(([x, z]) => [x, z - 1.2]);
+      wallStrip(hed, hf, PH, PH + 0.95, false, 0.0001); wallStrip(hed, hb, PH, PH + 0.95, true, 0.0001); topStrip(hed, hf, hb, PH + 0.95);
+      endCap(hed, hf[0], hb[0], PH, PH + 0.95, true); endCap(hed, hf[hf.length - 1], hb[hb.length - 1], PH, PH + 0.95, false);
     }
-    for (let i = 0; i < n; i++) sg.quad(i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1);
-    const sm = new THREE.Mesh(sg.build(), new THREE.MeshBasicMaterial({ map: signTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    sm.renderOrder = 3; site.add(sm);
+    mesh(slate.build(), M.slate); mesh(band.build(), M.mosaic, site, false); mesh(hed.build(), M.hedge, site, false);
+    rect(-7.475, 10.6, 11.05, 2.4, 0, PH); rect(7.475, 10.6, 11.05, 2.4, 0, PH);
+    for (const sx of [-1, 1]) { put('white', new THREE.CylinderGeometry(0.2, 0.2, 0.9, 12), sx * 1.15, 0.45, 12.2); put('lamp', new THREE.SphereGeometry(0.13, 8, 6), sx * 1.15, 0.95, 12.2); const [bx, bz] = world(sx * 1.15, 12.2); obstacles.push({ x: bx, z: bz, r: 0.3, h: y0 + 0.9 }); }
   }
 
   // ---------------------------------------------------------------- tip lobbies: grooved white piers, dark glazing, a glass-railed terrace
@@ -426,6 +439,9 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     flat('brick2', 9.6, 7.2, 0.4, 16.9, 0.032);                   // the two lanes, laid in a darker brick
     for (let k = 0; k < 7; k++) flat('brick', 0.12, 7.0, -4.0 + k * 1.4 + 0.5, 16.9, 0.036);   // brick-course lines
     put('white', B(0.18, 0.05, 7.0), 0.5, 0.05, 16.9);           // centre line between entry and exit
+    // pedestrian way: from the canopy at the gate, down and along the wall to the opening
+    flat('walk', 1.8, 3.8, 8.4, 15.0, 0.04); flat('walk', 9.2, 1.8, 4.1, 13.3, 0.04);
+    for (let k = 0; k < 6; k++) put('white', B(0.4, 0.04, 1.6), 0.7 + k * 0.9, 0.05, 13.3 - 1.7);
     // brick under the tip lobbies and a curb cut to each drop-off court
     for (const sx of [-1, 1]) {
       flat('brick', 14, 6.2, sx * 19.8, 18.4, 0.026);
