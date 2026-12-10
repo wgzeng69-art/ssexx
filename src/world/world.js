@@ -111,6 +111,8 @@ export class World {
       // inside a school: its floors, stairs and yard
       const s = this.schools ? this.schools.floorAt(x, z, refY) : -Infinity;
       if (s > y) { info.wall = false; info.water = false; info.road = false; info.school = true; return s; }
+      const fl = this.florence ? this.florence.floorAt(x, z, refY) : -Infinity;
+      if (fl > y) { info.wall = false; info.water = false; info.road = false; return fl; }
       return y;
     }
     const tr = this.track;

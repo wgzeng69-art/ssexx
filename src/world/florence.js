@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GeoBuilder } from './geomUtil.js';
+import { buildInterior, FlorenceInside } from './florenceInterior.js';
 
 // The Florence (McKinley Hill): three cream S-curved condo towers fanned
 // around a central entrance, built to the developer's site plan and street
@@ -114,9 +115,9 @@ function barTexture() {
 
 // ------------------------------------------------------------------ geometry
 // a vertical wall along a polyline; uvs run in facade tiles
-function wallStrip(gb, pts, y0, y1, flip, uvk = 1) {
+function wallStrip(gb, pts, y0, y1, flip, uvk = 1, u0 = 0) {
   const n = pts.length;
-  let u = 0;
+  let u = u0;
   const base = gb.count;
   for (let i = 0; i < n; i++) {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
@@ -217,16 +218,32 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   const acBox = new THREE.BoxGeometry(0.7, 0.62, 0.36);
   const m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const world = (lx, lz) => florenceToWorld(lx, lz);
-  const rect = (lx, lz, w, d, yaw, h) => { const [x, z] = world(lx, lz); obstacles.push({ x, z, w, d, yaw: YAW + yaw, h: y0 + h }); };
+  const rect = (lx, lz, w, d, yaw, h, yb) => { const [x, z] = world(lx, lz); obstacles.push({ x, z, w, d, yaw: YAW + yaw, h: y0 + h, ...(yb !== undefined ? { y0: y0 + yb } : {}) }); };
   const tr = rng(9);
 
   // one tower: wall prism on a gently curved plan, parapet roof, plant room,
   // balcony slabs with glass rails and air-con boxes, white end cores
-  function tower({ L, D, A, floors, x = 0, z = 0, rot = 0, balc = true, cores = [], crown = false }) {
+  function tower({ L, D, A, floors, x = 0, z = 0, rot = 0, balc = true, cores = [], crown = false, cuts = [] }) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; site.add(g);
     const H = floors * FL, { front, back } = plan(L, D, A);
     const gb = new GeoBuilder();
-    wallStrip(gb, front, 0, H, false); wallStrip(gb, back, 0, H, true);
+    // ground-floor openings: runs of wall inside a cut area start higher up (a lintel), so the lobby is continuous
+    const toSite = (pt) => [x + pt[0] * Math.cos(rot) + pt[1] * Math.sin(rot), z - pt[0] * Math.sin(rot) + pt[1] * Math.cos(rot)];
+    const cutStrip = (pts, flip, face) => {
+      const lens = [0]; for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const cutOf = (i) => { const m = toSite([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]); for (const c of cuts) if (c.test(m[0], m[1], face)) return c; return null; };
+      const emit = (a, b, c) => {                                   // segments a..b share the same cut (or none)
+        const sl = pts.slice(a, b + 1);
+        if (!c) { wallStrip(gb, sl, 0, H, flip, 1, lens[a]); return; }
+        let lo = 0;
+        for (const [ya, yb] of c.ranges) { if (ya > lo) wallStrip(gb, sl, lo, ya, flip, 1, lens[a]); lo = Math.max(lo, yb); }
+        if (lo < H) wallStrip(gb, sl, lo, H, flip, 1, lens[a]);
+      };
+      let a = 0, cur = cutOf(0);
+      for (let i = 1; i < pts.length - 1; i++) { const c = cutOf(i); if (c !== cur) { emit(a, i, cur); a = i; cur = c; } }
+      emit(a, pts.length - 1, cur);
+    };
+    if (cuts.length) { cutStrip(front, false, 'f'); cutStrip(back, true, 'b'); } else { wallStrip(gb, front, 0, H, false); wallStrip(gb, back, 0, H, true); }
     endCap(gb, front[0], back[0], 0, H, true); endCap(gb, front[N_SEG], back[N_SEG], 0, H, false);
     topStrip(gb, front, back, H);
     mesh(gb.build(), facade, g);
@@ -276,7 +293,8 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     const cnt = spots.length * (floors - 1);
     const slabs = new THREE.InstancedMesh(balcSlab, M.white, cnt), rails = new THREE.InstancedMesh(balcRail, M.rail, cnt);
     const acs = []; let n = 0;
-    for (const b of spots) for (let f = 1; f < floors; f++) {
+    const inLob = (b) => { const sx = x + b.s * Math.cos(rot) + b.zf * Math.sin(rot), sz = z - b.s * Math.sin(rot) + b.zf * Math.cos(rot); return sx > -12.5 && sx < 12.5 && sz > -16.5 && sz < -8.8; };
+    for (const b of spots) for (let f = 1; f < (inLob(b) ? 1 : floors); f++) {
       p.set(b.s, f * FL, b.zf); q.setFromAxisAngle(up, b.yaw); m4.compose(p, q, sc);
       slabs.setMatrixAt(n, m4); rails.setMatrixAt(n++, m4);
       if (tr() < 0.16) { m5.makeTranslation(0.95 * (tr() < 0.5 ? 1 : -1), 0.46, 1.15); acs.push(m4.clone().multiply(m5)); }
@@ -289,16 +307,18 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
 
   // Tower 2: two wings splayed from a joined back core around the pool court;
   // Towers 1 and 3 either side, leaning out (the developer's site plan)
+  const inBox = (b) => (sx, sz) => sx > b[0] && sx < b[1] && sz > -15.45 && sz < -9.45;
+  const LOBBY_CUTS = [{ test: inBox([-11.45, 11.45]), ranges: [[0, 4.5]] }];
+  const LOBBY_CUTS_L = [{ test: inBox([-11.45, -0.55]), ranges: [[0, 4.5], [21 * FL, 22 * FL + 0.05]] }, { test: inBox([-0.55, 11.45]), ranges: [[0, 4.5]] }];
   const WING = { L: 34, D: 10.5, A: 0.8 }, FL1 = { L: 30, D: 10, A: 1.0 };
   const WA = 0.339, FA = 0.28;
-  tower({ ...WING, floors: 28, x: -13.7, z: 1.5, rot: -Math.PI / 2 - WA, cores: [1] });
-  tower({ ...WING, floors: 28, x: 13.7, z: 1.5, rot: -Math.PI / 2 + WA, cores: [1] });
-  tower({ L: 24, D: 7, A: 0, floors: 28, x: 0, z: -12.5, balc: false });
+  tower({ ...WING, floors: 28, x: -13.7, z: 1.5, rot: -Math.PI / 2 - WA, cores: [1], cuts: LOBBY_CUTS_L });
+  tower({ ...WING, floors: 28, x: 13.7, z: 1.5, rot: -Math.PI / 2 + WA, cores: [1], cuts: LOBBY_CUTS });
+  tower({ L: 24, D: 7, A: 0, floors: 28, x: 0, z: -12.5, balc: false, cuts: [{ test: (sx, sz, face) => face === 'f' && Math.abs(sx) < 1.8, ranges: [[0, 3.9]] }] });
   tower({ ...FL1, floors: 27, x: -37, z: 0, rot: -Math.PI / 2 - FA, cores: [1, -1] });
   tower({ ...FL1, floors: 24, x: 37, z: 0, rot: -Math.PI / 2 + FA, cores: [-1], crown: true });
   rect(-13.7, 1.5, WING.L, WING.D + 2, -Math.PI / 2 - WA, 90);
   rect(13.7, 1.5, WING.L, WING.D + 2, -Math.PI / 2 + WA, 90);
-  rect(0, -12.5, 24, 7, 0, 90);
   rect(-37, 0, FL1.L, FL1.D + 2, -Math.PI / 2 - FA, 80);
   rect(37, 0, FL1.L, FL1.D + 2, -Math.PI / 2 + FA, 75);
 
@@ -326,8 +346,9 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
     outer.holes.push(hole);
     put('white', new THREE.ExtrudeGeometry(outer, { depth: T, bevelEnabled: false }), 0, 0, zc + 0.2);
     const fill = new THREE.Shape(); fill.moveTo(-R, 0); fill.lineTo(-R, hS); fill.absarc(0, hS, R, Math.PI, 0, true); fill.lineTo(R, 0); fill.lineTo(-R, 0);
+    const dh = new THREE.Path(); dh.moveTo(-1.8, 0); dh.lineTo(1.8, 0); dh.lineTo(1.8, 3.9); dh.lineTo(-1.8, 3.9); dh.lineTo(-1.8, 0); fill.holes.push(dh);
     put('glass', new THREE.ShapeGeometry(fill), 0, 0, zc + 0.35);
-    for (let k = -3; k <= 3; k++) put('iron', B(0.06, 7.6, 0.08), k * 1.1, 3.8, zc + 0.4);
+    for (let k = -3; k <= 3; k++) if (Math.abs(k * 1.1) > 2) put('iron', B(0.06, 7.6, 0.08), k * 1.1, 3.8, zc + 0.4);
   }
 
   // ---------------------------------------------------------------- pool court between the wings
@@ -483,6 +504,10 @@ export function buildFlorence(track, terrain, group, mats, obstacles) {
   {
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(128, 3, 48), M.walk);
     plinth.position.set(0, -1.53, -1); plinth.receiveShadow = true; site.add(plinth);
+  }
+  {
+    const inn = buildInterior(site, 0, rect);
+    FlorenceInside.set({ x: FLORENCE.x, z: FLORENCE.z, cy: CY, sy: SY, y0, yU: inn.yU });
   }
   console.info('florence: V wings, pool court, lobbies, gate and grounds built');
   return site;

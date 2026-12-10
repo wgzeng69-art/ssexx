@@ -31,6 +31,7 @@ import { Schools } from './world/schools.js';
 import { loadSchools } from './world/schoolsData.js';
 import { loadAirport } from './world/airportData.js';
 import { Airport } from './world/airport.js';
+import { FlorenceInside } from './world/florenceInterior.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
@@ -101,6 +102,7 @@ export class Game {
     this.wildlife = new Wildlife(this);
     this.schools = new Schools(this);
     this.airport = new Airport(this);
+    this.florence = new FlorenceInside(this);
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
     this.gpsPilot = new GPSPilot(this);
@@ -187,6 +189,7 @@ export class Game {
     this.schools = new Schools(this);
     this.airport?.dispose();
     this.airport = new Airport(this);
+    this.florence = new FlorenceInside(this);
     this._linkPeds();
     const hide = this.carReflect.hide;
     hide.splice(hide.indexOf(this.grass.mesh), 1);
@@ -764,7 +767,7 @@ export class Game {
     if (f.sitting) return { kind: 'stand', label: 'Stand up', btn: 'STAND' };
     const stall = this.vendors?.at(f.x, f.z);
     if (stall && !(f.eatT > 0)) return { kind: 'buy', stall, label: `Buy ${stall.label} ₱${stall.price}`, btn: 'BUY FOOD' };
-    const sch = this.schools?.target(f) || this.airport?.target(f); // a school's uniform stall or canteen, climbing its wall; airport counters
+    const sch = this.schools?.target(f) || this.airport?.target(f) || this.florence?.target(f); // a school's uniform stall or canteen, climbing its wall; airport counters
     if (sch && sch.pri === 'high') return sch;
     const tgt = this._carToEnter();
     if (tgt) return { kind: 'car', tgt, label: tgt.jack ? 'Take this car' : 'Get in', btn: tgt.jack ? 'STEAL CAR' : 'GET IN' };
