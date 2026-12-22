@@ -148,14 +148,16 @@ export class Physics {
     // drop the ones far away
     for (let k = this.props.length - 1; k >= 0; k--) {
       const p = this.props[k], pos = p.body.GetPosition();
-      if (Math.hypot(pos.GetX() - x, pos.GetZ() - z) > 170) {
+      const gx = this.ground ? this.ground.cx : x, gz = this.ground ? this.ground.cz : z;
+      if (Math.hypot(pos.GetX() - gx, pos.GetZ() - gz) > 44 || pos.GetY() < -20) { // left the height field: would fall through
         this._remove(p.body); this.group.remove(p.mesh); this.props.splice(k, 1);
       }
     }
-    if (this.props.length >= 36) return;
+    if (this.props.length >= 48) return;
     const info = {};
-    for (let tries = 0; tries < 40 && this.props.length < 36; tries++) {
-      const a = Math.random() * Math.PI * 2, d = 25 + Math.random() * 120;
+    let stacks = this.props.filter((q) => q.stack).length ? 0 : 2; // a couple of crate pyramids to smash through
+    for (let tries = 0; tries < 40 && this.props.length < 48; tries++) {
+      const a = Math.random() * Math.PI * 2, d = 10 + Math.random() * 30;
       const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
       const near = w.track.nearestIndex(px, pz, 3);
       if (near.index < 0) continue;
@@ -164,6 +166,7 @@ export class Physics {
       const y = w.groundAt(px, pz, info, this._refY);
       if (info.wall || info.water) continue;
       if (w.obstaclesNear(px, pz).some((o) => Math.hypot(o.x - px, o.z - pz) < (o.r || Math.hypot(o.w, o.d) / 2) + 1)) continue;
+      if (stacks > 0) { stacks--; this._pyramid(px, y, pz, Math.random() * 6); continue; }
       const kinds = ['cone', 'cone', 'cone', 'bin', 'crate', 'barrel'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
       let shape, sy;
@@ -178,6 +181,21 @@ export class Physics {
       mesh.userData.sy = sy;
       this.group.add(mesh);
       this.props.push({ body, mesh });
+    }
+  }
+
+  // a pyramid of crates (4-3-2-1) that collapses when a car ploughs into it
+  _pyramid(x, y, z, yaw) {
+    const J = this.J, c = Math.cos(yaw), sn = Math.sin(yaw);
+    for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) {
+      const lx = (i - (3 - row) / 2) * 0.76;
+      const shape = new J.BoxShape(new J.Vec3(0.35, 0.35, 0.35), 0.02);
+      const body = this._make(shape, x + lx * c, y + 0.37 + row * 0.72, z - lx * sn, yaw, J.EMotionType_Dynamic, LAYER_MOVING);
+      body.SetFriction(0.8); body.SetRestitution(0.05);
+      const mesh = new THREE.Mesh(this._propGeo.crate, this._propMat.crate);
+      mesh.castShadow = true; mesh.userData.sy = 0.35;
+      this.group.add(mesh);
+      this.props.push({ body, mesh, stack: true });
     }
   }
 
@@ -317,8 +335,9 @@ export class Physics {
     if (!this.ground || Math.hypot(fx - this.ground.cx, fz - this.ground.cz) > REBUILD_DIST) {
       this._rebuildGround(fx, fz);
       this._syncStatics(fx, fz);
+      this.spawnCx = null; // re-run the prop pass on the new field
     } else if (this._frame % 30 === 0) this._syncStatics(fx, fz);
-    if (this.spawnCx === null || Math.hypot(fx - this.spawnCx, fz - this.spawnCz) > 60) {
+    if (this.spawnCx === null || Math.hypot(fx - this.spawnCx, fz - this.spawnCz) > 20) {
       this.spawnCx = fx; this.spawnCz = fz;
       this._spawnProps(fx, fz);
     }
