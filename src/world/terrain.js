@@ -203,9 +203,28 @@ varying vec3 vWN;`).replace('void main() {', `void main() {
     if (along > -14.0 && along < 40.0 && lat < uP[k].w + 0.4 && vWP.y > ry + 0.05 && vWP.y < ry + 8.2) discard;
   }`);
     };
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
+    // split into tiles that share the vertex buffers, so the camera only draws the ones in view
+    const mesh = new THREE.Group();
     mesh.name = 'terrain';
+    const T = 14, per = Math.ceil(res / T);
+    for (let tj = 0; tj < T; tj++) for (let ti = 0; ti < T; ti++) {
+      const i0 = ti * per, i1 = Math.min(res, i0 + per), j0 = tj * per, j1 = Math.min(res, j0 + per);
+      if (i0 >= res || j0 >= res) continue;
+      const ti_ = new Uint32Array((i1 - i0) * (j1 - j0) * 6);
+      let q = 0;
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+        const k = (j * res + i) * 6;
+        for (let m = 0; m < 6; m++) ti_[q++] = idx[k + m];
+      }
+      const g = new THREE.BufferGeometry();
+      for (const name of ['position', 'color', 'uv', 'normal']) g.setAttribute(name, geo.getAttribute(name));
+      g.setIndex(new THREE.BufferAttribute(ti_, 1));
+      g.computeBoundingSphere();
+      const t = new THREE.Mesh(g, mat);
+      t.receiveShadow = true;
+      t.name = 'terrain';
+      mesh.add(t);
+    }
     return mesh;
   }
 
