@@ -31,6 +31,7 @@ import { Schools } from './world/schools.js';
 import { loadSchools } from './world/schoolsData.js';
 import { loadAirport } from './world/airportData.js';
 import { Airport } from './world/airport.js';
+import { Physics } from './physics/jolt.js';
 import { FlorenceInside } from './world/florenceInterior.js';
 import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
@@ -103,6 +104,7 @@ export class Game {
     this.schools = new Schools(this);
     this.airport = new Airport(this);
     this.florence = new FlorenceInside(this);
+    this._startPhysics();
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
     this.gpsPilot = new GPSPilot(this);
@@ -1005,6 +1007,13 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ held actions (nitro, horn, rewind...)
+  // Jolt Physics loads in the background; the game plays on without it until it is ready
+  _startPhysics() {
+    if (this._physStarting) return;
+    this._physStarting = true;
+    Physics.create(this).then((ph) => { this.physics = ph; }).catch((e) => console.warn('Jolt failed to start', e));
+  }
+
   _heldActions(dt) {
     const s = this.session, p = s.player, inp = this.input;
     if (this.state !== 'race' || s.attract) return;
@@ -1120,6 +1129,7 @@ export class Game {
     this.touch?.setAuto(this.gpsPilot.active);
     this._heldActions(dt);
     s.update(dt, controls);
+    this.physics?.update(dt, [p, ...s.cars.filter((c) => c !== p), ...this.traffic.cars], this.onFoot.active ? this.onFoot : null);
     if (this.peds?.active) {
       const foot = this.onFoot.active ? this.onFoot : null;
       this.peds.update(dt, foot || p, foot ? this.traffic.cars : [p, ...this.traffic.cars], foot, this.renderer.camera);

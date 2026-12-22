@@ -116,7 +116,7 @@ export class Grass {
     const hTex = new THREE.DataTexture(hd, n, n, THREE.RedFormat, THREE.HalfFloatType);
     hTex.magFilter = hTex.minFilter = THREE.LinearFilter; hTex.needsUpdate = true;
     // ground colour per terrain vertex
-    const ca = terr.mesh.geometry.attributes.color;
+    const ca = terr.mesh.children[0].geometry.attributes.color;
     const cd = new Uint8Array(n * n * 4);
     for (let i = 0; i < n * n; i++) { cd[i * 4] = Math.min(255, ca.getX(i) * 255); cd[i * 4 + 1] = Math.min(255, ca.getY(i) * 255); cd[i * 4 + 2] = Math.min(255, ca.getZ(i) * 255); cd[i * 4 + 3] = 255; }
     const cTex = new THREE.DataTexture(cd, n, n, THREE.RGBAFormat);
