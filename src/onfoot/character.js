@@ -350,8 +350,11 @@ function prep(g) {
   return g;
 }
 
+const BLOCKY_NPC = true;
+
 export class Character {
   constructor(opts = {}) {
+    if (BLOCKY_NPC) { this._initBlocky(opts); return; }
     const fab = fabricTexture();
     const jacket = new THREE.MeshPhysicalMaterial({ color: opts.jacket || '#b01e30', roughness: 0.8, bumpMap: fab, bumpScale: 0.5, sheen: 0.5, sheenRoughness: 0.6, sheenColor: '#ff8a8a' });
     const jeans = new THREE.MeshPhysicalMaterial({ color: opts.pants || '#2d3e5c', roughness: 0.86, bumpMap: fab, bumpScale: 0.8, sheen: 0.4, sheenColor: '#8fa6c8' });
@@ -528,6 +531,47 @@ export class Character {
     this.punch = 0; // 0 none, else 0..1 through a right jab
     this.swim = 0; // 0..1 swimming
     this.ov = null; // keyframed pose override (getting in / out of a car)
+    this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
+    this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
+  }
+
+  // chunky box person on the same skeleton, so every pose and animation still works
+  _initBlocky(opts) {
+    const bone = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); parent.add(b); return b; };
+    this.root = new THREE.Group();
+    const body = bone(this.root, 0, 0.95, 0), chest = bone(body, 0, 0.06, 0), neck = bone(chest, 0, 0.5, 0), head = bone(neck, 0, 0.128, 0.014);
+    const chain = (parent, x, y, l1, l2) => { const up = bone(parent, x, y, 0); const lo = bone(up, 0, -l1, 0); const end = bone(lo, 0, -l2, 0); return { up, lo, end }; };
+    this.legL = chain(body, 0.095, -0.06, 0.45, 0.35);
+    this.legR = chain(body, -0.095, -0.06, 0.45, 0.35);
+    this.armL = chain(chest, 0.21, 0.42, 0.29, 0.25);
+    this.armR = chain(chest, -0.21, 0.42, 0.29, 0.25);
+    Object.assign(this, { body, chest, neck, head });
+    const M = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+    const top = M(opts.jacket || '#b01e30'), pants = M(opts.pants || '#2d3e5c'), shoe = M(opts.shoes || '#2a2d33');
+    const SK = ['#f0c8a0', '#e0ac82', '#c68a62', '#a56b45', '#7a4a2e'], HR = ['#1c1410', '#2b1d12', '#4a3020', '#101010', '#6b4a2a'];
+    const skin = M(SK[Math.floor(Math.random() * SK.length)]), hair = M(HR[Math.floor(Math.random() * HR.length)]), dark = M('#14161a');
+    const baseTop = top.color.clone(), basePants = pants.color.clone();
+    this.outfit = (t, p) => { if (t) top.color.set(t); else top.color.copy(baseTop); if (p) pants.color.set(p); else pants.color.copy(basePants); };
+    const add = (parent, m, w, h, d, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+    add(body, pants, 0.38, 0.2, 0.22, 0, -0.06, 0);
+    add(chest, top, 0.42, 0.56, 0.25, 0, 0.24, 0);
+    add(head, skin, 0.27, 0.27, 0.27, 0, 0.04, 0);
+    add(head, hair, 0.29, 0.1, 0.29, 0, 0.19, -0.005);
+    add(head, hair, 0.29, 0.2, 0.08, 0, 0.1, -0.11);
+    add(head, dark, 0.05, 0.05, 0.02, 0.06, 0.06, 0.137);
+    add(head, dark, 0.05, 0.05, 0.02, -0.06, 0.06, 0.137);
+    for (const L of [this.legL, this.legR]) {
+      add(L.up, pants, 0.16, 0.46, 0.18, 0, -0.22, 0);
+      add(L.lo, pants, 0.15, 0.36, 0.17, 0, -0.17, 0);
+      add(L.end, shoe, 0.16, 0.09, 0.27, 0, 0.0, 0.05);
+    }
+    for (const A of [this.armL, this.armR]) {
+      add(A.up, top, 0.13, 0.3, 0.13, 0, -0.14, 0);
+      add(A.lo, top, 0.115, 0.17, 0.115, 0, -0.085, 0);
+      add(A.lo, skin, 0.105, 0.1, 0.105, 0, -0.2, 0);
+    }
+    this.eyes = []; this.lids = [];
+    this.phase = 0; this.tumble = 0; this.sit = 0; this.gsit = 0; this.punch = 0; this.swim = 0; this.ov = null;
     this._sp = 0; this._acc = 0; this._yaw = null; this._turn = 0;
     this._land = 0; this._airW = 0; this._wasAir = false; this._lastVy = 0; this._blink = 2;
   }
