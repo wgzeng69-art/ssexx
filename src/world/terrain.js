@@ -39,6 +39,7 @@ export class Terrain {
 
   _shapedHeight(x, z) {
     let h = MAP.height(x, z);
+    if (h > 1.5) h = Math.round(h / 1.5) * 1.5; // stepped, terraced hills
     if (MAP.city) return h; // a flat city plain; every street sits just above it
     const tr = this.track;
     if (tr.net) {
@@ -313,6 +314,7 @@ void gw(float dx, float dz, float k, float a, float q, vec2 p, float amp, inout 
   float amp = smoothstep(0.2, 3.5, depth) * mix(0.12, 1.0, dg.g);
   vec3 disp = vec3(0.0), nrm = vec3(0.0, 1.0, 0.0);
 ${W}
+  disp.y = floor(disp.y / 0.4 + 0.5) * 0.4; disp.xz *= 0.0; nrm = vec3(0.0, 1.0, 0.0); // blocky swell
   vCrest = disp.y;
   vec3 objectNormal = normalize(nrm);
   #ifdef USE_NORMALMAP

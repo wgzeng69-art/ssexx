@@ -94,9 +94,11 @@ export class Environment {
           vec3 d = normalize(vDir);
           if (d.y < 0.0) discard;
           vec2 p = d.xz / (d.y + 0.12) * 0.32 + uOff;
+          p = floor(p * 14.0) / 14.0; // blocky pixel clouds
           float n = field(p);
           float th = mix(0.6, 0.3, uCover);
           float dens = smoothstep(th, th + mix(0.12, 0.32, uCover), n);
+          dens = floor(dens * 3.0 + 0.5) / 3.0;
           if (dens < 0.003) discard;
           // light: march a little toward the sun across the layer
           vec2 sd = normalize(uSunDir.xz + 1e-4) * 0.06;
