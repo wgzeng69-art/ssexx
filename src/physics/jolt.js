@@ -56,6 +56,10 @@ export class Physics {
       crate: new THREE.MeshStandardMaterial({ color: '#a8793f', roughness: 0.9 }),
       barrel: new THREE.MeshStandardMaterial({ color: '#2c5fb0', roughness: 0.6 }),
     };
+    this.debris = [];            // crash pieces: { body, mesh, t }
+    this._dGeo = new THREE.BoxGeometry(1, 1, 1);
+    this._dMat = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+    this._glassMat = new THREE.MeshStandardMaterial({ color: '#9fc6d9', roughness: 0.1, transparent: true, opacity: 0.7 });
     this.ready = true;
     this.spawnCx = null;
   }
@@ -176,6 +180,42 @@ export class Physics {
     }
   }
 
+  // ---- crash debris: bumper chunks, panels and glass shards that really tumble
+  burst(x, y, z, vx, vz, color, strength) {
+    if (!this.ready) return;
+    const J = this.J, n = Math.min(10, 3 + Math.floor(strength * 0.6));
+    for (let i = 0; i < n; i++) {
+      if (this.debris.length >= 70) this._dropDebris(0);
+      const glass = i % 3 === 0;
+      const w = glass ? 0.06 + Math.random() * 0.1 : 0.12 + Math.random() * 0.3;
+      const h = glass ? 0.05 : 0.05 + Math.random() * 0.1;
+      const d = glass ? 0.06 + Math.random() * 0.1 : 0.15 + Math.random() * 0.4;
+      const shape = new J.BoxShape(new J.Vec3(w / 2, h / 2, d / 2), 0.01);
+      const body = this._make(shape, x + (Math.random() - 0.5) * 0.8, y + 0.3 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.8, Math.random() * 6, J.EMotionType_Dynamic, LAYER_MOVING);
+      body.SetFriction(0.6); body.SetRestitution(0.3);
+      this.bodies.SetMotionQuality(body.GetID(), J.EMotionQuality_LinearCast);
+      const k = 0.35 + Math.random() * 0.4;
+      this._v.Set(vx * k + (Math.random() - 0.5) * strength * 0.5, 2 + Math.random() * strength * 0.25, vz * k + (Math.random() - 0.5) * strength * 0.5);
+      body.SetLinearVelocity(this._v);
+      this._v.Set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+      body.SetAngularVelocity(this._v);
+      const mat = glass ? this._glassMat : this._dMat.clone();
+      if (!glass) mat.color.copy(color || new THREE.Color('#888'));
+      const mesh = new THREE.Mesh(this._dGeo, mat);
+      mesh.scale.set(w, h, d);
+      mesh.castShadow = true;
+      this.group.add(mesh);
+      this.debris.push({ body, mesh, t: 0, own: !glass });
+    }
+  }
+
+  _dropDebris(k) {
+    const d = this.debris[k];
+    this._remove(d.body); this.group.remove(d.mesh);
+    if (d.own) d.mesh.material.dispose();
+    this.debris.splice(k, 1);
+  }
+
   // ---- cars and the walker as kinematic bodies
   _kinematic(key, x, y, z, yaw, hx, hy, hz, dt) {
     const J = this.J;
@@ -221,6 +261,14 @@ export class Physics {
     let n = 0;
     while (this.acc >= 1 / 60 && n < 3) { this.jolt.Step(1 / 60, 1); this.acc -= 1 / 60; n++; }
     if (n === 3) this.acc = 0;
+    for (let k = this.debris.length - 1; k >= 0; k--) {
+      const d = this.debris[k];
+      d.t += dt;
+      if (d.t > 14 || d.body.GetPosition().GetY() < -20) { this._dropDebris(k); continue; }
+      const pos = d.body.GetPosition(), q = d.body.GetRotation();
+      d.mesh.position.set(pos.GetX(), pos.GetY(), pos.GetZ());
+      d.mesh.quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+    }
     for (const p of this.props) {
       const pos = p.body.GetPosition(), q = p.body.GetRotation();
       p.mesh.position.set(pos.GetX(), pos.GetY() - p.mesh.userData.sy, pos.GetZ());

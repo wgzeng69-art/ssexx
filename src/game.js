@@ -352,7 +352,7 @@ export class Game {
     if (!this.peds) return;
     this.peds.stalls = this.vendors ? this.vendors.spots : null;
     this.peds.world = this.world;
-    Vehicle.onImpact = (car, vn, x, z) => { if (this.peds && this.session && !this.session.attract) this.peds.panic(x, z, Math.min(1, vn / 16)); };
+    Vehicle.onImpact = (car, vn, x, z) => { this.physics?.burst(x, car.y + 0.5, z, Math.sin(car.heading) * car.dyn.u * -0.3, Math.cos(car.heading) * car.dyn.u * -0.3, car.model?.mats?.paint?.color, vn); if (this.peds && this.session && !this.session.attract) this.peds.panic(x, z, Math.min(1, vn / 16)); };
   }
 
   // people on the pavements of city maps
@@ -590,6 +590,7 @@ export class Game {
     const av = a.worldVel({});
     this.effects.sparkBurst(_v, av, Math.min(25, Math.floor(vn * 2)), Math.min(1.5, vn / 8));
     damageCar(a, x, y, z, vn); damageCar(b, x, y, z, vn);
+    if (vn > 6) { const w = a.worldVel({}); this.physics?.burst(x, y, z, w.x * 0.3, w.z * 0.3, (b.isPlayer ? b : a).model?.mats?.paint?.color, vn); }
     if (vn > 5 && this.peds && !this.session?.attract) this.peds.panic(x, z, Math.min(1, vn / 14));
     if (p && (a === p || b === p) && !this.session.attract) {
       if (vn > 2) this.audio.impact(vn / 14);
