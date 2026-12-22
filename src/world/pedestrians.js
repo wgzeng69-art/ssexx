@@ -33,6 +33,9 @@ function pathMiss(c, x, z, T, hl, hw) {
   return best;
 }
 
+// set by the game: gives a person a physics ragdoll when a car hits them
+export const hooks = { ragdoll: null };
+
 export class Pedestrians {
   constructor(scene, net, count = 90) {
     this.net = net;
@@ -203,7 +206,7 @@ export class Pedestrians {
       p.rd = rd; p.s = rd.s[n.i]; p.side = side; p.dir = Math.random() < 0.5 ? 1 : -1;
       p.off = 0.45 + Math.random() * Math.max(0.05, rd.walk - 1.5); // room behind to step back
       p.speed = 1.05 + Math.random() * 0.6;
-      p.back = 0; p.alert = 0; p.maxB = null; p.startle = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0;
+      p.back = 0; p.alert = 0; p.maxB = null; p.startle = 0; p.down = 0; p.lie = 0; p.dx = p.dz = p.kx = p.kz = 0; p.wait = 0; if (p.rag) { p.rag.remove(); p.rag = null; }
       p.dive = 0; p.hop = 0; p.flee = 0; p.fdir = 0; p.running = 0; p.visit = null; p.lastStall = -1; p.talk = 0;
       this._spot(p, _v);
       // new arrivals appear out of sight (when possible)
@@ -271,6 +274,7 @@ export class Pedestrians {
 
   _step(p, dt, cars, walker) {
     const rd = p.rd, ox = p.x, oz = p.z;
+    if (p.rag && p.down <= 0) { const r = p.rag.pos(); p.dx += r.x - p.x; p.dz += r.z - p.z; p.rag.remove(); p.rag = null; }
     // cars: one coming at us (step back from the kerb); one hitting us (knocked down)
     let threat = 0;
     if (p.down <= 0 && p.dive <= 0) for (const c of cars) {
@@ -289,6 +293,7 @@ export class Pedestrians {
         p.kz = fz * Math.sign(sp) * k - fx * sl * k * 0.35;
         p.down = 2.6 + Math.random();
         p.heading = Math.atan2(p.kx, p.kz);
+        if (hooks.ragdoll && !p.rag) p.rag = hooks.ragdoll(p, fx * Math.sign(sp) * k * 1.4, fz * Math.sign(sp) * k * 1.4);
         p.dive = 0; p.hop = 0;
         if (p.visit) this._endVisit(p);
         this.panic(p.x, p.z, 0.8);
@@ -449,6 +454,12 @@ export class Pedestrians {
   }
 
   _draw(p, k) {
+    if (p.rag) { // the physics ragdoll stands in for the instanced body
+      _m.makeScale(0, 0, 0);
+      for (const n of ['torso', 'head', 'hair']) this.m[n].setMatrixAt(k, _m);
+      for (const n of ['arm', 'leg']) { this.m[n].setMatrixAt(k * 2, _m); this.m[n].setMatrixAt(k * 2 + 1, _m); }
+      return;
+    }
     const T = this.m, sw = Math.sin(p.phase), s = p.scale, lie = p.lie;
     const bob = lie > 0 ? 0 : Math.abs(Math.cos(p.phase)) * 0.035 * s;
     _base.makeRotationY(p.heading).setPosition(p.x, p.y + bob + lie * 0.12 + p.hop, p.z);

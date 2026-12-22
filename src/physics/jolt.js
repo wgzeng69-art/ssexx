@@ -56,6 +56,7 @@ export class Physics {
       crate: new THREE.MeshStandardMaterial({ color: '#a8793f', roughness: 0.9 }),
       barrel: new THREE.MeshStandardMaterial({ color: '#2c5fb0', roughness: 0.6 }),
     };
+    this.rags = new Set();
     this.debris = [];            // crash pieces: { body, mesh, t }
     this._dGeo = new THREE.BoxGeometry(1, 1, 1);
     this._dMat = new THREE.MeshStandardMaterial({ roughness: 0.5 });
@@ -216,6 +217,79 @@ export class Physics {
     this.debris.splice(k, 1);
   }
 
+  // ---- ragdolls: a person as six jointed boxes that flop and tumble
+  ragdoll(x, y, z, heading, vx, vz, cols) {
+    if (!this.ready) return null;
+    const J = this.J, ch = Math.cos(heading), sh = Math.sin(heading);
+    const W = (lx, ly) => [x + lx * ch, y + ly, z - lx * sh]; // local side offset -> world
+    const defs = [
+      ['torso', 0, 1.18, 0.36, 0.6, 0.24, cols.shirt],
+      ['head', 0, 1.62, 0.23, 0.23, 0.23, cols.skin],
+      ['armL', 0.25, 1.15, 0.1, 0.56, 0.1, cols.shirt],
+      ['armR', -0.25, 1.15, 0.1, 0.56, 0.1, cols.shirt],
+      ['legL', 0.1, 0.5, 0.14, 0.8, 0.15, cols.pants],
+      ['legR', -0.1, 0.5, 0.14, 0.8, 0.15, cols.pants],
+    ];
+    const gf = new J.GroupFilterTable(6);
+    for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) gf.DisableCollision(a, b);
+    this._ragId = (this._ragId || 0) + 1;
+    const parts = [];
+    defs.forEach(([name, lx, ly, w, h, d, col], i) => {
+      const [px, py, pz] = W(lx, ly);
+      const shape = new J.BoxShape(new J.Vec3(w / 2, h / 2, d / 2), 0.01);
+      this._r.Set(px, py, pz);
+      this._q.Set(0, Math.sin(heading / 2), 0, Math.cos(heading / 2));
+      const cs = new J.BodyCreationSettings(shape, this._r, this._q, J.EMotionType_Dynamic, LAYER_MOVING);
+      cs.mCollisionGroup.SetGroupFilter(gf);
+      cs.mCollisionGroup.SetGroupID(this._ragId);
+      cs.mCollisionGroup.SetSubGroupID(i);
+      cs.mLinearDamping = 0.15; cs.mAngularDamping = 0.5;
+      const body = this.bodies.CreateBody(cs);
+      J.destroy(cs);
+      this.bodies.AddBody(body.GetID(), J.EActivation_Activate);
+      body.SetFriction(0.8);
+      this._v.Set(vx + (Math.random() - 0.5) * 1.5, 3 + Math.random() * 2, vz + (Math.random() - 0.5) * 1.5);
+      body.SetLinearVelocity(this._v);
+      const mesh = new THREE.Mesh(this._dGeo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }));
+      mesh.scale.set(w, h, d); mesh.castShadow = true;
+      this.group.add(mesh);
+      parts.push({ body, mesh });
+    });
+    const joint = (a, b, jx, jy, ax, ay, az, half) => {
+      const [wx, wy, wz] = W(jx, jy);
+      const cs = new J.ConeConstraintSettings();
+      cs.mSpace = J.EConstraintSpace_WorldSpace;
+      cs.mPoint1 = new J.RVec3(wx, wy, wz); cs.mPoint2 = new J.RVec3(wx, wy, wz);
+      // twist axes in world space (rotated by the heading about Y)
+      const tx = ax * ch + az * sh, tz = -ax * sh + az * ch;
+      cs.mTwistAxis1 = new J.Vec3(tx, ay, tz); cs.mTwistAxis2 = new J.Vec3(tx, ay, tz);
+      cs.mHalfConeAngle = half;
+      const c = cs.Create(parts[a].body, parts[b].body);
+      J.destroy(cs);
+      this.system.AddConstraint(c);
+      return c;
+    };
+    const cons = [
+      joint(0, 1, 0, 1.5, 0, 1, 0, 0.7),
+      joint(0, 2, 0.22, 1.43, 0, -1, 0, 1.4),
+      joint(0, 3, -0.22, 1.43, 0, -1, 0, 1.4),
+      joint(0, 4, 0.1, 0.92, 0, -1, 0, 1.0),
+      joint(0, 5, -0.1, 0.92, 0, -1, 0, 1.0),
+    ];
+    const self = this;
+    const rag = {
+      pos() { const p = parts[0].body.GetPosition(); return { x: p.GetX(), y: p.GetY(), z: p.GetZ() }; },
+      remove() {
+        for (const c of cons) self.system.RemoveConstraint(c);
+        for (const pt of parts) { self._remove(pt.body); self.group.remove(pt.mesh); pt.mesh.material.dispose(); }
+        self.rags.delete(this);
+      },
+      parts,
+    };
+    this.rags.add(rag);
+    return rag;
+  }
+
   // ---- cars and the walker as kinematic bodies
   _kinematic(key, x, y, z, yaw, hx, hy, hz, dt) {
     const J = this.J;
@@ -261,6 +335,11 @@ export class Physics {
     let n = 0;
     while (this.acc >= 1 / 60 && n < 3) { this.jolt.Step(1 / 60, 1); this.acc -= 1 / 60; n++; }
     if (n === 3) this.acc = 0;
+    for (const rg of this.rags) for (const pt of rg.parts) {
+      const pos = pt.body.GetPosition(), q = pt.body.GetRotation();
+      pt.mesh.position.set(pos.GetX(), pos.GetY(), pos.GetZ());
+      pt.mesh.quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+    }
     for (let k = this.debris.length - 1; k >= 0; k--) {
       const d = this.debris[k];
       d.t += dt;

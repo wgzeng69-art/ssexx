@@ -37,7 +37,7 @@ import { GarageScene } from './ui/garageScene.js';
 import { Music } from './audio/music.js';
 import { LineHint } from './fx/lineHint.js';
 import { OnFoot } from './onfoot/onFoot.js';
-import { Pedestrians } from './world/pedestrians.js';
+import { Pedestrians, hooks as pedHooks } from './world/pedestrians.js';
 import { Grass } from './fx/grass.js';
 import { CarReflections } from './render/reflection.js';
 import { WIND } from './world/props.js';
@@ -1012,6 +1012,7 @@ export class Game {
   _startPhysics() {
     if (this._physStarting) return;
     this._physStarting = true;
+    pedHooks.ragdoll = (p, vx, vz) => this.physics?.ragdoll(p.x, p.y, p.z, p.heading, vx, vz, { shirt: p.shirt, skin: p.skin, pants: p.pants }) || null;
     Physics.create(this).then((ph) => { this.physics = ph; }).catch((e) => console.warn('Jolt failed to start', e));
   }
 
