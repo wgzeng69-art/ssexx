@@ -1,0 +1,49 @@
+name: Build iPad IPA (unsigned)
+
+# Builds Apex Horizon as an unsigned .ipa on a GitHub Mac runner. Download the
+# "ApexHorizon-ipa" artifact from the run and sign/install it (e.g. with ESign).
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/nifty-pasteur-kpayra]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build the game
+        run: npx vite build
+      - name: Bundle it into the app
+        run: |
+          rm -rf ios/www && mkdir -p ios/www
+          cp -R dist/. ios/www/
+          # the service worker and its cache rules are for the web build only
+          rm -f ios/www/sw.js ios/www/_headers
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build (no signing)
+        run: |
+          cd ios
+          xcodebuild -project ApexHorizon.xcodeproj -scheme ApexHorizon -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
+      - name: Package the .ipa
+        run: |
+          cd ios
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/ApexHorizon.app Payload/
+          zip -qry ApexHorizon.ipa Payload
+          ls -la ApexHorizon.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ApexHorizon-ipa
+          path: ios/ApexHorizon.ipa

@@ -1,3 +1,8 @@
 node_modules
 dist
 shots
+ios/www
+ios/build
+ios/*.xcodeproj
+ios/Payload
+ios/*.ipa
