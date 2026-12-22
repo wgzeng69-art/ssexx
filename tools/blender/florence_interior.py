@@ -39,19 +39,20 @@ def modifier(o, kind, **kw):
 def rbox(size, loc, m, bev=0.03, seg=3, sub=0, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
     o = bpy.context.object; o.scale = size; bpy.ops.object.transform_apply(scale=True, rotation=False)
-    modifier(o, 'BEVEL', width=bev, segments=seg, limit_method='NONE')
-    if sub: modifier(o, 'SUBSURF', levels=1, render_levels=1) if sub > 1 else None
+    # blocky look: plain boxes, no bevel or subdivision
     return fin(o, m)
 def cylinder(r, h, loc, m, v=24, rot=(0, 0, 0), r2=None, bev=0.0):
+    v = min(v, 8)
     bpy.ops.mesh.primitive_cone_add(vertices=v, radius1=r, radius2=r if r2 is None else r2, depth=h, location=loc, rotation=rot)
     o = bpy.context.object
-    if bev: modifier(o, 'BEVEL', width=bev, segments=2, limit_method='ANGLE')
     return fin(o, m)
 def sphere(r, loc, m, scale=(1, 1, 1), seg=16):
+    seg = 6
     bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=seg, ring_count=seg // 2, location=loc)
     o = bpy.context.object; o.scale = scale; bpy.ops.object.transform_apply(scale=True)
     return fin(o, m)
 def tube(points, r, m, bev_res=4):
+    bev_res = 1
     cu = bpy.data.curves.new('c', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = r; cu.bevel_resolution = bev_res; cu.use_fill_caps = True
     sp = cu.splines.new('POLY'); sp.points.add(len(points) - 1)
     for p, c in zip(sp.points, points): p.co = (*c, 1)
@@ -124,8 +125,8 @@ rbox((0.46, 0.04, 0.05), (0, 0.19, 0.86), 'oak', 0.015, 3, 1)
 finish('dining_chair')
 
 # ---------------------------------------------------------------- dining table: oval oak top, pedestal legs
-bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.5, depth=0.05, location=(0, 0, 0.74)); o = bpy.context.object
-o.scale = (1.7, 1.0, 1); bpy.ops.object.transform_apply(scale=True); modifier(o, 'BEVEL', width=0.012, segments=2, limit_method='ANGLE'); fin(o, 'oak')
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.5, depth=0.05, location=(0, 0, 0.74)); o = bpy.context.object
+o.scale = (1.7, 1.0, 1); bpy.ops.object.transform_apply(scale=True); fin(o, 'oak')
 for sx in (-1, 1):
     tube([(sx * 0.55, 0, 0.72), (sx * 0.5, 0, 0.35), (sx * 0.58, 0, 0.0)], 0.04, 'dark')
 rbox((0.15, 0.06, 0.04), (0, 0, 0.0), 'dark', 0.01)
@@ -194,7 +195,7 @@ finish('pendant')
 
 # ---------------------------------------------------------------- chandelier for the lobby: brass ring with hanging orbs
 for k in range(3):
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.35 + k * 0.28, minor_radius=0.012, major_segments=40, minor_segments=8, location=(0, 0, k * -0.15)); fin(bpy.context.object, 'brass')
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.35 + k * 0.28, minor_radius=0.012, major_segments=8, minor_segments=4, location=(0, 0, k * -0.15)); fin(bpy.context.object, 'brass')
 for k in range(3):
     for i in range(6 + k * 4):
         a = i / (6 + k * 4) * math.tau; R = 0.35 + k * 0.28
@@ -256,7 +257,7 @@ arc_desk(1.9, -0.9, 0.9, 1.08, 0.7, 'stone', 'wood')
 for i in range(26):                                                              # oak slats on the front of the curve
     a = -0.88 + i * (1.76 / 25); r = 1.92
     rbox((0.07, 0.035, 1.0), (r * math.sin(a), -r * math.cos(a) + 0.0, 0.52), 'oak', 0.008, 2, 0, (0, 0, a))
-bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.9, depth=0.06, location=(0, 0, 0.03)); o = bpy.context.object
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.9, depth=0.06, location=(0, 0, 0.03)); o = bpy.context.object
 fin(o, 'dark'); parts.pop()                                                       # (placeholder removed: base plinth is the slats)
 bpy.data.objects.remove(o)
 rbox((0.6, 0.04, 0.38), (0.1, -1.8, 1.32), 'screen', 0.008, 2)

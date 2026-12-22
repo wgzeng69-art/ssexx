@@ -40,13 +40,13 @@ export class Pedestrians {
     this.N = count;
     this.n = 0;
     this.R = net.roadY;
-    const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 3, 8);
+    const bx = (w, h, d) => new THREE.BoxGeometry(w, h, d);
     const parts = {
-      torso: cap(0.19, 0.38).scale(1, 1, 0.68),
-      head: new THREE.SphereGeometry(0.115, 10, 8),
-      hair: new THREE.SphereGeometry(0.122, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).translate(0, 0.012, -0.008),
-      arm: cap(0.055, 0.52).translate(0, -0.29, 0), // pivot at the shoulder
-      leg: cap(0.075, 0.74).translate(0, -0.42, 0), // pivot at the hip
+      torso: bx(0.36, 0.64, 0.24).translate(0, 0.02, 0),
+      head: bx(0.23, 0.23, 0.23),
+      hair: bx(0.25, 0.1, 0.25).translate(0, 0.085, -0.005),
+      arm: bx(0.1, 0.56, 0.1).translate(0, -0.29, 0), // pivot at the shoulder
+      leg: bx(0.14, 0.8, 0.15).translate(0, -0.42, 0), // pivot at the hip
     };
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.8 });
     const mk = (geo, n) => {
