@@ -1,4 +1,4 @@
-// Relative asset paths so the built game works from any folder or host.
+// Inline small-to-medium imported assets (the hero model) so the single-file build carries them.
 export default {
-  base: './',
+  build: { assetsInlineLimit: 100000000 },
 };

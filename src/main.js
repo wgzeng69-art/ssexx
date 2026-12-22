@@ -1,3 +1,4 @@
+import './core/blocky.js';
 import { Game } from './game.js';
 import { MAP } from './world/trackData.js';
 

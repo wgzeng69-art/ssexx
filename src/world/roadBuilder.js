@@ -64,6 +64,7 @@ export function buildRoad(track, mats, net = null) {
   diffuseColor.rgb *= 1.0 - roadPuddle * 0.4;`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, normalize(vNormal), roadPuddle));');
   };
+  Object.defineProperty(roadMat, 'flatShading', { value: false, writable: true, configurable: true }); // its puddle shader needs the smooth normal
   mats.road = roadMat;
   if (net && net.city) {
     // a real city: just its streets (no loop)
