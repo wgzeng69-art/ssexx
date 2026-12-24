@@ -49,7 +49,7 @@ export class HeroSystem {
   }
   get color() { return SIDES[this.s.side].color; }
   get fxs() { return (this.fx ||= new Effects(this.game)); }
-  maxHp() { return 100 + 12 * this.s.passives.vitality + 8 * (this.s.level - 1); }
+  maxHp() { return 300 + 60 * (this.s.passives.vitality + this.s.level - 1); }
   maxEn() { return 100 + 8 * this.s.passives.energy; }
   power() { return 1 + 0.06 * this.s.passives.strength + 0.04 * (this.s.level - 1); }
   slotCount() { return this.s.level >= FOURTH_SLOT_LEVEL ? 4 : 3; }

@@ -22,7 +22,7 @@ export const FX_LEVEL = 100;
 export const moveLevel = (metres) => 1 + Math.floor((metres || 0) / MOVE_STEP);
 export const PASSIVES = [
   { id: 'strength', name: 'Strength', info: '+6% damage a point' },
-  { id: 'vitality', name: 'Vitality', info: '+12 health a point' },
+  { id: 'vitality', name: 'Vitality', info: '+60 health a point' },
   { id: 'healing', name: 'Healing', info: '+0.6 health a second a point' },
   { id: 'energy', name: 'Energy', info: '+8 energy and faster recharge a point' },
 ];
