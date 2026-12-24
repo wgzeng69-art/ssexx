@@ -1,20 +1,13 @@
 import * as THREE from 'three';
 import { Character } from '../onfoot/character.js';
 import { campusesNear, inPoly } from './schoolsData.js';
+import { campusFor, mainGate, planCampus, buildCampus } from './campus.js';
 
-// Enterable schools. Every campus in schools.json gets a generated
-// Filipino public-school compound laid out inside its real outline: a
-// perimeter wall with a gate (a guard's booth, a closed vehicle gate and an
-// open side door for people) and the school's name over it, one or two
-// classroom wings (open corridors facing the yard, classrooms with
-// armchairs, blackboards and ceiling fans, stairs at the end), a covered
-// court, a canteen, a flagpole and a few trees. A uniform stall stands
-// outside the gate.
-//
-// Guards: the one at the gate only lets in people in a school uniform,
-// but he checks his phone now and then; another walks round the yard. If
-// either sees you inside without a uniform they chase you, and if they
-// catch you they walk you out. You can also climb over the wall.
+// The five schools (six campuses), rebuilt from their real map data
+// (campus.js, campusData.js): outline, building footprints, gates, pitches and
+// pools are real. This file adds the wall, main gate, walk-in classroom wings
+// (corridors, classrooms, stairs), a canteen, the flagpole and trees. There are
+// no people. You can also climb over the wall.
 //
 // Each school is planned once (the plan is kept), built when within ~1 km
 // (one per frame) and thrown away beyond ~1.2 km. Furniture, ceiling fans
@@ -237,6 +230,8 @@ export function makePlan(s, net, terrain) {
     if (!inPoly(lp, m[0] + N[0] * 1.5, m[1] + N[1] * 1.5)) N = [-N[0], -N[1]];
     gate = { u: m[0], v: m[1], T, N, edge: k0, at: L0 / 2, len: L0 };
   }
+  const real = campusFor(s.name);
+  gate = (real && mainGate(P, real, inPoly)) || gate;
   P.gate = gate;
   const G = (a, b) => [gate.u + gate.T[0] * a + gate.N[0] * b, gate.v + gate.T[1] * a + gate.N[1] * b];
   P.G = G;
@@ -293,51 +288,18 @@ export function makePlan(s, net, terrain) {
   const [gu, gv] = G(0, 0);
   const far = (u, v) => Math.hypot(u - gu, v - gv);
 
-  // ---- classroom wings
-  const area = s.poly.length > 2 ? Math.abs(lp.reduce((a, p, k) => { const q = lp[(k + 1) % lp.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2 : 0;
-  P.wings = [];
-  const addWing = (maxN, F, score) => {
-    for (let n = maxN; n >= 1; n--) {
-      const L = n * RW + ST;
-      const opts = [];
-      for (const along of [0, 1]) {
-        const wu = along ? WD : L, wv = along ? L : WD;
-        const c = find(wu, wv, score);
-        if (c) opts.push({ along, c, wu, wv, sc: score(c[0], c[1]) + (along === 0 ? 0.5 : 0) });
+  P.gates = []; P.blocks = []; P.wings = []; P.court = null;
+  if (real) {
+    planCampus(P, real, inPoly);
+    // no trees or canteen in the buildings, pitches and pools
+    for (const b of [...P.blocks, ...P.fields, ...P.pools]) {
+      const m = 2.5, hl = b.L / 2 + m, hw = b.W / 2 + m, rr = Math.hypot(hl, hw);
+      for (let j = Math.max(0, Math.floor(b.c[1] - rr + hv)); j < Math.min(NJ, b.c[1] + rr + hv); j++) for (let i = Math.max(0, Math.floor(b.c[0] - rr + hu)); i < Math.min(NI, b.c[0] + rr + hu); i++) {
+        const du = cu0(i) - b.c[0], dv = cv0(j) - b.c[1];
+        if (Math.abs(du * b.A[0] + dv * b.A[1]) < hl && Math.abs(du * b.B[0] + dv * b.B[1]) < hw) free[j * NI + i] = 0;
       }
-      if (!opts.length) continue;
-      opts.sort((a, b) => b.sc - a.sc);
-      const { along, c, wu, wv } = opts[0];
-      // the corridor faces the gate side
-      const A = along ? [0, 1] : [1, 0];
-      const toward = along ? Math.sign(gu - c[0]) || 1 : Math.sign(gv - c[1]) || 1;
-      const B = along ? [-toward, 0] : [0, -toward];
-      const u0 = c[0] - wu / 2, v0 = c[1] - wv / 2;
-      // s = 0 at the low end along A; t = 0 on the corridor edge
-      const o = along ? [B[0] > 0 ? u0 : u0 + WD, v0] : [u0, B[1] > 0 ? v0 : v0 + WD];
-      P.wings.push({ A, B, o, L, n, F, c, wu, wv });
-      take(c[0], c[1], wu, wv, 4);
-      return true;
     }
-    return false;
-  };
-  const F1 = clamp(2 + (area < 6000 ? 1 : 0) + (R() < 0.45 ? 1 : 0), 2, 4);
-  addWing(8, F1, (u, v) => far(u, v) + R() * 0.5);
-  if (!P.wings.length) { // a tight campus: closer to the wall
-    fill(0.9); { const [gu2, gv2] = G(0, 4); clear(gu2 - 4, gv2 - 4, gu2 + 4, gv2 + 4); } sat();
-    addWing(6, F1, (u, v) => far(u, v));
-  }
-  if (area > 5500) addWing(6, Math.max(2, F1 - 1), (u, v) => far(u, v) * 0.5 - Math.hypot(u, v) * 0.2 + R());
-
-  // ---- covered court, canteen
-  P.court = null;
-  for (const [a, b] of [[32, 20], [27, 17]]) {
-    for (const rot of [0, 1]) {
-      const wu = rot ? b : a, wv = rot ? a : b;
-      const c = find(wu, wv, (u, v) => -Math.hypot(u, v));
-      if (c) { P.court = { c, wu, wv, rot }; take(c[0], c[1], wu, wv, 2); break; }
-    }
-    if (P.court) break;
+    sat();
   }
   P.canteen = null;
   for (const rot of [0, 1]) {
@@ -355,11 +317,11 @@ export function makePlan(s, net, terrain) {
   }
   // ---- trees, along the edges where there's room
   P.trees = [];
-  for (let k = 0; k < 60 && P.trees.length < 12; k++) {
+  for (let k = 0; k < 400 && P.trees.length < 45; k++) {
     const i = Math.floor(R() * NI), j = Math.floor(R() * NJ);
     if (!free[j * NI + i]) continue;
     const u = cu0(i), v = cv0(j);
-    if (edgeDist(lp, u, v) > 7) continue;
+    if (edgeDist(lp, u, v) > 14) continue;
     if (P.trees.some((t) => Math.hypot(t[0] - u, t[1] - v) < 6)) continue;
     P.trees.push([u, v, 0.8 + R() * 0.5]);
   }
@@ -372,6 +334,7 @@ export function makePlan(s, net, terrain) {
   }
   for (const w of P.wings) for (let s2 = 2; s2 < w.L - ST; s2 += RW) P.spots.push(wingPt(w, s2, 1.2)); // along the corridors
   if (P.court) P.spots.push([P.court.c[0], P.court.c[1]]);
+  if (real) { P.stall = null; return P; } // (its seller is gone)
   // the stall outside the gate (on the pavement, not in the street)
   P.stall = null;
   for (const b of [-2.2, -1.7]) {
@@ -415,14 +378,19 @@ function buildSchool(P, sh) {
     const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     if (!inPoly(P.lp, m[0] + N[0], m[1] + N[1])) N = [-N[0], -N[1]];
     // the gate's edge is cut exactly round the gate
-    const spans = k === g.edge ? [[0, g.at - 3.9], [g.at + 4.9, len]] : [[0, len]];
+    const cuts = P.gates.filter((q) => q.edge === k).map((q) => [q.at - 3, q.at + 3]);
+    if (k === g.edge) cuts.push([g.at - 3.9, g.at + 4.9]);
+    cuts.sort((x, y) => x[0] - y[0]);
+    const spans = []; let from = 0;
+    for (const [x, y] of cuts) { spans.push([from, x]); from = Math.max(from, y); }
+    spans.push([from, len]);
     for (const [ta, tb] of spans) {
     if (tb - ta < 0.3) continue;
     const n = Math.max(1, Math.round((tb - ta) / 4));
     for (let q = 0; q < n; q++) {
       const t0 = ta + (tb - ta) * q / n, t1 = ta + (tb - ta) * (q + 1) / n, tm = (t0 + t1) / 2;
       const u = a[0] + du * tm, v = a[1] + dv * tm;
-      if (P.roadAt && P.roadAt(u, v)) continue;
+      if ((P.roadAt && P.roadAt(u, v)) || (P.inBlock && P.inBlock(u, v, 0.3))) continue;
       const l = t1 - t0;
       M.box(u, yb - 1.4, v, l, 3.6, 0.2, r, wallC);
       M.box(u, yb + 2.2, v, l + 0.02, 0.12, 0.3, r, trimC);
@@ -450,50 +418,9 @@ function buildSchool(P, sh) {
     P.guardPost = P.G(-2.35, 1.0);
     P.doorA = -2.35; // the people's door: a from -3.3 to -1.4
   }
+  if (P.blocks.length) buildCampus(P, M, MT, GL, ob, floors, sh);
   // ---- classroom wings
   for (const w of P.wings) buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans);
-  // ---- covered court
-  if (P.court) {
-    const { c, wu, wv } = P.court;
-    const long = wu >= wv, Lc = Math.max(wu, wv), Wc = Math.min(wu, wv);
-    const r = long ? 0 : -Math.PI / 2; // local x along the court's length
-    const C = (x, z) => long ? [c[0] + x, c[1] + z] : [c[0] - z, c[1] + x];
-    const B = (x, z, y, w, h, d, hex, m = M) => { const [u, v] = C(x, z); m.box(u, y, v, w, h, d, r, hex); };
-    B(0, 0, yb - 0.3, Lc, 0.42, Wc, '#6f8a74');
-    rect(c[0] - wu / 2, c[1] - wv / 2, c[0] + wu / 2, c[1] + wv / 2, yb + 0.12);
-    P.courtLines = { c, Lc: Lc - 4, Wc: Wc - 4, r };
-    const RH = 7.2, R0 = (Wc / 2 + 0.6) / Math.sin(Math.PI / 3);
-    const nCol = Math.max(3, Math.round(Lc / 6.5));
-    for (let k = 0; k <= nCol; k++) {
-      const x = -Lc / 2 + Lc * k / nCol;
-      for (const sd of [-1, 1]) { B(x, sd * (Wc / 2 - 0.2), yb + 0.1, 0.3, RH, 0.3, trimC, MT); const [u, v] = C(x, sd * (Wc / 2 - 0.2)); ob(u, v, 0.35, 0.35, r, yb - 1, yb + RH); }
-      B(x, 0, yb + RH, 0.2, 0.25, Wc + 1.2, trimC, MT);
-    }
-    // arched roof
-    const seg = 12;
-    for (let k = 0; k < seg; k++) {
-      const a0 = -Math.PI / 3 + (2 * Math.PI / 3) * k / seg, a1 = -Math.PI / 3 + (2 * Math.PI / 3) * (k + 1) / seg;
-      const z0 = Math.sin(a0) * R0, z1 = Math.sin(a1) * R0, y0 = yb + RH + (Math.cos(a0) - 0.5) * R0, y1 = yb + RH + (Math.cos(a1) - 0.5) * R0;
-      const q = [[-Lc / 2 - 0.6, z0], [Lc / 2 + 0.6, z0], [Lc / 2 + 0.6, z1], [-Lc / 2 - 0.6, z1]].map(([x, z], i) => { const [u, v] = C(x, z); return [u, i < 2 ? y0 : y1, v]; });
-      MT.face(q, roofC, [0, 1, 0]);
-    }
-    // hoops
-    for (const sd of [-1, 1]) {
-      const x = sd * (Lc / 2 - 1.2);
-      B(x, 0, yb + 0.1, 0.18, 3.6, 0.18, STEEL, MT);
-      B(x - sd * 0.6, 0, yb + 3.4, 1.2, 0.1, 0.1, STEEL, MT);
-      B(x - sd * 1.2, 0, yb + 2.9, 0.06, 1.05, 1.8, '#f2f2f2');
-      for (let q = 0; q < 10; q++) { const a = q / 10 * Math.PI * 2; B(x - sd * 1.45 + Math.cos(a) * 0.23, Math.sin(a) * 0.23, yb + 3.05, 0.06, 0.03, 0.06, '#e2571e', MT); }
-      { const [u, v] = C(x, 0); ob(u, v, 0.3, 0.3, r, yb - 1, yb + 3.6); }
-    }
-    // bleachers along one side
-    for (let q = 0; q < 3; q++) {
-      const z = -(Wc / 2 - 1.2) + q * 0.8, top = yb + 0.12 + (q + 1) * 0.42;
-      B(0, z, yb, Lc * 0.6, top - yb, 0.8, CONC);
-      const [u0, v0] = C(-Lc * 0.3, z - 0.4), [u1, v1] = C(Lc * 0.3, z + 0.4);
-      rect(u0, v0, u1, v1, top);
-    }
-  }
   // ---- canteen
   if (P.canteen) {
     const { c, rot } = P.canteen;
@@ -553,6 +480,7 @@ function buildSchool(P, sh) {
 
 function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
   const { L, n, F } = w, yb = P.yb;
+  const WD = w.D, FEND = WD - 1.9, RW = (L - ST) / n;
   const [wallC, trimC, roofC] = P.pal;
   const r = Math.atan2(-w.A[1], w.A[0]);
   const at = (s, t) => wingPt(w, s, t);
@@ -562,12 +490,8 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
     m.box(u, y0, v, s1 - s0, y1 - y0, t1 - t0, r, hex, y0 > yb + 0.5);
     if (solid) ob(u, v, s1 - s0, t1 - t0, r, y0 <= yb ? yb - 1 : y0, y1);
   };
-  const flat = (s0, s1, t0, t1, y) => { const [u0, v0] = at(s0, t0), [u1, v1] = at(s1, t1); rect(u0, v0, u1, v1, y); };
-  const ramp = (s0, s1, t0, t1, y0, y1) => {
-    const [u0, v0] = at(s0, t0), [u1, v1] = at(s1, t1);
-    const ax = w.B[0] !== 0 ? 'u' : 'v', c0 = ax === 'u' ? at(0, t0)[0] : at(0, t0)[1], c1 = ax === 'u' ? at(0, t1)[0] : at(0, t1)[1];
-    rect(u0, v0, u1, v1, y0, { ax, c0, c1, y1 });
-  };
+  const flat = (s0, s1, t0, t1, y, extra) => floors.push({ o: w.o, A: w.A, B: w.B, s0, s1, t0: Math.min(t0, t1), t1: Math.max(t0, t1), y, ...extra });
+  const ramp = (s0, s1, t0, t1, y0, y1) => flat(s0, s1, t0, t1, y0, { ax: 't', c0: t0, c1: t1, y1 });
   const SB = L - ST; // where the stairs start
   bx(M, -0.3, L + 0.3, -0.3, WD + 0.3, yb - 1.4, yb + 0.02, CONC);
   for (let f = 0; f < F; f++) {
@@ -655,6 +579,12 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
   const yt = yb + F * FH;
   bx(M, 0, L, 0, WD, yt - 0.2, yt, CONC);
   bx(M, 0, L, -0.06, 0.04, yt - 0.32, yt + 0.02, trimC);
+  if (w.flat) {
+    bx(M, -0.1, L + 0.1, -0.1, 0.15, yt, yt + 0.9, wallC); bx(M, -0.1, L + 0.1, WD - 0.15, WD + 0.1, yt, yt + 0.9, wallC);
+    bx(M, -0.1, 0.15, 0, WD, yt, yt + 0.9, wallC); bx(M, L - 0.15, L + 0.1, 0, WD, yt, yt + 0.9, wallC);
+    bx(M, -0.18, L + 0.18, -0.18, 0.2, yt + 0.9, yt + 1, trimC); bx(M, -0.18, L + 0.18, WD - 0.2, WD + 0.18, yt + 0.9, yt + 1, trimC);
+    return;
+  }
   const eave = yt + 0.15, ridge = yt + 2.1;
   const R = (s, t, y) => { const [u, v] = at(s, t); return [u, y, v]; };
   M.face([R(-0.7, -0.8, eave), R(L + 0.7, -0.8, eave), R(L + 0.7, WD / 2, ridge), R(-0.7, WD / 2, ridge)], roofC, [0, 1, 0]);
@@ -715,15 +645,14 @@ export class Schools {
     };
     add(B.M, sh.v); add(B.MT, sh.metal); add(B.GL, sh.glass, false); add(B.LT, sh.light, false);
     for (const e of P.extra) group.add(e);
-    if (P.courtLines) {
-      const { c, Lc, Wc, r } = P.courtLines;
+    for (const { c, Lc, Wc, r } of P.courts || []) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(Lc, Wc), sh.court);
       m.rotation.order = 'YXZ'; m.rotation.set(-Math.PI / 2, r, 0);
-      m.position.set(c[0], P.yb + 0.125, c[1]); group.add(m);
+      m.position.set(c[0], P.yb + 0.135, c[1]); group.add(m);
     }
     // the school's name over the gate, both sides
     {
-      const name = s.name.length > 34 ? s.name.slice(0, 33) + '…' : s.name;
+      const name = s.name;
       const tex = sh.canvasTex(1024, 96, (c, w, h) => {
         c.fillStyle = P.pal[1]; c.fillRect(0, 0, w, h);
         c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -771,7 +700,7 @@ export class Schools {
     this.game.scene.remove(b.group);
     b.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); });
     b.P.signMat?.map?.dispose(); b.P.signMat?.dispose();
-    for (const e of b.P.extra) if (e.material && e.material !== SH.stallSign && e.material !== SH.canteenSign) e.material.dispose();
+    for (const e of b.P.extra) if (e.material && e.material !== SH.stallSign && e.material !== SH.canteenSign) { e.material.map?.dispose(); e.material.dispose(); };
   }
 
   // where you stand inside a school: the highest floor not more than a step above refY
@@ -788,9 +717,14 @@ export class Schools {
       for (const f of b.floors) {
         let y;
         if (f.ground) { if (!inPoly(P.lp, u, v)) continue; y = f.y; if (y > ref + 1.6) continue; } else {
-          if (u < f.u0 || u > f.u1 || v < f.v0 || v > f.v1) continue;
+          if (f.y > ref + 0.65 || (f.y1 ?? f.y) <= best) continue;
+          let s2 = 0, t = 0;
+          if (f.A) {
+            const du = u - f.o[0], dv = v - f.o[1]; s2 = du * f.A[0] + dv * f.A[1]; t = du * f.B[0] + dv * f.B[1];
+            if (s2 < f.s0 || s2 > f.s1 || t < f.t0 || t > f.t1) continue;
+          } else if (u < f.u0 || u > f.u1 || v < f.v0 || v > f.v1) continue;
           y = f.y;
-          if (f.ax) { const c = f.ax === 'u' ? u : v; y = f.y + (f.y1 - f.y) * clamp((c - f.c0) / (f.c1 - f.c0), 0, 1); }
+          if (f.ax) { const c = f.ax === 't' ? t : s2; y = f.y + (f.y1 - f.y) * clamp((c - f.c0) / (f.c1 - f.c0), 0, 1); }
           if (y > ref + 0.65) continue;
         }
         if (y > best) best = y;
@@ -868,7 +802,7 @@ export class Schools {
     f.x = x; f.z = z; f._px = x; f._pz = z;
     f.y = w.top + 0.1; f.vy = 1.5; f.air = true; f.vx = f.vz = 0;
     this.game.audio.footstep?.(true);
-    this.game.hud.hint(side > 0 ? 'Over the wall. Don\'t let the guards see you' : 'Back out over the wall', 2);
+    this.game.hud.hint(side > 0 ? 'Over the wall' : 'Back out over the wall', 2);
   }
 
   // ---------------------------------------------------------------- per frame
@@ -906,15 +840,12 @@ export class Schools {
     const b = this.built.get(s), sh = shared();
     this.cur = s;
     const P = b.P;
-    const inv = new THREE.Matrix4(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-    void inv;
-    const chairs = new THREE.InstancedMesh(sh.chair, sh.v, Math.max(1, b.chairs.length));
-    b.chairs.forEach(([u, y, v, r], k) => { q.setFromAxisAngle(up, r); m.compose(new THREE.Vector3(u, y, v), q, one); chairs.setMatrixAt(k, m); });
-    chairs.count = b.chairs.length; chairs.castShadow = false; chairs.receiveShadow = true;
-    const fans = new THREE.InstancedMesh(sh.fan, sh.v, Math.max(1, b.fans.length));
-    fans.count = b.fans.length;
+    // furniture only in the rooms round you (a campus has thousands of chairs)
+    const chairs = new THREE.InstancedMesh(sh.chair, sh.v, 420), fans = new THREE.InstancedMesh(sh.fan, sh.v, 60);
+    chairs.count = fans.count = 0;
+    chairs.castShadow = false; chairs.receiveShadow = true; chairs.frustumCulled = fans.frustumCulled = false;
     b.group.add(chairs, fans);
-    this._det = { chairs, fans, b };
+    this._det = { chairs, fans, b, near: [], t: 0 };
     // people: the gate guard, a guard walking the yard, the uniform seller, the canteen cook, students
     if (!this.people) {
       this.people = []; // no NPCs: guards, seller, cook and students removed
@@ -952,11 +883,20 @@ export class Schools {
     const b = this.built.get(this.cur);
     if (!b) return;
     const P = b.P, g = this.game, f = g.onFoot, d = g.save.data;
-    // fans and the flag
+    // furniture near you, turning fans, and the flag
     if (this._det) {
-      const fans = this._det.fans, m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3();
-      b.fans.forEach(([u, y, v], k) => { q.setFromAxisAngle(up, this.t * 9 + k); pos.set(u, y, v); m.compose(pos, q, one); fans.setMatrixAt(k, m); });
-      fans.instanceMatrix.needsUpdate = true;
+      const D = this._det, q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), pos = new THREE.Vector3();
+      if ((D.t -= dt) <= 0) {
+        D.t = 0.5;
+        const w = foot ? f : g.session.player, [pu, pv] = P.toL(w.x, w.z);
+        const pick = (list, max, uv) => list.map((c) => [Math.hypot(c[0] - pu, c[uv] - pv), c]).filter(([d2, c]) => d2 < 24 && Math.abs(c[1] - w.y) < 4.5).sort((x, y) => x[0] - y[0]).slice(0, max).map((x) => x[1]);
+        const ch = pick(b.chairs, 420, 2);
+        ch.forEach(([u, y, v, r], k) => { q.setFromAxisAngle(up, r); m.compose(pos.set(u, y, v), q, one); D.chairs.setMatrixAt(k, m); });
+        D.chairs.count = ch.length; D.chairs.instanceMatrix.needsUpdate = true;
+        D.near = pick(b.fans, 60, 2);
+      }
+      D.near.forEach(([u, y, v], k) => { q.setFromAxisAngle(up, this.t * 9 + k); m.compose(pos.set(u, y, v), q, one); D.fans.setMatrixAt(k, m); });
+      D.fans.count = D.near.length; D.fans.instanceMatrix.needsUpdate = true;
     }
     if (P.flagMesh) {
       const a = P.flagMesh.geometry.attributes.position, base = P.flagBase;
