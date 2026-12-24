@@ -35,8 +35,25 @@ export function planCampus(P, C, inPoly) {
     return { c: P.toL(x, z), A, B: [-A[1], A[0]], L, W, x5 };
   };
   P.pal = C.pal;
-  P.gates = C.gates.map(([x, z, n]) => ({ ...onOutline(P.lp, ...P.toL(x, z), inPoly, 3.5), n }))
-    .filter((g) => g.T && g.d < 12 && Math.hypot(g.u - P.gate.u, g.v - P.gate.v) > 10);
+  const gates = C.gates.map(([x, z, n]) => ({ ...onOutline(P.lp, ...P.toL(x, z), inPoly, 3.5), n }))
+    .filter((g) => g.T && g.d < 12);
+  // The main gate takes the mapped gate beside it. Names on the map are real;
+  // gates the map leaves unnamed get the unused numbers, in order along the wall.
+  const mg = P.gate, dm = (g) => Math.hypot(g.u - mg.u, g.v - mg.v);
+  mg.n = gates.filter((g) => dm(g) <= 10).sort((a, b) => dm(a) - dm(b))[0]?.n || '';
+  const per = [0]; P.lp.forEach((a, k) => { const b = P.lp[(k + 1) % P.lp.length]; per.push(per[k] + Math.hypot(b[0] - a[0], b[1] - a[1])); });
+  const along = (g) => (per[g.edge] + g.at - per[mg.edge] - mg.at + per.at(-1)) % per.at(-1);
+  P.gates = [];
+  for (const g of gates.filter((q) => dm(q) > 10).sort((a, b) => along(a) - along(b))) {
+    // neighbours need room for their pillars: slide along the wall, or leave it out
+    const len = per[g.edge + 1] - per[g.edge], a0 = g.at;
+    const clash = (at) => at < 3.5 || at > len - 3.5 || [mg, ...P.gates].some((q) => q.edge === g.edge && Math.abs(q.at - at) < (q === mg ? 10 : 8));
+    const at = [0, 2, -2, 4, -4, 6, -6, 8, -8].map((d) => a0 + d).find((x) => !clash(x));
+    if (at === undefined) continue;
+    g.u += g.T[0] * (at - a0); g.v += g.T[1] * (at - a0); g.at = at; P.gates.push(g);
+  }
+  const used = new Set([mg, ...P.gates].map((g) => g.n)); let num = 1;
+  for (const g of [mg, ...P.gates]) if (!g.n) { while (used.has('Gate ' + num)) num++; g.n = 'Gate ' + num; used.add(g.n); }
   P.fields = C.fields.map(loc); P.pools = C.pools.map(loc);
   P.blocks = [];
   for (const b of C.b) b.r.forEach((r, i) => P.blocks.push({ ...loc(r), F: b.F, k: i && b.k !== 'park' && b.k !== 'roof' ? 'class' : b.k, n: i ? null : b.n }));
@@ -211,9 +228,22 @@ export function buildCampus(P, M, MT, GL, ob, floors, sh) {
     bx(M, -3.2, 3.2, -0.15, 0.15, yb + 2.9, yb + 3.4, trimC);
     for (let s = -2.7; s < 0.6; s += 0.18) bx(MT, s, s + 0.035, -0.02, 0.02, yb + 0.05, yb + 1.95, STEEL);
     bx(MT, -2.75, 0.6, -0.04, 0.04, yb + 1.9, yb + 1.98, STEEL); { const [u, v] = [g.u - g.T[0] * 1.07, g.v - g.T[1] * 1.07]; ob(u, v, 3.4, 0.2, r, yb - 1, yb + 2); }
-    if (!g.n) continue;
-    const tex = sh.canvasTex(256, 32, (c, w, h) => { c.fillStyle = trimC; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'bold 24px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(g.n.toUpperCase(), w / 2, h / 2 + 1); });
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.45), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    m.position.set(g.u - g.N[0] * 0.17, yb + 3.15, g.v - g.N[1] * 0.17); m.rotation.y = Math.atan2(-g.N[0], -g.N[1]); P.extra.push(m);
+    gateSign(P, M, sh, g, 0, r, 3.4);
+  }
+  gateSign(P, M, sh, P.gate, 0.5, Math.atan2(-P.gate.T[1], P.gate.T[0]), 4.1);
+}
+
+// the gate's number on a board over it, readable from the street and from inside
+function gateSign(P, M, sh, g, a, r, y) {
+  const u = g.u + g.T[0] * a, v = g.v + g.T[1] * a;
+  M.box(u, P.yb + y, v, 4.4, 1, 0.24, r, P.pal[1], true);
+  const tex = sh.canvasTex(512, 112, (c, w, h) => {
+    c.fillStyle = P.pal[1]; c.fillRect(0, 0, w, h); c.strokeStyle = '#fff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+    c.fillStyle = '#fff'; c.font = 'bold 74px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(g.n.toUpperCase(), w / 2, h / 2 + 4);
+  });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+  for (const sd of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 0.94), mat);
+    m.position.set(u + g.N[0] * sd * 0.14, P.yb + y + 0.5, v + g.N[1] * sd * 0.14); m.rotation.y = Math.atan2(g.N[0] * sd, g.N[1] * sd); P.extra.push(m);
   }
 }

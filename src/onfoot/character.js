@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+// the realistic player: smooth round shapes, not the world's chunky ones
+import * as ROUND from 'three/src/Three.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Procedural person (~1.77 m) on a real skeleton: the clothes and neck are
@@ -293,7 +295,7 @@ const faceTexture = () => canvasTex('face', 512, 256, (ctx, W, H) => {
 }, true);
 
 function sculptedHead(R) {
-  const g = new THREE.SphereGeometry(R, 56, 40);
+  const g = new ROUND.SphereGeometry(R, 56, 40);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = headDeform(p.getX(i) / R, p.getY(i) / R, p.getZ(i) / R);
@@ -306,7 +308,7 @@ function sculptedHead(R) {
 // Hair grown out of the scalp: a shell over the sculpted head whose thickness
 // falls below the skin outside the hairline, so the two meet in a natural edge.
 function hairGeometry(R) {
-  const g = new THREE.SphereGeometry(1, 64, 44);
+  const g = new ROUND.SphereGeometry(1, 64, 44);
   const p = g.attributes.position, keep = new Uint8Array(p.count);
   for (let i = 0; i < p.count; i++) {
     const ux = p.getX(i), uy = p.getY(i), uz = p.getZ(i);
@@ -350,11 +352,9 @@ function prep(g) {
   return g;
 }
 
-const BLOCKY_NPC = true;
-
 export class Character {
   constructor(opts = {}) {
-    if (BLOCKY_NPC) { this._initBlocky(opts); return; }
+    if (!opts.real) { this._initBlocky(opts); return; }
     const fab = fabricTexture();
     const jacket = new THREE.MeshPhysicalMaterial({ color: opts.jacket || '#b01e30', roughness: 0.8, bumpMap: fab, bumpScale: 0.5, sheen: 0.5, sheenRoughness: 0.6, sheenColor: '#ff8a8a' });
     const jeans = new THREE.MeshPhysicalMaterial({ color: opts.pants || '#2d3e5c', roughness: 0.86, bumpMap: fab, bumpScale: 0.8, sheen: 0.4, sheenColor: '#8fa6c8' });
@@ -482,34 +482,34 @@ export class Character {
     this.eyes = []; this.lids = [];
     mesh(sculptedHead(HR), face, head);
     for (const sx of [-1, 1]) {
-      const ear = new THREE.SphereGeometry(0.026, 14, 10); ear.scale(0.32, 1.25, 0.78); ear.rotateY(sx * 0.3); ear.rotateX(-0.12);
+      const ear = new ROUND.SphereGeometry(0.026, 14, 10); ear.scale(0.32, 1.25, 0.78); ear.rotateY(sx * 0.3); ear.rotateX(-0.12);
       mesh(ear.translate(sx * 0.087, 0.0, -0.005), skin, head);
       const ex = sx * 0.031, ey = 0.011, ez = 0.071;
-      const eye = mesh(new THREE.SphereGeometry(0.0125, 24, 16), eyeM, head);
+      const eye = mesh(new ROUND.SphereGeometry(0.0125, 24, 16), eyeM, head);
       eye.position.set(ex, ey, ez); this.eyes.push(eye);
       // upper lid (blinks) with a lash line under its edge, lower lid
       const lid = new THREE.Group(); lid.position.set(ex, ey, ez); head.add(lid); this.lids.push(lid);
-      const up = (r, len, m) => mesh(new THREE.SphereGeometry(r, 20, 10, 0, TAU, 0, len).rotateX(0.62), m, lid);
+      const up = (r, len, m) => mesh(new ROUND.SphereGeometry(r, 20, 10, 0, TAU, 0, len).rotateX(0.62), m, lid);
       up(0.0136, Math.PI * 0.235, lash);
       up(0.014, Math.PI * 0.215, skin);
-      mesh(new THREE.SphereGeometry(0.0136, 20, 8, 0, TAU, Math.PI * 0.82, Math.PI * 0.18).rotateX(-0.45).translate(ex, ey, ez), skin, head);
+      mesh(new ROUND.SphereGeometry(0.0136, 20, 8, 0, TAU, Math.PI * 0.82, Math.PI * 0.18).rotateX(-0.45).translate(ex, ey, ez), skin, head);
     }
     mesh(hairGeometry(HR), hairM, head);
 
     // ---- hands (rigid on the wrists) and sneakers (rigid on the ankles)
     const hand = (side) => {
       const ps = [];
-      const palm = new THREE.CapsuleGeometry(0.03, 0.04, 4, 12); palm.scale(0.62, 1, 1.15); palm.translate(0, -0.05, 0);
+      const palm = new ROUND.CapsuleGeometry(0.03, 0.04, 4, 12); palm.scale(0.62, 1, 1.15); palm.translate(0, -0.05, 0);
       ps.push(palm);
-      ps.push(new THREE.CylinderGeometry(0.024, 0.026, 0.04, 12).translate(0, -0.005, 0));
+      ps.push(new ROUND.CylinderGeometry(0.024, 0.026, 0.04, 12).translate(0, -0.005, 0));
       for (let f = 0; f < 4; f++) {
         const fl = [0.052, 0.06, 0.057, 0.046][f];
-        const fg = new THREE.CapsuleGeometry(0.0085, fl, 3, 8);
+        const fg = new ROUND.CapsuleGeometry(0.0085, fl, 3, 8);
         fg.translate(0, -fl / 2, 0); fg.rotateX(0.35);
         fg.translate(side * 0.004, -0.095, -0.025 + f * 0.017);
         ps.push(fg);
       }
-      const th = new THREE.CapsuleGeometry(0.01, 0.04, 3, 8);
+      const th = new ROUND.CapsuleGeometry(0.01, 0.04, 3, 8);
       th.translate(0, -0.02, 0); th.rotateX(0.6); th.rotateZ(side * -0.35);
       th.translate(side * -0.012, -0.045, 0.035);
       ps.push(th);
@@ -523,6 +523,13 @@ export class Character {
       mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02).rotateX(-0.4).translate(0, 0.005, 0.03), shoeM, L.end);
       for (let k = 0; k < 4; k++) mesh(new THREE.BoxGeometry(0.036, 0.004, 0.006).translate(0, -0.005 - k * 0.011, 0.045 + k * 0.016).rotateX(-0.35), sole, L.end); // laces
     }
+
+    // smooth shading and soft textures, against the game's blocky defaults
+    this.root.traverse((o) => {
+      if (!o.material) return;
+      Object.defineProperty(o.material, 'flatShading', { value: false, writable: true, configurable: true });
+      for (const k of ['map', 'bumpMap']) if (o.material[k]) Object.defineProperty(o.material[k], 'magFilter', { value: THREE.LinearFilter, writable: true, configurable: true });
+    });
 
     this.phase = 0;
     this.tumble = 0;

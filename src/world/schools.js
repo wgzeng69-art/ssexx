@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Character } from '../onfoot/character.js';
 import { campusesNear, inPoly } from './schoolsData.js';
 import { campusFor, mainGate, planCampus, buildCampus } from './campus.js';
+import { planGrounds, buildGrounds, lampMats } from './grounds.js';
 
 // The five schools (six campuses), rebuilt from their real map data
 // (campus.js, campusData.js): outline, building footprints, gates, pitches and
@@ -261,6 +262,7 @@ export function makePlan(s, net, terrain) {
     for (let j = Math.max(0, Math.floor(v0 - m + hv)); j < Math.min(NJ, Math.ceil(v1 + m + hv)); j++)
       for (let i = Math.max(0, Math.floor(u0 - m + hu)); i < Math.min(NI, Math.ceil(u1 + m + hu)); i++) free[j * NI + i] = 0;
   };
+  const inside = free.slice();
   // the yard just inside the gate stays open
   { const [gu, gv] = G(0, 4); clear(gu - 6, gv - 6, gu + 6, gv + 6); }
   const S = new Int32Array((NI + 1) * (NJ + 1));
@@ -316,12 +318,13 @@ export function makePlan(s, net, terrain) {
     if (c) take(c[0], c[1], 3, 3, 1);
   }
   // ---- trees, along the edges where there's room
+  if (real) planGrounds(P, { free, inside, NI, NJ, hu, hv, find, take }, R);
   P.trees = [];
-  for (let k = 0; k < 400 && P.trees.length < 45; k++) {
+  for (let k = 0; k < 900 && P.trees.length < 110; k++) {
     const i = Math.floor(R() * NI), j = Math.floor(R() * NJ);
     if (!free[j * NI + i]) continue;
     const u = cu0(i), v = cv0(j);
-    if (edgeDist(lp, u, v) > 14) continue;
+    if (k < 400 && edgeDist(lp, u, v) > 14) continue; // along the walls first, then the lawns
     if (P.trees.some((t) => Math.hypot(t[0] - u, t[1] - v) < 6)) continue;
     P.trees.push([u, v, 0.8 + R() * 0.5]);
   }
@@ -360,8 +363,9 @@ function buildSchool(P, sh) {
   const ob = (u, v, w, d, r, y0, h) => obs.push({ u, v, w, d, r, y0, h });
   const rect = (u0, v0, u1, v1, y, extra = {}) => floors.push({ u0: Math.min(u0, u1), u1: Math.max(u0, u1), v0: Math.min(v0, v1), v1: Math.max(v0, v1), y, ...extra });
 
-  // ---- ground: the whole campus paved
-  {
+  // ---- ground
+  P.extraLamps = [];
+  if (P.grounds) { buildGrounds(P, M, MT, ob, sh); floors.push({ ground: true, y: yb }); } else {
     const contour = P.lp.map(([u, v]) => new THREE.Vector2(u, v));
     const tris = THREE.ShapeUtils.triangulateShape(contour, []);
     for (const t of tris) M.face(t.map((k) => [P.lp[k][0], yb, P.lp[k][1]]), GROUND, [0, 1, 0]);
@@ -700,7 +704,7 @@ export class Schools {
     this.game.scene.remove(b.group);
     b.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); });
     b.P.signMat?.map?.dispose(); b.P.signMat?.dispose();
-    for (const e of b.P.extra) if (e.material && e.material !== SH.stallSign && e.material !== SH.canteenSign) { e.material.map?.dispose(); e.material.dispose(); };
+    for (const e of b.P.extra) if (e.userData.shared) e.dispose(); else if (e.material && e.material !== SH.stallSign && e.material !== SH.canteenSign) { e.material.map?.dispose(); e.material.dispose(); };
   }
 
   // where you stand inside a school: the highest floor not more than a step above refY
@@ -813,6 +817,7 @@ export class Schools {
     const foot = g.onFoot.active;
     const fx = foot ? g.onFoot.x : s.player.x, fz = foot ? g.onFoot.z : s.player.z;
     this.t += dt;
+    { const k = clamp((g.env.darkness - 0.3) / 0.5, 0, 1), L = lampMats(); L.head.emissiveIntensity = k * 6; L.pool.opacity = k * 0.9; } // campus lamps at night
     if ((this._scan -= dt) <= 0) {
       this._scan = 0.6;
       const want = [];
@@ -825,7 +830,7 @@ export class Schools {
       for (const sc of [...this.built.keys()]) if (Math.hypot(sc.cx - fx, sc.cz - fz) > DROP_R) this._drop(sc);
     }
     // one new school a frame (nearest first)
-    for (const sc of this._want) if (!this.built.has(sc)) { this._build(sc); break; }
+    for (const sc of this._want) if (!this.built.has(sc)) { if (this.plans.has(sc)) this._build(sc); else this._plan(sc); break; } // planned one frame, built the next
     // furniture and people for the school you're at
     let near = null, nd = DETAIL_R;
     for (const sc of this.built.keys()) {

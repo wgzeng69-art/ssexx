@@ -1,7 +1,6 @@
 import { exitTracks, enterTracks, sample } from './carSeq.js';
 import * as THREE from 'three';
 import { Character } from './character.js';
-import { HeroCharacter } from './hero.js';
 import { MAP } from '../world/trackData.js';
 
 // Walking around the island: character physics, collisions with the world
@@ -14,7 +13,7 @@ const _info = {}, _info2 = {};
 export class OnFoot {
   constructor(game) {
     this.game = game;
-    this.char = new HeroCharacter();
+    this.char = new Character({ real: true });
     this.char.root.visible = false;
     game.scene.add(this.char.root);
     this.active = false;
