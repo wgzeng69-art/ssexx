@@ -479,3 +479,34 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .chat-replies { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .chat-replies button { min-height: 40px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; text-align: left; touch-action: manipulation; }
 .chat-replies button.chat-bye { text-align: center; opacity: 0.75; min-height: 32px; }
+
+/* hero mode */
+.hero-ui button { font: 700 13px system-ui, sans-serif; color: #fff; background: rgba(14, 18, 24, 0.75); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 10px; pointer-events: auto; touch-action: none; }
+.hero-ui button.sel, .hero-ui button.on { background: #1d6fd1; border-color: #8fd0ff; }
+.hero-ui button:disabled { opacity: 0.35; }
+.hero-btn { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 200px; min-width: 74px; height: 40px; z-index: 25; }
+.hero-bars { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 248px; width: 170px; color: #fff; font: 700 12px system-ui, sans-serif; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.hero-bar { height: 8px; margin-top: 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.hero-bar i { display: block; height: 100%; }
+.hero-bar.hp i { background: #ff5252; }
+.hero-bar.en i { background: #40c4ff; }
+.hero-bar.xp i { background: #ffd54f; }
+.hero-slots { position: absolute; right: 3vw; bottom: calc(5vh + 200px); display: flex; gap: 10px; z-index: 25; }
+.hero-slots button { width: 64px; height: 64px; border-radius: 50%; }
+.hero-lift { position: absolute; right: 3vw; bottom: calc(5vh + 280px); display: flex; flex-direction: column; gap: 10px; z-index: 25; }
+.hero-lift button { width: 64px; height: 56px; }
+.hero-menu { position: absolute; left: 50%; top: 4vh; transform: translateX(-50%); width: min(620px, 92vw); max-height: 88vh; overflow-y: auto; box-sizing: border-box; padding: 14px 16px; border-radius: 16px; background: rgba(12, 15, 22, 0.95); color: #fff; font: 14px/1.35 system-ui, sans-serif; pointer-events: auto; z-index: 40; touch-action: pan-y; }
+.hero-menu button { min-height: 38px; padding: 6px 12px; touch-action: manipulation; }
+.hero-menu h4 { margin: 14px 0 6px; color: #8fd0ff; }
+.hero-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.hero-head { justify-content: space-between; font-size: 16px; }
+.hero-menu .hero-swatch { width: 38px; padding: 0; }
+.hero-menu .hero-swatch.sel { outline: 3px solid #fff; }
+.hero-power { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.hero-power > div:first-child { flex: 1; display: flex; flex-direction: column; }
+.hero-power span { opacity: 0.7; font-size: 12px; }
+.hero-eq { display: flex; gap: 4px; }
+.hero-menu .hero-eq button { min-width: 34px; padding: 0; }
+.hero-hurt { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 30px rgba(255, 0, 0, 0.65); opacity: 0; }
+.hero-hurt.on { animation: hero-hurt 0.4s ease-out; }
+@keyframes hero-hurt { from { opacity: 1; } to { opacity: 0; } }

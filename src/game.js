@@ -28,6 +28,7 @@ import { damageCar, repairCar } from './vehicles/damage.js';
 import { FuelStations, TuneShops } from './world/fuel.js';
 import { Wildlife } from './world/wildlife.js';
 import { Schools } from './world/schools.js';
+import { HeroSystem } from './hero/hero.js';
 import { loadSchools } from './world/schoolsData.js';
 import { loadAirport } from './world/airportData.js';
 import { Airport } from './world/airport.js';
@@ -107,6 +108,7 @@ export class Game {
     this.schools = new Schools(this);
     this.airport = new Airport(this);
     this.florence = new FlorenceInside(this);
+    this.hero = new HeroSystem(this);
     this._startPhysics();
     this.bigMap = new BigMap(this.uiRoot, this);
     this.gps = new GPS(this);
@@ -891,6 +893,7 @@ export class Game {
     const fx = Math.sin(f.heading), fz = Math.cos(f.heading);
     const run = Math.hypot(f.vx, f.vz) > 4;
     setTimeout(() => {
+      if (f.active && this.hero?.punch(fx, fz, run)) return;
       if (!f.active || !this.peds) return;
       const ped = this.peds.near(f.x + fx * 0.3, f.z + fz * 0.3, run ? 1.6 : 1.3, fx, fz);
       if (!ped) { this.audio.whoosh?.(0.08); return; }
@@ -1120,7 +1123,7 @@ export class Game {
     this.music.setEnergy(s && !s.attract && this.state === 'race' && !this.onFoot.active ? s.player.dyn.speed / 70 : 0.1);
     if (running) this._updateSession(dt);
     if (running) this._regionCheck(dt);
-    if (s && this.state === 'race') { this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); this.schools?.update(dt); this.airport?.update(dt); }
+    if (s && this.state === 'race') { this._updateWind(dt); this._updateNeeds(dt); this.fuel?.update(dt); this.tune?.update(dt); this._updateJob(dt); this.wildlife?.update(dt); this.schools?.update(dt); this.airport?.update(dt); this.hero?.update(dt); }
     if (s) this._updateWorldAndRender(dt, this.state === 'pause' || this.state === 'photo' || this.state === 'map');
     this.input.endFrame();
   }

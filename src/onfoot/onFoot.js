@@ -451,7 +451,9 @@ export class OnFoot {
     if (this._standT > 0) this._standT -= dt;
     const still = this.sitting || this._standT > 0;
     if (this.punchT > 0) this.punchT -= dt;
-    let want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK);
+    let want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK) * (this.speedMul || 1);
+    // hero mode's flight: the stick steers, UP and DOWN (Space and Ctrl) change height
+    if (this.flying && !still && this.knock <= 0) want = mag * (this.flySpeed || 14);
     // in the water: a slow paddle, and only while you've got the energy
     if (this.swimming) {
       want = this.drownT > 0 ? 0 : mag * (sprint ? SWIM_FAST : SWIM);
@@ -480,7 +482,7 @@ export class OnFoot {
       this.heading += d * Math.min(1, dt * 12);
     }
     // jump
-    if (!this.air && !this.swimming && this.knock <= 0 && !still && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
+    if (!this.flying && !this.air && !this.swimming && this.knock <= 0 && !still && (inp.hit(...b.codes('handbrake'), 'GP_A') || this.touchJump)) {
       this.vy = JUMP; this.air = true;
     }
     this.touchJump = false;
@@ -517,7 +519,11 @@ export class OnFoot {
       if (this.drownT > 2.6) this._washAshore();
     } else {
     this._tiredHint = false;
-    this.vy -= G * dt;
+    if (this.flying) {
+      const up = this.flyUp || inp.down(...b.codes('handbrake')), down = this.flyDown || inp.down(...b.codes('shiftDown'));
+      this.vy += ((up ? 8 : down ? -10 : 0) - this.vy) * Math.min(1, dt * 6);
+      if (this.y > 90 && this.vy > 0) this.vy = 0;
+    } else this.vy -= G * dt;
     this.y += this.vy * dt;
     const ground = this.game.world.groundAt(this.x, this.z, _info, this.y);
     if (this.y <= ground) {
@@ -550,7 +556,8 @@ export class OnFoot {
     this.char.gsit += (gs - this.char.gsit) * Math.min(1, dt * (gs ? 5 : 6));
     if (this.char.gsit < 0.002 && !gs) this.char.gsit = 0;
     this.char.punch = this.punchT > 0 ? 1 - this.punchT / PUNCH : 0;
-    this.char.animate(dt, sp, this.air && this.knock <= 0, performance.now() / 1000, this.vy);
+    this.char.animate(dt, this.flying && this.air ? 0 : sp, this.air && this.knock <= 0 && !this.flying, performance.now() / 1000, this.vy);
+    this.game.hero?.pose(this, dt, sp);
     if (this.eatT > 0) {
       this.eatT -= dt;
       const b = Math.max(0, Math.sin(this.eatT * Math.PI / 0.75));
