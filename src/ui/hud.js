@@ -118,7 +118,7 @@ export class HUD {
       mhtml = `<div class="mode-k">FREE ROAM</div><div class="mode-sub">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${env.weather.toUpperCase()}</div>
         <div class="mode-sub cash">₱${this.game.save.data.credits.toLocaleString()}</div>
         ${this._needsBars()}${this._jobLine()}
-        <div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>${this._footPrompt(p)}`;
+        ${p.gone ? '' : `<div class="mode-sub">Odometer ${(this.game.save.data.stats.distance / 1000).toFixed(1)} km</div>`}${this._footPrompt(p)}`;
     }
     mp.style.display = mhtml ? '' : 'none';
     if (mp._h !== mhtml) { mp.innerHTML = mhtml; mp._h = mhtml; }
@@ -254,6 +254,7 @@ export class HUD {
     const it = this.game._interactTarget();
     this.game.touch?.setInteract(it ? it.btn : 'INTERACT');
     if (it && it.kind !== 'sit') return `<div class="foot-prompt">${touch ? 'Tap ' + it.btn : '<b>E</b>'} · ${it.label}</div>`;
+    if (car.gone) return '';
     return `<div class="mode-sub">Car ${Math.round(d)} m away · ${touch ? 'CALL' : '<b>R</b>'} to call it</div>`;
   }
 
@@ -283,7 +284,7 @@ export class HUD {
     if (!nd) return '';
     const bar = (v, cls, label) => `<div class="need ${cls}${v < 0.2 ? ' low' : ''}"><span>${label}</span><i><b style="width:${Math.round(v * 100)}%"></b></i></div>`;
     const fu = this.game.save.data.fuel ?? 1;
-    return `<div class="needs">${bar(nd.hunger, 'food', 'FOOD')}${bar(nd.energy, 'nrg', 'ENERGY')}${bar(fu, 'gas', 'FUEL')}</div>`;
+    return `<div class="needs">${bar(nd.hunger, 'food', 'FOOD')}${bar(nd.energy, 'nrg', 'ENERGY')}${this.game.session?.player.gone ? '' : bar(fu, 'gas', 'FUEL')}</div>`;
   }
 
   cashPop(d) {
@@ -387,7 +388,7 @@ export class HUD {
       c.beginPath(); c.arc(gps.dest.x, gps.dest.z, 14, 0, Math.PI * 2); c.fill();
     }
     // only you (and your parked car when on foot) on the minimap
-    if (foot) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }
+    if (foot && !car.gone) { c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(car.x, car.z, 30, 0, Math.PI * 2); c.fill(); }
     for (const o of session.cars) {
       if (o === p || o === car) continue;
       c.fillStyle = o.parkedCar ? 'rgba(41,211,255,0.6)' : '#ff3d2e';

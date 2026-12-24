@@ -584,8 +584,7 @@ export class UI {
           <button class="menu-item" data-k="photo"><span class="mi-t">Photo Mode</span></button>
           <button class="menu-item" data-k="settings"><span class="mi-t">Settings</span></button>
           <button class="menu-item" data-k="controls"><span class="mi-t">Controls</span></button>
-          ${sess.cfg.mode === 'freeroam' ? '<button class="menu-item" data-k="garage"><span class="mi-t">Garage</span></button><button class="menu-item" data-k="shop"><span class="mi-t">Shop</span></button>' : ''}
-          <button class="menu-item" data-k="quit"><span class="mi-t">${sess.cfg.mode === 'freeroam' ? 'Main Menu' : 'Quit Race'}</span></button>
+          ${sess.cfg.mode !== 'freeroam' ? '<button class="menu-item" data-k="quit"><span class="mi-t">Quit Race</span></button>' : ''}
         </nav>
       </div>`, 'dim');
     this._menuNav(el, '.menu-item', (b) => {

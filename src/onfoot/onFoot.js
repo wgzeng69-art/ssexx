@@ -377,7 +377,7 @@ export class OnFoot {
   // cars: solid boxes; a fast car knocks you over
   _collideCars(cars) {
     for (const car of cars) {
-      if (!car || !car.dims) continue;
+      if (!car || !car.dims || car.gone) continue;
       const dx = this.x - car.x, dz = this.z - car.z;
       if (dx * dx + dz * dz > 49) continue;
       if (this.y > car.y + car.dims.H + 0.2 || this.y < car.y - 1.5) continue;

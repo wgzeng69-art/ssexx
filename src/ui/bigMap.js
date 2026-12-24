@@ -186,7 +186,7 @@ export class BigMap {
       c.fillStyle = '#fff'; c.beginPath(); c.arc(dx, dy - 16, 4.5, 0, Math.PI * 2); c.fill();
     }
     const { car, foot } = this._me();
-    if (foot) {
+    if (foot && !car.gone) {
       const [sx, sy] = toS(car.x, car.z);
       c.fillStyle = '#29d3ff'; c.beginPath(); c.arc(sx, sy, 6, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#fff'; c.font = '600 11px system-ui, sans-serif'; c.fillText('CAR', sx, sy - 13);

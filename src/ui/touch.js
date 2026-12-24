@@ -34,7 +34,6 @@ export class TouchControls {
         <div class="t-look"></div>
         <div class="t-joy"><div class="t-jknob"></div></div>
         <div class="t-fbtns">
-          <button class="t-fb t-call" data-f="call">CALL<br>CAR</button>
           <button class="t-fb t-enter" data-f="enter">INTERACT</button>
           <button class="t-fb t-punch" data-f="punch">PUNCH</button>
           <button class="t-fb t-run" data-f="run">RUN</button>
@@ -46,7 +45,7 @@ export class TouchControls {
         <button class="t-small t-exit t-auto" data-a="autopilot">AUTO</button>
         <button class="t-small t-carbtn" data-a="camera">CAM</button>
         <button class="t-small t-carbtn" data-a="reset">RESET</button>
-        <button class="t-small" data-a="lights">LIGHTS</button>
+        <button class="t-small t-carbtn" data-a="lights">LIGHTS</button>
         <button class="t-small t-holdsm t-carbtn" data-h="rewind">REWIND</button>
         <button class="t-small" data-a="photo">PHOTO</button>
         <button class="t-small" data-a="fullscreen">FULL</button>

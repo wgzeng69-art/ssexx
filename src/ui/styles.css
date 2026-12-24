@@ -399,7 +399,6 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .t-enter { border-color: #29d3ff; color: #bfefff; font-size: 11px; width: 84px; height: 84px; }
 .t-punch { border-color: #ff9d2e; color: #ffd9a8; }
 .t-fbtns { grid-template-columns: auto auto auto; }
-.t-fbtns .t-call { grid-column: 2; }
 #touch.roam .t-auto.lit { background: rgba(80,255,140,.45); border-color: #50ff8c; color: #fff; }
 #touch.flip .t-joy { left: auto; right: 4vw; transform-origin: right bottom; }
 #touch.flip .t-fbtns { right: auto; left: 3vw; transform-origin: left bottom; }

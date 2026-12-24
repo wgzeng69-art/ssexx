@@ -455,8 +455,21 @@ export class Game {
     this.tokens.group.visible = false; // tokens removed from the game
     this.tokens.sync(this.save.data.collected);
     this._footUI(false);
-    if (cfg.mode === 'freeroam') this.hud.hint(`Explore freely · ${this.touchEnabled ? 'tap EXIT CAR' : 'press E'} to get out and walk`, 6);
+    if (cfg.mode === 'freeroam') this._removeCar();
     else this.hud.hint(`${mode.title} · R resets your car · C changes camera`, 4);
+  }
+
+  // free roam is on foot only: the player steps out where the car would have
+  // been, and the car leaves the world
+  _removeCar() {
+    const p = this.session.player, f = this.onFoot;
+    f.exitCar(p);
+    f.seq = null; f._setDoor(p, 0); f.char.ov = null; f.char.sit = 0;
+    f.camYaw = f.heading; f.camPitch = 0.25; f._cam = null;
+    p.gone = true;
+    p.root.parent?.remove(p.root);
+    this._footUI(true);
+    this.hud.hint(this.touchEnabled ? 'Joystick to walk · RUN to run · INTERACT to talk, buy, sit or go into a shop' : 'WASD walk · Shift run · Space jump · Q punch · drag mouse to look · E to talk, buy, sit or go in', 5);
   }
 
   // a real city has no start line: begin on one of its well-known streets
@@ -625,7 +638,7 @@ export class Game {
       if (inp.act('autopilot') && !this.session.attract && !this.onFoot.active) this.gpsPilot.toggle();
       if (this.onFoot.active) {
         if (inp.act('punch')) this._punch();
-        if (inp.act('reset') && !this.onFoot.busy) this.callCar();
+        if (inp.act('reset') && !this.onFoot.busy && !this.session.player.gone) this.callCar();
         if (inp.act('photo')) this.enterPhoto();
         if (inp.act('lights')) { this.lightsMode = this.lightsMode === 'auto' ? 'on' : this.lightsMode === 'on' ? 'off' : 'auto'; this.hud.hint(`Headlights: ${this.lightsMode}`, 1.2); }
         return;
@@ -919,7 +932,7 @@ export class Game {
       if (c.sink > 0.3) return; // under water
       bd = d; best = { car: c, jack };
     };
-    for (const c of s.cars) consider(c, false);
+    for (const c of s.cars) if (!c.gone) consider(c, false);
     if (s.cfg.mode === 'freeroam' && this.world.city) for (const c of this.traffic.cars || []) consider(c, true);
     return best;
   }
@@ -1148,7 +1161,7 @@ export class Game {
     this.touch?.setAuto(this.gpsPilot.active);
     this._heldActions(dt);
     s.update(dt, controls);
-    this.physics?.update(dt, [p, ...s.cars.filter((c) => c !== p), ...this.traffic.cars], this.onFoot.active ? this.onFoot : null);
+    this.physics?.update(dt, [p, ...s.cars.filter((c) => c !== p), ...this.traffic.cars].filter((c) => !c.gone), this.onFoot.active ? this.onFoot : null);
     if (this.peds?.active) {
       const foot = this.onFoot.active ? this.onFoot : null;
       this.peds.update(dt, foot || p, foot ? this.traffic.cars : [p, ...this.traffic.cars], foot, this.renderer.camera);
