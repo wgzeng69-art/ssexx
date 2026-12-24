@@ -7,7 +7,7 @@ import { inPoly, allSchools } from '../world/schoolsData.js';
 import { HeroUI } from '../ui/heroUI.js';
 import { Effects } from './fx.js';
 import { Move, applyPose, applyClip } from './anims.js';
-import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel } from './powers.js';
+import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, ironTaken, drainFactor, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel } from './powers.js';
 
 const MAX_RIVALS = 3, BASE_R = 14;
 const fresh = () => ({ side: null, level: 1, xp: 0, points: START_POINTS, ranks: {}, slots: [null, null, null, null], passives: { strength: 0, vitality: 0, healing: 0, energy: 0 }, moved: { speed: 0, flight: 0 }, wins: 0 });
@@ -64,7 +64,7 @@ export class HeroSystem {
   }
   unlock(id) {
     const r = this.s.ranks[id] || 0;
-    if (this.s.points < 1 || r >= MAX_RANK) return;
+    if (this.s.points < 1) return;
     this.s.points--; this.s.ranks[id] = r + 1;
     if (!r) { const i = this.s.slots.slice(0, this.slotCount()).indexOf(null); if (i >= 0) this.s.slots[i] = id; }
     this.save();
@@ -77,7 +77,7 @@ export class HeroSystem {
     this.s.slots[i] = id; this.save();
   }
   train(id) {
-    if (this.s.points < 1 || this.s.passives[id] >= MAX_PASSIVE) return;
+    if (this.s.points < 1) return;
     this.s.points--; this.s.passives[id]++; this.save();
   }
   gain(xp) {
@@ -331,7 +331,7 @@ export class HeroSystem {
       if (u) { u.hit.value = 1; u.hitDir.value.set(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize(); }
       return;
     }
-    if (this.on.iron) dmg *= 0.45 - 0.05 * (this.s.ranks.iron || 1);
+    if (this.on.iron) dmg *= ironTaken(this.s.ranks.iron || 1);
     this.hp -= dmg; this.sinceHit = 0; this.ui.flash();
     const f = this.game.onFoot;
     this.fxs.quake(0.18);
@@ -637,7 +637,7 @@ export class HeroSystem {
     }
     for (const id in this.cool) this.cool[id] -= dt;
     let drain = 0;
-    for (const p of POWERS) if (this.on[p.id]) drain += p.drain * (1 - 0.1 * ((this.s.ranks[p.id] || 1) - 1));
+    for (const p of POWERS) if (this.on[p.id]) drain += p.drain * drainFactor(this.s.ranks[p.id] || 1);
     this.en = Math.max(0, Math.min(this.maxEn(), this.en + dt * (drain ? -drain : 7 + 0.4 * this.s.passives.energy)));
     if (this.en <= 0 && drain) { this.stopAll(); g.hud.hint('Out of energy', 1.4); }
     if (f.flying && (f.swimming || f.knock > 0)) { this.on.flight = false; f.flying = false; }

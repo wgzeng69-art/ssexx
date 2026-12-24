@@ -1,6 +1,6 @@
 // Hero mode's screen bits: the HERO button and its menu, health and energy,
 // the power buttons.
-import { POWERS, power, PASSIVES, SIDES, MAX_RANK, MAX_PASSIVE, FX_LEVEL, xpFor } from '../hero/powers.js';
+import { POWERS, power, PASSIVES, SIDES, FX_LEVEL, xpFor } from '../hero/powers.js';
 
 const el = (tag, cls, parent, text) => { const d = document.createElement(tag); if (cls) d.className = cls; if (text !== undefined) d.textContent = text; parent?.appendChild(d); return d; };
 
@@ -53,9 +53,9 @@ export class HeroUI {
     el('h4', '', m, `Powers (${h.slotCount()} slots)`);
     for (const p of POWERS) {
       const rank = s.ranks[p.id] || 0, row = el('div', 'hero-power', m), text = el('div', '', row);
-      el('b', '', text, `${p.name}${rank ? ` · ${rank}/${MAX_RANK}` : ''}`); el('span', '', text, p.info);
+      el('b', '', text, `${p.name}${rank ? ` · rank ${rank}` : ''}`); el('span', '', text, p.info);
       if (rank && (p.id === 'speed' || p.id === 'flight')) el('span', '', text, `${p.id === 'speed' ? 'Speed' : 'Flight'} level ${h.moveLevel(p.id)} · ${h.fancy(p.id) ? 'effects on' : `effects start at ${FX_LEVEL}`}`);
-      button(row, rank ? 'Upgrade' : 'Unlock', () => h.unlock(p.id), '', s.points < 1 || rank >= MAX_RANK);
+      button(row, rank ? 'Upgrade' : 'Unlock', () => h.unlock(p.id), '', s.points < 1);
       const eq = el('div', 'hero-eq', row);
       for (let i = 0; i < h.slotCount(); i++) button(eq, String(i + 1), () => h.equip(p.id, i), s.slots[i] === p.id ? 'sel' : '', !rank);
     }
@@ -63,7 +63,7 @@ export class HeroUI {
     for (const p of PASSIVES) {
       const row = el('div', 'hero-power', m), text = el('div', '', row);
       el('b', '', text, `${p.name} · ${s.passives[p.id]}`); el('span', '', text, p.info);
-      button(row, '+1', () => h.train(p.id), '', s.points < 1 || s.passives[p.id] >= MAX_PASSIVE);
+      button(row, '+1', () => h.train(p.id), '', s.points < 1);
     }
     m.scrollTop = scroll;
   }

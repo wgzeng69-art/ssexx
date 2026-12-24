@@ -1,6 +1,10 @@
 // Hero mode's numbers: the two sides, powers, passives and the rivals' suits.
-export const START_POINTS = 3, POINTS_PER_LEVEL = 3, MAX_RANK = 5, MAX_PASSIVE = 20, FOURTH_SLOT_LEVEL = 10;
+export const START_POINTS = 3, POINTS_PER_LEVEL = 3, FOURTH_SLOT_LEVEL = 10;
 export const xpFor = (level) => 100 * level;
+// Ranks have no limit. Past rank 5, the two numbers that would run out (damage
+// Iron Hide lets through, energy a power drains) shrink by a tenth a rank instead.
+export const ironTaken = (rank) => (rank <= 5 ? 0.45 - 0.05 * rank : 0.2 * 0.9 ** (rank - 5));
+export const drainFactor = (rank) => (rank <= 5 ? 1 - 0.1 * (rank - 1) : 0.6 * 0.9 ** (rank - 5));
 
 // kind: 'toggle' stays on and drains energy; the rest cost energy per use. `air`: usable while flying
 export const POWERS = [

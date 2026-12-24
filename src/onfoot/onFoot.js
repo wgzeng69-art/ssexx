@@ -500,17 +500,22 @@ export class OnFoot {
     this.touchJump = false;
     // --- integrate & resolve ---
     const ox = this.x, oz = this.z;
-    this.x += this.vx * dt; this.z += this.vz * dt;
-    // walls (water, bridge edges, tunnel walls): slide along by reverting the blocked axis
-    if (this._blocked(this.x, this.z)) {
-      if (!this._blocked(this.x, oz)) this.z = oz;
-      else if (!this._blocked(ox, this.z)) this.x = ox;
-      else { this.x = ox; this.z = oz; }
-      this.vx *= 0.3; this.vz *= 0.3;
+    // very high ranks are very fast: move in short steps so walls still stop you
+    const steps = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 0.5));
+    for (let k = 0; k < steps; k++) {
+      const px = this.x, pz = this.z;
+      this.x += this.vx * dt / steps; this.z += this.vz * dt / steps;
+      // walls (water, bridge edges, tunnel walls): slide along by reverting the blocked axis
+      if (this._blocked(this.x, this.z)) {
+        if (!this._blocked(this.x, pz)) this.z = pz;
+        else if (!this._blocked(px, this.z)) this.x = px;
+        else { this.x = px; this.z = pz; }
+        this.vx *= 0.3; this.vz *= 0.3;
+      }
+      this._collideStatic();
+      this._collideCars(cars);
+      this._px = this.x; this._pz = this.z;
     }
-    this._collideStatic();
-    this._collideCars(cars);
-    this._px = this.x; this._pz = this.z;
     const gy = this.game.world.groundAt(this.x, this.z, _info, this.y);
     // too steep a step up (cliff / building roof edge from below): block
     if (!this.air && !this.swimming && gy > this.y + 1.2) { this.x = ox; this.z = oz; }
@@ -601,7 +606,7 @@ export class OnFoot {
     const gy = this.game.world.groundAt(px, pz, _info2, py) + 0.35;
     if (py < gy) py = gy;
     if (!this._cam || snap) this._cam = new THREE.Vector3(px, py, pz);
-    const k = Math.min(1, dt * 12);
+    const k = Math.min(1, dt * (12 + Math.hypot(this.vx, this.vz) * 0.5)); // keep up however fast you go
     this._cam.x += (px - this._cam.x) * k; this._cam.y += (py - this._cam.y) * k; this._cam.z += (pz - this._cam.z) * k;
     cam.position.copy(this._cam);
     const fx = this.game.hero?.fx, shake = fx ? fx.shake * fx.shake : 0;
