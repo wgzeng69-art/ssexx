@@ -87,7 +87,7 @@ export class Game {
     await progress(0.92, 'Preparing traffic');
     this.traffic = this._makeTraffic();
     this.peds = this._makePeds();
-    this.vendors = new Vendors(this);
+    this.vendors = null; // no street vendors (NPCs removed)
     this._linkPeds();
     this.effects = new Effects(this.scene);
     this.lineHint = new LineHint(this.scene);
@@ -186,7 +186,7 @@ export class Game {
     this.peds?.dispose();
     this.peds = this._makePeds();
     this.vendors?.dispose();
-    this.vendors = new Vendors(this);
+    this.vendors = null; // no street vendors (NPCs removed)
     this.schools?.dispose();
     this.schools = new Schools(this);
     this.airport?.dispose();
@@ -342,6 +342,7 @@ export class Game {
   // cities with a street map get traffic (and jeepneys) on every street
   _makeTraffic() {
     const t = this.world.net ? new NetTraffic(this.scene, this.world.track) : new TrafficSystem(this.scene, this.world.track);
+    t.start = () => {}; // no traffic cars (NPCs removed)
     t.cam = this.renderer.camera; // stuck cars are only cleared away out of sight
     return t;
   }

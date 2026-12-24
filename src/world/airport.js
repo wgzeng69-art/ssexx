@@ -990,11 +990,7 @@ export class Airport {
     T.inner.visible = true;
     const gy = this.built.P.gy;
     if (!this.people) {
-      const mk = (jacket, pants, role, extra = {}) => { const c = new Character({ jacket, pants, shoes: '#1a1a1a', ...extra }); c.root.visible = false; this.game.scene.add(c.root); return { char: c, role, x: 0, z: 0, y: 0, h: 0, sp: 0 }; };
-      this.people = [mk('#1f2b3d', '#161b24', 'guard'), mk('#1f2b3d', '#161b24', 'guard'), mk('#1d2a44', '#141820', 'police'),
-        mk('#1b3f94', '#20242c', 'agent'), mk('#f2c200', '#20242c', 'agent'), mk('#2d6b46', '#3a3a3a', 'barista'),
-        mk('#7a4a8c', '#3b4252', 'pax'), mk('#c0703a', '#2b3a55', 'pax'), mk('#e8e4da', '#5a4a3a', 'pax'), mk('#3a6f9e', '#2d2d2d', 'pax'),
-        mk('#a33', '#333a44', 'pax'), mk('#5d7a3a', '#2b2b2b', 'pax'), mk('#ddd', '#556', 'pax'), mk('#d98bb0', '#3a3a3a', 'pax')];
+      this.people = []; // no NPCs: guards, police, agents and passengers removed
     }
     const R = rng(T.id + 7);
     let gi = 0, ai = 0, pi = 0;

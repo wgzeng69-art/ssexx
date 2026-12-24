@@ -917,9 +917,7 @@ export class Schools {
     this._det = { chairs, fans, b };
     // people: the gate guard, a guard walking the yard, the uniform seller, the canteen cook, students
     if (!this.people) {
-      const mk = (jacket, pants, role) => { const c = new Character({ jacket, pants, shoes: '#1a1a1a' }); c.root.visible = false; this.game.scene.add(c.root); return { char: c, role, x: 0, z: 0, y: 0, h: 0, sp: 0 }; };
-      this.people = [mk('#2d3a55', '#1b2130', 'gate'), mk('#2d3a55', '#1b2130', 'patrol'), mk('#c8312b', '#3a3a3a', 'seller'), mk('#e8e4da', '#4a3b2a', 'cook'),
-        mk('#f4f4ef', '#1f2a44', 'student'), mk('#f4f4ef', '#1f2a44', 'student'), mk('#f4f4ef', '#3a2a4a', 'student'), mk('#f4f4ef', '#1f2a44', 'student')];
+      this.people = []; // no NPCs: guards, seller, cook and students removed
     }
     const R = rng(s.id + 99);
     const W = (u, v) => P.toW(u, v);
@@ -979,6 +977,7 @@ export class Schools {
       you = { u, v, ga, gb, inside: inPoly(P.lp, u, v), y: f.y };
     }
     const gate = this.people.find((p) => p.role === 'gate');
+    if (!gate) return; // no NPCs, no gate guard
     // the gate guard's phone: now and then he looks at it (and not at the door)
     gate.phone -= dt;
     if (gate.phone <= 0 && gate.state !== 'chase') {

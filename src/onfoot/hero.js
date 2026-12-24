@@ -21,8 +21,16 @@ export class HeroCharacter {
     this.actions = {};
     this.cur = null;
     this.bones = {};
-    new GLTFLoader().load(heroUrl, (g) => this._setup(g), undefined,
-      (e) => console.warn('hero model failed to load', e));
+    const loader = new GLTFLoader();
+    const fail = (e) => console.warn('hero model failed to load', e);
+    if (heroUrl.startsWith('data:')) {
+      // the single-file build inlines the model as a data: URL; decode it here
+      // because a fetch() of it is blocked on the artifact page (invisible hero)
+      const bin = atob(heroUrl.slice(heroUrl.indexOf(',') + 1));
+      const buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      loader.parse(buf.buffer, '', (g) => this._setup(g), fail);
+    } else loader.load(heroUrl, (g) => this._setup(g), undefined, fail);
   }
 
   _setup(gltf) {
