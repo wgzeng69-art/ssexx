@@ -276,10 +276,9 @@ export function buildCampus(P, M, MT, GL, LT, KM, ob, floors, sh) {
   let turn = 0;
   if (P.gate.entry) buildEntry(P, P.gate, M, MT, GL, LT, ob, floors, KM, tool({ c: [P.gate.u, P.gate.v], A: P.gate.T, B: P.gate.N }).bx);
   for (const g of P.gates) {
-    const look = g.kind === 'deck' ? 'deck' : P.style + (g.kind === 'building' || turn++ % 2 === 0 ? '_sideA' : '_sideB');
+    const look = P.style + (turn++ % 2 === 0 ? '_sideA' : '_sideB');
     KM.add(look, g.u, g.v, yb, g.T, g.N);
-    const back = { xs_sideB: 3.2, ic_sideB: 2.4 }[look];
-    if (back) for (const s of [-3, 3]) { const [u, v] = at2(g, s, back); ob(u, v, 0.55, 0.55, Math.atan2(-g.T[1], g.T[0]), yb - 1, yb + 3); }
+    for (const a of [-3, 3]) { const [u, v] = at2(g, a, 1.35); ob(u, v, 0.2, 2.1, Math.atan2(-g.T[1], g.T[0]), yb - 1, yb + 3.2); } // the porch's side walls
     const b = { c: [g.u, g.v], A: g.T, B: g.N }, { bx, r } = tool(b);
     for (const s of [-3, 3]) { const [u, v] = at2(g, s, 0); ob(u, v, 0.6, 0.6, r, yb - 1, yb + 3); }
     { const [u, v] = [g.u - g.T[0] * 1.07, g.v - g.T[1] * 1.07]; ob(u, v, 3.4, 0.2, r, yb - 1, yb + 2); }

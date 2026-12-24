@@ -108,29 +108,6 @@ def _(p):
     p.box(-W2, W2, .72, .92, -.16, .12, STONE); p.box(-W2, W2, .62, .72, -.08, .1, TRIM)
     for k in range(4): x = -1.5 + k; p.box(x - .28, x + .28, .92, 1.3, -.1, .1, WALL); p.box(x - .32, x + .32, 1.3, 1.36, -.13, .13, STONE)
 def pinn(p, x, y, r=.2, h=1.0): p.box(x - r, x + r, y, y + .3, -r, r, STONE, .03); p.cyl(x, 0, y + .3, y + .3 + h, r * 1.2, .01, STONE, 4, False); p.cyl(x, 0, y + h + .24, y + h + .36, .07, .07, GOLD, 6)
-@piece('ac_main')
-def _(p):
-    for x in (-3.6, -1.1, 4.6):
-        p.box(x - .42, x + .42, -.3, .5, -.42, .42, STONE, .03); p.box(x - .34, x + .34, .5, 3.42, -.34, .34, WALL, .06); p.box(x - .4, x + .4, 3.3, 3.45, -.4, .4, STONE)
-        for a in (-1, 1): p.cyl(x + a * .33, -.33, .5, 3.3, .05, .05, STONE, 6, False)
-        if x != -1.1: pinn(p, x, 4.1, .24, 1.3)
-    p.box(-4, 5, 3.38, 4.14, -.2, .2, TRIM); p.box(-4.05, 5.05, 4.1, 4.2, -.26, .26, STONE)
-    p.arch(-.78, 4.28, 2.45, .85, 3.42, -.14, .14, WALL, 'point', 14); p.rib(-.76, 4.26, 2.45, .83, .1, -.2, .2, STONE, 'point', 14)
-    p.arch(-3.28, -1.42, 2.3, .85, 3.42, -.14, .14, WALL, 'point', 10); p.rib(-3.26, -1.44, 2.3, .83, .08, -.2, .2, STONE, 'point', 10)
-    p.poly([(-1.9, 5.15), (2.9, 5.15), (2.9, 5.3), (.5, 6.7), (-1.9, 5.3)], -.14, .14, WALL); p.box(.44, .56, 6.6, 7.4, -.05, .05, GOLD); p.box(.25, .75, 7.0, 7.1, -.05, .05, GOLD)
-    p.rib(.1, .9, 5.55, .5, .07, -.18, .18, STONE, 'point', 8, legs=.25)
-    p.bars(-.72, 4.2, .05, 2.1, .16, .016, 2)
-@piece('ac_sideA')
-def _(p):
-    for x in (-3, 3): p.box(x - .34, x + .34, -.3, .4, -.34, .34, STONE, .03); p.box(x - .27, x + .27, .4, 3.0, -.27, .27, WALL, .05); p.box(x - .33, x + .33, 3.0, 3.12, -.33, .33, STONE); pinn(p, x, 3.12, .2, .9)
-    p.arch(-2.76, 2.76, 2.1, 1.05, 3.4, -.13, .13, WALL, 'point', 14); p.rib(-2.74, 2.74, 2.1, 1.03, .1, -.18, .18, STONE, 'point', 14); p.box(-2.4, 2.4, 3.34, 3.44, -.18, .18, STONE)
-    p.bars(-2.66, .5, .05, 1.9, .17, .016, 2)
-@piece('ac_sideB')
-def _(p):  # a lychgate: timber roof on stone
-    for x in (-3, 3): p.box(x - .36, x + .36, -.3, 1.0, -.9, .9, STONE, .04); [p.box(x - .1, x + .1, 1.0, 2.9, z - .1, z + .1, WOOD) for z in (-.7, .7)]
-    for z in (-.7, .7): p.box(-3.2, 3.2, 2.8, 2.98, z - .09, z + .09, WOOD); p.rib(-2.86, 2.86, 2.1, .62, .12, z - .05, z + .05, WOOD, 'point', 10)
-    p.side([(-1.3, 2.95), (1.3, 2.95), (0, 3.4)], -3.5, 3.5, ROOF); p.bars(-2.66, .5, .05, 1.7, .17, .016, False)
-
 # ================= La Salle: white concrete, green fins and sun louvres
 @piece('ls_bay')
 def _(p):
@@ -152,27 +129,6 @@ def _(p):
     for k in range(5): y = 1.02 + k * .17; p.side([(-.09, y), (.0, y + .1), (.0, y + .12), (-.09, y + .02)], -.44, .44, WHITE)
 @piece('ls_cornice')
 def _(p): p.box(-W2, W2, .86, 1.04, -.3, .12, TRIM, .02); p.box(-W2, W2, .56, .62, -.13, .1, WHITE); p.box(-W2, W2, .4, .46, -.13, .1, WHITE)
-@piece('ls_main')
-def _(p):
-    p.box(-4.3, -3.0 - .05, -.3, 6.9, -.35, .35, WALL, .03); p.box(-4.38, -4.18, -.3, 7.3, -.5, .5, TRIM, .02); p.box(-3.98, -3.86, 1.0, 6.4, -.42, .42, TRIM); p.box(-3.6, -3.48, 1.6, 6.4, -.42, .42, TRIM)
-    for x in (-1.1, 4.6): p.box(x - .36, x + .36, -.3, 3.4, -.36, .36, WALL, .03); p.box(x - .1, x + .1, .2, 3.4, -.42, .42, TRIM)
-    p.box(-4.1, 5.3, 3.38, 4.12, -.2, .2, TRIM); p.side([(-1.7, 5.12), (1.4, 5.12), (1.4, 5.24), (-1.7, 5.36)], -4.2, 5.6, WALL); p.box(-4.2, 5.6, 5.1, 5.38, -1.78, -1.68, TRIM)
-    for x in (-1.75, 2.75): p.box(x - .08, x + .08, 4.1, 5.15, -.12, .12, STEEL)
-    for k in range(9): y = .15 + k * .22; p.box(-.76, 4.26, y, y + .13, -.03, .03, WHITE)
-    for x in (-.7, .95, 2.6, 4.2): p.box(x - .05, x + .05, .05, 2.12, -.05, .05, TRIM)
-@piece('ls_sideA')
-def _(p):
-    for x in (-3, 3): p.box(x - .3, x + .3, -.3, 3.3, -.3, .3, WALL, .03); p.box(x - .08, x + .08, -.2, 4.6, -.4, -.26, TRIM)
-    p.box(-3.4, 3.4, 2.9, 3.42, -.22, .22, TRIM, .02); p.box(-3.6, 3.6, 4.42, 4.56, -.9, .5, WALL, .02)
-    for x in (-3, 3): p.box(x - .06, x + .06, 3.4, 4.42, -.06, .06, STEEL)
-    for k in range(8): y = .15 + k * .22; p.box(-2.72, .56, y, y + .12, -.03, .03, WHITE)
-    for x in (-2.68, .52): p.box(x - .05, x + .05, .04, 1.95, -.05, .05, TRIM)
-@piece('ls_sideB')
-def _(p):  # one leaning blade and a floating green ring
-    p.poly([(-3.3, -.3), (-2.75, -.3), (-2.75, 3.4), (-3.3, 5.4)], -.28, .28, TRIM); p.box(2.75, 3.28, -.3, 3.0, -.28, .28, WALL, .03)
-    p.box(-3.0, 3.28, 2.9, 3.4, -.2, .2, WALL, .02); p.box(-3.0, 4.2, 4.42, 4.54, -.6, .6, TRIM); p.cyl(4.0, 0, -.3, 4.42, .06, .06, STEEL, 8)
-    p.bars(-2.66, .5, .05, 1.95, .12, .02, False)
-
 # ================= Xavier: red tile, white segmental arches, low eaves
 def tiles(p, x0, x1, zl, zr, ye, yr, slot=ROOF):  # a gable along the wall with ribs of tile
     m = (zl + zr) / 2; p.side([(zl, ye), (zr, ye), (m, yr)], x0, x1, slot); n = max(2, int((x1 - x0) / .32))
@@ -200,27 +156,6 @@ def _(p):
 def _(p):
     p.box(-W2, W2, .84, 1.0, -.2, .12, WHITE, .02); p.side([(-.5, .98), (.2, .98), (.2, 1.36)], -W2, W2, ROOF)
     for k in range(12): x = -1.84 + k * .333; p.side([(-.53, 1.0), (.2, 1.42), (.2, 1.34), (-.5, .97)], x - .04, x + .04, ROOF)
-@piece('xs_main')
-def _(p):
-    for x in (-3.6, -1.1, 4.6): p.box(x - .42, x + .42, -.3, .7, -.42, .42, TRIM, .03); p.box(x - .34, x + .34, .7, 3.4, -.34, .34, WALL, .05); p.box(x - .42, x + .42, 3.24, 3.4, -.42, .42, WHITE, .02)
-    p.box(-4.1, 5.1, 3.38, 4.12, -.2, .2, TRIM)
-    for x in (-3.6, 4.6): p.box(x - .22, x + .22, 4.1, 5.15, -.22, .22, WALL)
-    for x in (-3.6, -1.75, 2.75, 4.6):
-        for sd in (-1, 1): p.side([(sd * .2, 5.0), (sd * 1.15, 5.12), (sd * 1.15, 5.2), (sd * .2, 5.2)], x - .07, x + .07, WOOD)
-    p.box(-4.2, 5.2, 5.08, 5.2, -.24, .24, WOOD); tiles(p, -4.7, 5.7, -1.5, 1.5, 5.18, 6.15)
-    for e in (-4.7, 5.7): p.poly([(e - .1, 5.95), (e + .1, 5.95), (e + (.35 if e > 0 else -.35), 6.55), (e, 6.35)], -.08, .08, ROOF)
-    p.bars(-.72, 4.2, .05, 2.1, .16, .018, False); [p.box(x - .3, x + .3, .85, 1.45, -.04, .04, TRIM, .02) for x in (.5, 3)]
-@piece('xs_sideA')
-def _(p):
-    for x in (-3, 3): p.box(x - .32, x + .32, -.3, .6, -.32, .32, TRIM, .03); p.box(x - .26, x + .26, .6, 2.92, -.26, .26, WALL, .05)
-    p.box(-3.4, 3.4, 2.9, 3.42, -.17, .17, TRIM); [p.box(x - .1, x + .1, 3.4, 4.5, -.1, .1, WALL) for x in (-2.6, 2.6)]; tiles(p, -3.8, 3.8, -.95, .95, 4.44, 5.0); p.bars(-2.66, .5, .05, 1.95, .17, .018, False)
-@piece('xs_sideB')
-def _(p):  # a covered gatehouse you walk through
-    for x in (-3, 3):
-        for z in (-.0, 3.2): p.box(x - .25, x + .25, -.3, 2.9, z - .25, z + .25, WALL, .04); p.box(x - .3, x + .3, -.3, .6, z - .3, z + .3, TRIM, .03)
-        p.box(x - .08, x + .08, 2.6, 2.9, 0, 3.2, WOOD)
-    p.box(-3.3, 3.3, 2.88, 3.42, -.18, .18, TRIM); p.box(-3.3, 3.3, 2.88, 3.1, 3.05, 3.35, WOOD); tiles(p, -3.9, 3.9, -.0 + .3, 4.2, 3.08, 4.3); p.bars(-2.66, .5, .05, 1.95, .17, .018, False)
-
 # ================= ICA: white round arches, blue mouldings, turned balusters
 @piece('ic_bay')
 def _(p):
@@ -244,26 +179,6 @@ def _(p):
 def _(p):
     p.box(-W2, W2, .84, 1.02, -.26, .12, WHITE, .02); p.box(-W2, W2, .58, .66, -.14, .1, TRIM)
     for k in range(8): x = -1.75 + k * .5; p.box(x - .07, x + .07, .66, .84, -.2, .02, WHITE)
-@piece('ic_main')
-def _(p):
-    for x in (-3.6, -1.1, 4.6): p.box(x - .42, x + .42, -.3, .35, -.42, .42, WHITE, .03); p.box(x - .33, x + .33, .35, 3.4, -.33, .33, WALL, .03); p.box(x - .22, x + .22, .6, 3.0, -.36, .36, WHITE, .02); p.box(x - .42, x + .42, 3.24, 3.42, -.42, .42, WHITE, .02)
-    p.box(-4.05, 5.05, 3.38, 4.12, -.2, .2, TRIM); p.box(-4.15, 5.15, 4.08, 4.2, -.3, .3, WHITE, .02)
-    for x in (-3.6, 4.6): p.lathe(x, 0, [(4.2, .16), (4.34, .3), (4.6, .34), (4.86, .22), (4.95, .06), (5.2, .02)], WHITE, 12)
-    p.arch(-1.8, 2.8, 5.1, .02, 5.12, -.1, .1, WHITE, 'round', 2); C = curve(-1.9, 2.9, 5.1, 1.3, 'round', 16); p.poly(C, -.13, .13, WALL); p.rib(-1.9, 2.9, 5.1, 1.3, .14, -.22, .22, TRIM, 'round', 16)
-    p.lathe(.5, 0, [(6.5, .12), (6.62, .16), (6.7, .06)], WHITE, 8); p.box(.45, .55, 6.68, 7.5, -.04, .04, GOLD); p.box(.25, .75, 7.12, 7.22, -.04, .04, GOLD)
-    p.rib(.08, .92, 5.5, .42, .06, -.17, .17, WHITE, 'round', 10, legs=.22)
-    p.bars(-.72, 4.2, .05, 2.1, .16, .016, 2); [p.rib(x - .5, x + .5, 1.0, .5, .035, -.03, .03, STEEL, 'round', 10) for x in (.45, 3.0)]
-@piece('ic_sideA')
-def _(p):
-    for x in (-3, 3): p.box(x - .34, x + .34, -.3, .3, -.34, .34, WHITE, .03); p.box(x - .26, x + .26, .3, 3.3, -.26, .26, WALL, .03); p.box(x - .34, x + .34, 3.26, 3.44, -.34, .34, WHITE, .02); p.lathe(x, 0, [(3.44, .12), (3.55, .24), (3.75, .26), (3.95, .1), (4.1, .02)], WHITE, 10)
-    p.arch(-2.76, 2.76, 2.2, .75, 3.4, -.13, .13, WALL, 'round', 16); p.rib(-2.75, 2.75, 2.2, .74, .1, -.18, .18, TRIM, 'round', 16); p.box(-2.7, 2.7, 3.34, 3.44, -.18, .18, WHITE); p.bars(-2.66, .5, .05, 1.9, .17, .016, 2)
-@piece('ic_sideB')
-def _(p):  # a small portico with four round columns
-    for x in (-3, 3):
-        for z in (0, 2.4): p.box(x - .32, x + .32, -.3, .2, z - .32, z + .32, WHITE, .03); p.lathe(x, z, [(.2, .26), (.3, .22), (2.6, .19), (2.7, .27), (2.8, .24)], WHITE, 12)
-    p.box(-3.35, 3.35, 2.78, 3.42, -.2, .2, TRIM); p.box(-3.35, 3.35, 2.78, 3.1, 2.15, 2.6, WHITE); [p.box(x - .2, x + .2, 2.78, 3.1, 0, 2.4, WHITE) for x in (-3, 3)]
-    p.box(-3.5, 3.5, 3.08, 3.24, .1, 2.8, WHITE, .03); p.bars(-2.66, .5, .05, 1.9, .17, .016, 2)
-
 # ================= JCA: raw concrete frames, deep fins, glass railings
 @piece('jc_bay')
 def _(p):
@@ -283,27 +198,8 @@ def _(p):
     for k in range(5): x = .62 + k * .18; p.box(x - .02, x + .02, .9, 2.4, -.34, -.12, WALL)
 @piece('jc_cornice')
 def _(p): p.box(-W2, W2, .3, 1.06, -.24, .1, CONC, .02); p.box(-W2, W2, .5, .58, -.28, -.2, TRIM)
-@piece('jc_main')
-def _(p):
-    p.box(-4.2, -3.2, -.3, 5.5, -.6, 1.4, CONC, .03); p.box(-1.4, -.82, -.3, 3.4, -.35, .35, WALL, .02); p.box(4.3, 5.2, -.3, 5.5, -.6, 1.4, CONC, .03); p.box(-4.2, 5.2, 5.14, 5.7, -1.3, 1.6, CONC, .03)
-    p.box(-3.3, 4.4, 3.38, 4.12, -.2, .2, TRIM); p.box(-3.2, 4.3, 5.08, 5.14, -1.0, -.9, WHITE)
-    for k in range(7): x = -.55 + k * .75; p.box(x - .04, x + .04, .05, 2.1, -.1, .1, TRIM)
-    for k in range(6): y = .2 + k * .34; p.box(-.76, 4.26, y, y + .06, -.03, .03, STEEL)
-@piece('jc_sideA')
-def _(p):
-    p.box(-3.4, -2.76, -.3, 4.7, -.5, .5, CONC, .03); p.box(2.76, 3.4, -.3, 4.7, -.5, .5, CONC, .03); p.box(-3.4, 3.4, 4.44, 4.9, -.7, .7, CONC, .03); p.box(-2.76, 2.76, 2.95, 3.42, -.15, .15, TRIM)
-    for k in range(6): y = .2 + k * .3; p.box(-2.74, .56, y, y + .06, -.03, .03, STEEL)
-    for k in range(5): x = -2.65 + k * .78; p.box(x - .04, x + .04, .05, 1.95, -.08, .08, TRIM)
-K['jc_sideB'] = K['jc_sideA']
 
 # ================= shared
-@piece('deck')
-def _(p):  # the way into a car-park building
-    for x in (-3, 3):
-        p.box(x - .3, x + .3, -.3, 3.0, -.3, .3, CONC, .02)
-        for k in range(4): p.box(x - .31, x + .31, .1 + k * .3, .25 + k * .3, -.31, .31, YEL)
-    p.box(-3.4, 3.4, 2.9, 3.42, -.3, 1.0, CONC, .02); p.box(-2.7, 2.7, 2.62, 2.74, -.36, -.28, YEL); [p.box(x - .015, x + .015, 2.7, 2.92, -.33, -.31, STEEL) for x in (-2.4, 2.4)]
-    for k in range(9): y = .1 + k * .2; p.box(-2.74, .56, y, y + .16, -.03, .03, STEEL)
 @piece('portal')
 def _(p):  # wide open doors into a building, +-2.8 m, wall face at z = 0
     for x in (-2.8, 2.8): p.box(x - .14, x + .14, 0, 2.75, -.2, .3, TRIM, .02)
@@ -330,12 +226,105 @@ def _(p):  # an air-conditioner's outdoor unit on brackets
 @piece('pipe')
 def _(p): p.cyl(0, -.09, 0, 3.4, .055, .055, WHITE, 8, False); [p.box(-.08, .08, y, y + .05, -.15, .0, STEEL) for y in (.5, 2.6)]
 
+# ================= the ways in: an entrance front with doors, a porch behind it
+def leaf(p, x, sgn):  # a glazed door standing open, swung inward
+    a, b = sorted((x, x + sgn * .05)); z0, z1 = .16, 1.16
+    for y0, y1 in ((.04, .2), (1.0, 1.08), (2.42, 2.54)): p.box(a, b, y0, y1, z0, z1, WOOD)
+    for z in (z0, z1 - .09): p.box(a, b, .04, 2.54, z, z + .09, WOOD)
+    p.box(a + .018, b - .018, .2, 2.42, z0, z1, GLASS); p.box(a - .04, b + .04, 1.0, 1.04, z1 - .28, z1 - .2, GOLD)
+def pane(p, x0, x1, y0, y1, st):  # a window in the closed part of the front, in the school's manner
+    frame = {'ac': STONE, 'ls': TRIM, 'xs': WHITE, 'ic': WHITE, 'jc': STEEL}[st]
+    p.box(x0, x1, y0, y1, -.14, .14, GLASS)
+    p.box(x0 - .08, x1 + .08, y0 - .1, y0, -.2, .2, frame); p.box((x0 + x1) / 2 - .03, (x0 + x1) / 2 + .03, y0, y1, -.16, .16, frame)
+    for x in (x0 - .08, x1): p.box(x, x + .08, y0, y1, -.17, .17, frame)
+    p.box(x0, x1, y0 + (y1 - y0) * .68, y0 + (y1 - y0) * .68 + .05, -.16, .16, frame)
+    if st in ('ac', 'ic'):
+        kind = 'point' if st == 'ac' else 'round'
+        p.rib(x0, x1, y1, .34, .08, -.18, .18, frame if st == 'ac' else TRIM, kind, 10)
+        p.poly(curve(x0, x1, y1, .34, kind, 10), -.13, .13, GLASS)
+    else: p.box(x0 - .12, x1 + .12, y1, y1 + .1, -.3 if st in ('ls', 'jc') else -.2, .2, frame)
+def front(p, st, x0, x1, d0, d1, wins):
+    wall = CONC if st == 'jc' else WALL
+    # the closed part of the front, windows let into it
+    edges = [x0] + [v for a, b in wins for v in (a - .08, b + .08)] + [x1]
+    def solid(a, b):
+        if b - a > .02:
+            for u, v in ((a, min(b, d0)), (max(a, d1), b)):
+                if v - u > .02: p.box(u, v, -.3, 3.0, -.11, .11, wall); p.box(u, v, 0, .45, -.15, .13, TRIM if st != 'jc' else STEEL)
+    for a, b in zip(edges[::2], edges[1::2]): solid(a, b)
+    for a, b in wins:
+        p.box(a - .08, b + .08, -.3, .9, -.11, .11, wall); p.box(a - .08, b + .08, 2.75, 3.0, -.11, .11, wall); p.box(a - .08, b + .08, 0, .45, -.15, .13, TRIM if st != 'jc' else STEEL)
+        pane(p, a, b, 1.0, 2.3, st)
+    # the doorway
+    for x in (d0 - .14, d1): p.box(x, x + .14, -.02, 2.62, -.2, .2, TRIM if st in ('xs', 'jc') else STONE if st == 'ac' else WHITE, .02)
+    p.box(d0 - .14, d1 + .14, 2.56, 2.72, -.22, .22, TRIM if st != 'ac' else STONE)
+    p.box(d0, d1, 2.72, 3.0, -.1, .1, GLASS); p.box((d0 + d1) / 2 - .03, (d0 + d1) / 2 + .03, 2.72, 3.0, -.13, .13, WHITE)
+    if st == 'ac': p.arch(d0, d1, 2.66, .5, 3.34, -.19, -.11, WALL, 'point', 10); p.rib(d0, d1, 2.66, .5, .09, -.24, -.14, STONE, 'point', 10)
+    if st == 'ic': p.arch(d0, d1, 2.66, .46, 3.34, -.19, -.11, WALL, 'round', 12); p.rib(d0, d1, 2.66, .46, .09, -.24, -.14, TRIM, 'round', 12)
+    leaf(p, d0, 1); leaf(p, d1, -1)
+    p.box(d0 - .3, d1 + .3, 0, .035, -.75, .5, STONE)  # step
+def porch(p, st, x0, x1, depth):  # side walls and a roof behind the front
+    wall = CONC if st == 'jc' else WALL
+    for x in (x0, x1):
+        a, b = x - .1, x + .1
+        p.box(a, b, -.3, 1.0, .1, depth, wall); p.box(a + .06, b - .06, 1.0, 2.4, .1, depth, GLASS); p.box(a, b, 2.4, 3.2, .1, depth, wall)
+        for z in (depth * .5, depth - .08): p.box(a - .02, b + .02, 1.0, 2.4, z - .07, z + .07, TRIM)
+    p.box(x0 - .15, x1 + .15, 3.24, 3.4, .0, depth + .15, wall)
+    p.box(x0 - .1, x1 + .1, 3.2, 3.24, .1, depth, WHITE)
+    for x in ((x0 + x1) / 2 - 1.4, (x0 + x1) / 2 + 1.4): p.box(x - .5, x + .5, 3.17, 3.2, 1.0, 1.25, YEL)
+def crown(p, st, x0, x1, big, alt):  # what rises above the sign: each school its own roofline
+    m = (x0 + x1) / 2
+    if st == 'ac':
+        for x in (x0, x1): pinn(p, x, 3.4, .2, 1.2)
+        if big: p.poly([(m - 2.4, 5.1), (m + 2.4, 5.1), (m + 2.4, 5.25), (m, 6.7), (m - 2.4, 5.25)], -.12, .12, WALL); p.box(m - .06, m + .06, 6.6, 7.4, -.05, .05, GOLD); p.box(m - .25, m + .25, 7.0, 7.1, -.05, .05, GOLD)
+        elif alt: p.side([(-.5, 4.45), (.9, 4.45), (.2, 5.15)], x0 + .4, x1 - .4, ROOF)
+        else:
+            for k in range(7): x = x0 + .6 + (x1 - x0 - 1.2) * k / 6; p.box(x - .2, x + .2, 4.4, 4.75, -.12, .12, STONE)
+    elif st == 'ls':
+        p.box(x0 - .2, x1 + .4, 4.46, 4.62, -1.1 if not alt else -.5, .6, WALL, .02); p.box(x0 - .2, x1 + .4, 4.46, 4.56, -1.16 if not alt else -.56, -1.08 if not alt else -.48, TRIM)
+        p.box(x0 - .28, x0 - .06, 3.0, 5.9 if big else 5.1, -.3, .3, TRIM, .03)
+        if alt: p.box(x1 + .06, x1 + .28, 3.0, 5.1, -.3, .3, TRIM, .03)
+    elif st == 'xs':
+        ye = 4.95 if big else 4.55
+        tiles(p, x0 - (.9 if big else .5), x1 + (.9 if big else .5), -.7 if big else -1.3 if not alt else -.9, 1.3 if not alt else .9, ye, 5.95 if big else 5.1)
+        for x in (x0, x1): p.box(x - .12, x + .12, 3.4, ye + .05, -.12, .12, WOOD)
+    elif st == 'ic':
+        p.box(x0 - .2, x1 + .2, 4.42, 4.56, -.3, .3, WHITE, .02)
+        for x in (x0, x1): p.lathe(x, 0, [(3.4, .14), (4.55, .14), (4.66, .28), (4.9, .3), (5.12, .1), (5.3, .02)], WHITE, 10)
+        if big or not alt:
+            h = 1.3 if big else .7; C = curve(m - 2.2, m + 2.2, 4.56, h, 'round', 14); p.poly(C, -.12, .12, WALL); p.rib(m - 2.2, m + 2.2, 4.56, h, .12, -.2, .2, TRIM, 'round', 14)
+            p.box(m - .05, m + .05, 4.56 + h, 5.3 + h, -.04, .04, GOLD); p.box(m - .25, m + .25, 4.98 + h, 5.08 + h, -.04, .04, GOLD)
+    else:
+        p.box(x0 - .3, x1 + .3, 4.6, 5.05 if big else 4.9, -1.2 if not alt else -.6, 1.0, CONC, .03)
+        for x in (x0, x1): p.box(x - .25, x + .25, 3.0, 4.6, -.3, .3, CONC, .02)
+def entry(p, st, kind):
+    big, alt = kind == 'main', kind == 'sideB'
+    if big:
+        x0, x1 = -3.6, 4.6; front(p, st, x0, -1.1, -3.3, -1.4, [])
+        # the school's front doors: tall glass, shut
+        for x in (-1.1, 4.6): p.box(x - .3, x + .3, -.3, 3.4, -.3, .3, CONC if st == 'jc' else WALL, .03); p.box(x - .37, x + .37, -.3, .5, -.37, .37, TRIM, .02)
+        p.box(-.8, 4.3, .04, 3.0, -.05, .05, GLASS); p.box(-.82, 4.32, -.02, .08, -.2, .2, STONE)
+        for k in range(5): x = -.8 + k * 1.275; p.box(x - .06, x + .06, .04, 3.0, -.11, .11, WOOD)
+        for y in (.04, 2.4, 2.92): p.box(-.8, 4.3, y, y + .1, -.1, .1, WOOD)
+        for x in (.36, .57, 2.91, 3.12): p.box(x - .025, x + .025, .85, 1.45, -.18, -.1, GOLD)
+        p.box(-.8, 4.3, 0, .035, -.8, -.1, STONE)
+    else:
+        x0, x1 = -3.0, 3.0
+        front(p, st, -2.75, 2.75, .65, 2.75, [(-2.3, -1.3), (-.8, .2)] if not alt else [(-2.2, .1)])
+        for x in (x0, x1): p.box(x - .27, x + .27, -.3, 3.4, -.3, .3, CONC if st == 'jc' else WALL, .03); p.box(x - .33, x + .33, -.3, .5, -.36, .36, TRIM, .02)
+    p.box(x0 - .35, x1 + .35, 3.0 if big else 2.98, 3.4, -.14, .14, TRIM); p.box(x0 - .4, x1 + .4, 3.34, 3.44, -.19, .19, WHITE if st != 'jc' else CONC)
+    if big: p.box(x0, x1, 3.4, 4.12, -.16, .16, TRIM); p.box(x0 - .1, x1 + .1, 4.1, 4.2, -.22, .22, WHITE if st != 'jc' else CONC)
+    porch(p, st, x0, x1, 2.4)
+    crown(p, st, x0, x1, big, alt)
+for _st in ('ac', 'ls', 'xs', 'ic', 'jc'):
+    for _k in ('main', 'sideA', 'sideB'):
+        K.pop(f'{_st}_{_k}', None); _p = Piece(); entry(_p, _st, _k); K[f'{_st}_{_k}'] = _p
+
 # ---------------- soft shadows, smooth normals, export
 rs = np.random.RandomState(3); D = rs.normal(0, 1, (48, 3)); D /= np.linalg.norm(D, axis=1, keepdims=True)
 blob, meta, geo = b'', {}, {}
 for name, p in K.items():
-    bm = p.bm if name != 'jc_sideB' else None
-    if bm is None: meta[name] = meta['jc_sideA']; geo[name] = geo['jc_sideA']; continue
+    bm = p.bm
     bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.normal_update(); bm.verts.index_update(); bm.verts.ensure_lookup_table()
     tree = BVHTree.FromBMesh(bm); pos, nrm, col, idx, keys = [], [], [], [], {}
     at = {}
@@ -379,7 +368,7 @@ if len(args) > 1:  # contact sheet in five palettes
             block(6.9, 14, y + f * 3.4, y + f * 3.4 + .9, 0, .2, PAL[st][0]); block(6.9, 14, y + f * 3.4 + 2.4, y + f * 3.4 + 3.4, 0, .2, PAL[st][0]); block(6.9, 14, y + f * 3.4 + .9, y + f * 3.4 + 2.4, .1, .2, '#4a6472')
         for k, g in enumerate(('main', 'sideA', 'sideB')): put(f'{st}_{g}', 19.5 + k * 9 + (k > 0) * .5, y, st)
         block(-3, 43, y - .1, y - .02, -4, 5, '#77756f')
-    for k, g in enumerate(('deck', 'portal', 'desk', 'pot', 'acu', 'pipe')): put(g, (0, 8, 14, 18, 21, 24)[k], -5 * 9.6, 'xs')
+    for k, g in enumerate(('portal', 'desk', 'pot', 'acu', 'pipe')): put(g, (8, 14, 18, 21, 24)[k], -5 * 9.6, 'xs')
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.6, .72, .9, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .7
     l = bpy.data.lights.new('s', 'SUN'); l.energy = 3.4; l.angle = .02; o = bpy.data.objects.new('s', l); o.rotation_euler = (.85, .35, .5); sc.collection.objects.link(o)
     c = bpy.data.cameras.new('c'); c.type = 'ORTHO'; c.ortho_scale = 60; o = bpy.data.objects.new('c', c); o.location = (20 - 14, -60, -20 + 14); o.rotation_euler = (Vector((14, 60, -14))).to_track_quat('-Z', 'Y').to_euler(); sc.collection.objects.link(o); sc.camera = o

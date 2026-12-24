@@ -375,6 +375,19 @@ function buildSchool(P, sh) {
   }
   // ---- perimeter wall (gaps where a street runs, and at the gate)
   const g = P.gate;
+  const inside = (u, v) => P.blocks.some((b) => b.k !== 'roof' && b.k !== 'passage' && Math.abs((u - b.c[0]) * b.A[0] + (v - b.c[1]) * b.A[1]) < b.L / 2 - 0.3 && Math.abs((u - b.c[0]) * b.B[0] + (v - b.c[1]) * b.B[1]) < b.W / 2 - 0.3);
+  const wallPiece = (p0, p1, N) => {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], l = Math.hypot(dx, dy);
+    if (l < 0.05) return;
+    const du = dx / l, dv = dy / l, u = (p0[0] + p1[0]) / 2, v = (p0[1] + p1[1]) / 2, r = Math.atan2(-dv, du);
+    // a building that fills this stretch is the wall
+    if (inside(u, v) && inside(p0[0], p0[1]) && inside(p1[0], p1[1])) return;
+    M.box(u, yb - 1.4, v, l + 0.06, 3.6, 0.2, r, wallC);
+    M.box(u, yb + 2.2, v, l + 0.08, 0.12, 0.3, r, trimC);
+    M.box(p1[0], yb - 1.4, p1[1], 0.36, 3.75, 0.36, r, trimC);
+    ob(u, v, l + 0.1, 0.24, r, yb - 1.4, yb + 2.2);
+    walls.push({ u, v, du, dv, l, N, top: yb + 2.3 });
+  };
   for (let k = 0; k < P.lp.length; k++) {
     const a = P.lp[k], b = P.lp[(k + 1) % P.lp.length];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -391,26 +404,34 @@ function buildSchool(P, sh) {
     for (const [x, y] of cuts) { spans.push([from, x]); from = Math.max(from, y); }
     spans.push([from, len]);
     for (const [ta, tb] of spans) {
-    if (tb - ta < 0.3) continue;
-    const n = Math.max(1, Math.round((tb - ta) / 4));
-    for (let q = 0; q < n; q++) {
-      const t0 = ta + (tb - ta) * q / n, t1 = ta + (tb - ta) * (q + 1) / n, tm = (t0 + t1) / 2;
-      const u = a[0] + du * tm, v = a[1] + dv * tm;
-      if ((P.roadAt && P.roadAt(u, v)) || (P.inBlock && P.inBlock(u, v, 0.3) && !P.blocks.some((b) => b.k === 'park' && Math.abs((u - b.c[0]) * b.A[0] + (v - b.c[1]) * b.A[1]) < b.L / 2 + 1 && Math.abs((u - b.c[0]) * b.B[0] + (v - b.c[1]) * b.B[1]) < b.W / 2 + 1))) continue;
-      const l = t1 - t0;
-      M.box(u, yb - 1.4, v, l, 3.6, 0.2, r, wallC);
-      M.box(u, yb + 2.2, v, l + 0.02, 0.12, 0.3, r, trimC);
-      M.box(a[0] + du * t1, yb - 1.4, a[1] + dv * t1, 0.36, 3.75, 0.36, r, trimC);
-      ob(u, v, l, 0.24, r, yb - 1.4, yb + 2.2);
-      walls.push({ u, v, du, dv, l, N, top: yb + 2.3 });
-    }
+      if (tb - ta < 0.05) continue;
+      // points along the edge; where a street covers one it moves in until it is clear of the street
+      const n = Math.max(1, Math.ceil(tb - ta)), pts = [];
+      for (let q = 0; q <= n; q++) {
+        const t = ta + (tb - ta) * q / n;
+        let u = a[0] + du * t, v = a[1] + dv * t, d = 0;
+        while (P.roadAt && d < 16 && P.roadAt(u + N[0] * d, v + N[1] * d)) d += 0.5;
+        pts.push(d < 16 ? [u + N[0] * d, v + N[1] * d, d] : null);
+      }
+      // straight stretches become one piece, up to 4 m long
+      for (let q = 0; q < n;) {
+        const p0 = pts[q];
+        if (!p0 || !pts[q + 1]) { q++; continue; }
+        let e = q + 1;
+        while (e < n && e - q < 4 && pts[e + 1] && Math.abs(pts[e][2] - p0[2]) < 0.01 && Math.abs(pts[e + 1][2] - p0[2]) < 0.01) e++;
+        wallPiece(p0, pts[e], N);
+        q = e;
+      }
     }
   }
   // ---- the gate: pillars, the closed vehicle gate, an arch with the school's name, the booth
   {
     const r = Math.atan2(-g.T[1], g.T[0]);
     const B = (a, b, y, w, h, d, hex, m = M) => { const [u, v] = P.G(a, b); m.box(u, y, v, w, h, d, r, hex); };
-    if (P.style) KM.add(P.style + '_main', g.u, g.v, yb, g.T, g.N);
+    if (P.style) {
+      KM.add(P.style + '_main', g.u, g.v, yb, g.T, g.N);
+      for (const a of [-3.6, 4.6]) { const [u, v] = P.G(a, 1.35); ob(u, v, 0.2, 2.1, r, yb - 1, yb + 3.2); }
+    }
     for (const a of [-3.6, -1.1, 4.6]) { if (!P.style) B(a, 0, yb - 0.2, 0.55, 3.6, 0.55, trimC); const [u, v] = P.G(a, 0); ob(u, v, 0.6, 0.6, r, yb - 1, yb + 3.4); }
     B(0.5, 0, yb + 3.4, 8.8, 0.7, 0.4, trimC);
     // vehicle gate: steel bars, closed

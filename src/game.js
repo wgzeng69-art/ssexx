@@ -47,6 +47,9 @@ const CYL = { kestrel: 6, vanta: 4, bruiser: 8, ronin: 6, strada: 10, falcata: 1
 const _v = new THREE.Vector3(), _vr = new THREE.Vector3(), _w = new THREE.Vector3(), _vel = { x: 0, z: 0 };
 
 const _tp = { x: 0, y: 0, z: 0, heading: 0, index: 0 };
+// where a new game starts: the street outside Xavier School's Gate 1
+const XAVIER = { x: -601.1, z: -3659.4, h: 1.01 };
+
 export class Game {
   constructor(canvas, uiRoot) {
     this.canvas = canvas;
@@ -456,6 +459,11 @@ export class Game {
 
   // a real city has no start line: begin on one of its well-known streets
   _citySpawn(p) {
+    // the metro map: on the street in front of Xavier School's main entrance
+    if (this.world.cityStream) {
+      const q = this.world.nearestRoadPose(XAVIER.x, XAVIER.z, XAVIER.h, 80);
+      if (q) { p.placeFree(this.world.track, q.x, q.z, q.y, q.heading); return; }
+    }
     const spots = [[-2380, 1470], [-2620, 1700], [-60, 520], [1180, -1500], [430, 2000], [960, -1050], [-1060, 520], [1560, -300]];
     const [x, z] = spots[Math.floor(Math.random() * spots.length)];
     const q = this.world.nearestRoadPose(x, z, Math.random() * Math.PI * 2, 400);
