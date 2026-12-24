@@ -357,6 +357,7 @@ export class Game {
 
   // people on the pavements of city maps
   _makePeds() {
+    return null; // no pedestrians for now
     if (!this.world.net) return null;
     return new Pedestrians(this.scene, this.world.net, 150);
   }

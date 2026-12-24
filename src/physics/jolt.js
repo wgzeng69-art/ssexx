@@ -144,6 +144,7 @@ export class Physics {
 
   // ---- loose props scattered near where you are
   _spawnProps(x, z) {
+    return; // no loose cones, crates or barrels on the road
     const J = this.J, w = this.game.world;
     // drop the ones far away
     for (let k = this.props.length - 1; k >= 0; k--) {
