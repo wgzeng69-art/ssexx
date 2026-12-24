@@ -136,7 +136,7 @@ export function planGrounds(P, g, R) {
   for (const q of G.parks) way(G.roads, ROAD_W, ...q.out, [q.door, q.out]);
   for (const q of G.gardens) way(G.walks, WALK_W, q.c[0] + 5, q.c[1], []);
   for (const b of P.blocks) {
-    if (b.k === 'roof') continue;
+    if (b.k === 'roof' || b.k === 'passage') continue;
     // from the open side; if that is walled in, the other side or an end
     for (const [x, y] of [[0, b.open], [0, -b.open], [1, 0], [-1, 0]]) {
       const q = (m) => { const e = x * (b.L / 2 + m), t = y * (b.W / 2 + m); return [b.c[0] + b.A[0] * e + b.B[0] * t, b.c[1] + b.A[1] * e + b.B[1] * t]; };
@@ -168,7 +168,7 @@ export function planGrounds(P, g, R) {
   }
   // lamps and flower beds in front of the buildings
   for (const b of P.blocks) {
-    if (b.k === 'roof' || b.L < 9) continue;
+    if (b.k === 'roof' || b.k === 'passage' || b.L < 9) continue;
     for (const sd of [1, -1]) for (let s = -b.L / 2 + 3, q = 0; s < b.L / 2 - 2; s += 6, q++) {
       const t = sd * (b.W / 2 + 2.3), u = b.c[0] + b.A[0] * s + b.B[0] * t, v = b.c[1] + b.A[1] * s + b.B[1] * t, e = [u, v, Math.atan2(-b.A[1], b.A[0]), sd];
       if (q % 2) { if (G.beds.length < 70 && spot(u, v)) G.beds.push([...e, q]); } else if (G.lamps.length < 110 && !G.lamps.some((l) => Math.hypot(l[0] - u, l[1] - v) < 11) && spot(u, v)) G.lamps.push(e);

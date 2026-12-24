@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { Character } from '../onfoot/character.js';
 import { campusesNear, inPoly } from './schoolsData.js';
+import { kitReady, KitMesh, kitGeometry, kitMaterial, place } from './kit.js';
 import { campusFor, mainGate, planCampus, buildCampus } from './campus.js';
 import { planGrounds, buildGrounds, lampMats } from './grounds.js';
 
 // The five schools (six campuses), rebuilt from their real map data
 // (campus.js, campusData.js): outline, building footprints, gates, pitches and
 // pools are real. This file adds the wall, main gate, walk-in classroom wings
-// (corridors, classrooms, stairs), a canteen, the flagpole and trees. There are
-// no people. You can also climb over the wall.
+// (corridors, classrooms, stairs), a canteen, the flagpole and trees. The
+// guards are the only people. You can also climb over the wall.
 //
 // Each school is planned once (the plan is kept), built when within ~1 km
 // (one per frame) and thrown away beyond ~1.2 km. Furniture, ceiling fans
@@ -17,6 +18,7 @@ import { planGrounds, buildGrounds, lampMats } from './grounds.js';
 const FH = 3.4, WALLH = FH - 0.2, RW = 8, RD = 7, COR = 2.5, WD = RD + COR, ST = 4.4;
 const FEND = WD - 1.9; // where the flights meet the landing
 const BUILD_R = 1000, DROP_R = 1250, DETAIL_R = 140;
+const KIT_R = 58, KIT_MAX = 150; // how far, and how many of a kind, the detail pieces are shown
 const UNIFORM_PRICE = 450, MERIENDA = 50;
 const PAL = [
   ['#efe6cf', '#2f7d4a', '#3f7d53'], ['#f3efe6', '#2a5aa0', '#2f5f9e'], ['#f1dcc0', '#8a2d2d', '#9a3a2c'],
@@ -337,13 +339,12 @@ export function makePlan(s, net, terrain) {
   }
   for (const w of P.wings) for (let s2 = 2; s2 < w.L - ST; s2 += RW) P.spots.push(wingPt(w, s2, 1.2)); // along the corridors
   if (P.court) P.spots.push([P.court.c[0], P.court.c[1]]);
-  if (real) { P.stall = null; return P; } // (its seller is gone)
   // the stall outside the gate (on the pavement, not in the street)
   P.stall = null;
-  for (const b of [-2.2, -1.7]) {
-    for (const a of [-7, 8, -11, 12, -15, 16]) {
+  for (const b of [-2.2, -1.7, -0.8]) { // the last one flush with the wall, where the pavement is narrow
+    for (const a of [-7, 8, -9, 10, -11, 12, -15, 16, -20, 21, -26, 27]) {
       const [u, v] = G(a, b), [x, z] = toW(u, v), [x2, z2] = toW(...G(a, b - 1.1));
-      if (net && (net.roadNear(x, z, 0.5, -1, true) || net.roadNear(x2, z2, -0.3, -1, true))) continue;
+      if (net && (b < -1 ? net.roadNear(x, z, 0.5, -1, true) || net.roadNear(x2, z2, -0.3, -1, true) : net.roadNear(x, z, 0, -1, true))) continue;
       if (!inPoly(lp, u, v)) { P.stall = { u, v, a, b }; break; }
     }
     if (P.stall) break;
@@ -355,7 +356,8 @@ const wingPt = (w, s, t) => [w.o[0] + s * w.A[0] + t * w.B[0], w.o[1] + s * w.A[
 
 // ---------------------------------------------------------------- building a school
 function buildSchool(P, sh) {
-  const M = new Mesher(), MT = new Mesher(), GL = new Mesher(), LT = new Mesher();
+  const M = new Mesher(), MT = new Mesher(), GL = new Mesher(), LT = new Mesher(), KM = new KitMesh(P.pal);
+  const kit = []; // detail pieces shown near you: [name, matrix, u, y, v]
   const obs = [], floors = [], chairs = [], fans = [], walls = [];
   const [wallC, trimC, roofC] = P.pal;
   const yb = P.yb;
@@ -394,7 +396,7 @@ function buildSchool(P, sh) {
     for (let q = 0; q < n; q++) {
       const t0 = ta + (tb - ta) * q / n, t1 = ta + (tb - ta) * (q + 1) / n, tm = (t0 + t1) / 2;
       const u = a[0] + du * tm, v = a[1] + dv * tm;
-      if ((P.roadAt && P.roadAt(u, v)) || (P.inBlock && P.inBlock(u, v, 0.3))) continue;
+      if ((P.roadAt && P.roadAt(u, v)) || (P.inBlock && P.inBlock(u, v, 0.3) && !P.blocks.some((b) => b.k === 'park' && Math.abs((u - b.c[0]) * b.A[0] + (v - b.c[1]) * b.A[1]) < b.L / 2 + 1 && Math.abs((u - b.c[0]) * b.B[0] + (v - b.c[1]) * b.B[1]) < b.W / 2 + 1))) continue;
       const l = t1 - t0;
       M.box(u, yb - 1.4, v, l, 3.6, 0.2, r, wallC);
       M.box(u, yb + 2.2, v, l + 0.02, 0.12, 0.3, r, trimC);
@@ -408,23 +410,23 @@ function buildSchool(P, sh) {
   {
     const r = Math.atan2(-g.T[1], g.T[0]);
     const B = (a, b, y, w, h, d, hex, m = M) => { const [u, v] = P.G(a, b); m.box(u, y, v, w, h, d, r, hex); };
-    for (const a of [-3.6, -1.1, 4.6]) { B(a, 0, yb - 0.2, 0.55, 3.6, 0.55, trimC); const [u, v] = P.G(a, 0); ob(u, v, 0.6, 0.6, r, yb - 1, yb + 3.4); }
+    if (P.style) KM.add(P.style + '_main', g.u, g.v, yb, g.T, g.N);
+    for (const a of [-3.6, -1.1, 4.6]) { if (!P.style) B(a, 0, yb - 0.2, 0.55, 3.6, 0.55, trimC); const [u, v] = P.G(a, 0); ob(u, v, 0.6, 0.6, r, yb - 1, yb + 3.4); }
     B(0.5, 0, yb + 3.4, 8.8, 0.7, 0.4, trimC);
     // vehicle gate: steel bars, closed
-    B(1.75, 0, yb + 0.05, 5.1, 0.08, 0.08, STEEL, MT); B(1.75, 0, yb + 1.9, 5.1, 0.08, 0.08, STEEL, MT);
-    for (let a = -0.75; a <= 4.25; a += 0.16) B(a, 0, yb + 0.05, 0.035, 1.9, 0.035, STEEL, MT);
+    if (!P.style) { B(1.75, 0, yb + 0.05, 5.1, 0.08, 0.08, STEEL, MT); B(1.75, 0, yb + 1.9, 5.1, 0.08, 0.08, STEEL, MT);
+    for (let a = -0.75; a <= 4.25; a += 0.16) B(a, 0, yb + 0.05, 0.035, 1.9, 0.035, STEEL, MT); }
     { const [u, v] = P.G(1.75, 0); ob(u, v, 5.1, 0.3, r, yb - 1, yb + 2.1); }
     // booth just inside, by the people's door
     B(-5.2, 1.9, yb, 2.4, 1.0, 2.4, wallC); B(-5.2, 1.9, yb + 2.1, 2.4, 0.45, 2.4, wallC);
     B(-5.2, 1.9, yb + 2.55, 2.9, 0.15, 2.9, roofC);
     for (const [a, b, w, d] of [[-5.2, 0.7, 2.4, 0.06], [-5.2, 3.1, 2.4, 0.06], [-6.4, 1.9, 0.06, 2.4], [-4.0, 1.9, 0.06, 2.4]]) B(a, b, yb + 1.0, w, 1.1, d, '#fff', GL);
     { const [u, v] = P.G(-5.2, 1.9); ob(u, v, 2.5, 2.5, r, yb - 1, yb + 2.7); }
-    P.guardPost = P.G(-2.35, 1.0);
     P.doorA = -2.35; // the people's door: a from -3.3 to -1.4
   }
-  if (P.blocks.length) buildCampus(P, M, MT, GL, ob, floors, sh);
+  if (P.blocks.length) buildCampus(P, M, MT, GL, LT, KM, ob, floors, sh);
   // ---- classroom wings
-  for (const w of P.wings) buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans);
+  for (const w of P.wings) buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans, kit, KM);
   // ---- canteen
   if (P.canteen) {
     const { c, rot } = P.canteen;
@@ -479,10 +481,10 @@ function buildSchool(P, sh) {
     sg.position.set(su, yb + 0.5, sv); sg.rotation.y = Math.atan2(-g.N[0], -g.N[1]); P.extra.push(sg);
     ob(u, v, 2.2, 0.9, r, yb - 1, yb + 0.9);
   }
-  return { M, MT, GL, LT, obs, floors, chairs, fans, walls };
+  return { M, MT, GL, LT, KM, kit, obs, floors, chairs, fans, walls };
 }
 
-function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
+function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans, kit = [], KM = null) {
   const { L, n, F } = w, yb = P.yb;
   const WD = w.D, FEND = WD - 1.9, RW = (L - ST) / n;
   const [wallC, trimC, roofC] = P.pal;
@@ -497,6 +499,10 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
   const flat = (s0, s1, t0, t1, y, extra) => floors.push({ o: w.o, A: w.A, B: w.B, s0, s1, t0: Math.min(t0, t1), t1: Math.max(t0, t1), y, ...extra });
   const ramp = (s0, s1, t0, t1, y0, y1) => flat(s0, s1, t0, t1, y0, { ax: 't', c0: t0, c1: t1, y1 });
   const SB = L - ST; // where the stairs start
+  // the Blender-made details for this school's style
+  const nb = [-w.B[0], -w.B[1]], na = [-w.A[0], -w.A[1]];
+  const put = (name, s, t, y, along, into, sx = 1) => { if (!P.style) return; const [u, v] = at(s, t); kit.push([/^(acu|pipe)$/.test(name) ? name : P.style + '_' + name, place(u, y, v, along, into, sx), u, y, v]); };
+  const flip = -w.A[1] * w.B[0] + w.A[0] * w.B[1] < 0; // which end of a bay its column is on
   bx(M, -0.3, L + 0.3, -0.3, WD + 0.3, yb - 1.4, yb + 0.02, CONC);
   for (let f = 0; f < F; f++) {
     const y = yb + f * FH, top = y + WALLH;
@@ -510,7 +516,11 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
     if (f === 0) flat(SB, L, COR, WD, y);
     // corridor: columns, and a railing upstairs
     const nc = Math.max(2, Math.round(L / 4));
-    for (let k = 0; k <= nc; k++) { const s = clamp(L * k / nc, 0.2, L - 0.2); bx(M, s - 0.18, s + 0.18, 0.02, 0.38, y, top, trimC); }
+    const lob = f === 0 && w.lobby !== undefined ? (w.lobby + 0.5) * RW : -99; // nothing stands in front of a lobby's doors
+    for (let k = 0; k <= nc; k++) { const s = clamp(L * k / nc, 0.2, L - 0.2); if (Math.abs(s - lob) > 2.7) bx(M, s - 0.18, s + 0.18, 0.02, 0.38, y, top, trimC); }
+    for (let k = 0; k < nc; k++) { const s = L * (k + 0.5) / nc; if (Math.abs(s - lob) > 2.7 + L / nc / 2) put('bay', s, 0, y, w.A, w.B, L / nc / 4); if (f > 0) put('rail', s, 0, y, w.A, w.B, L / nc / 4); }
+    put('post', flip ? 0.2 : L - 0.2, 0, y, w.A, w.B);
+    if (w.D > 9 && !w.hidden) { bx(GL, -0.1, -0.08, COR + (WD - COR) / 2 - 1.4, COR + (WD - COR) / 2 + 1.4, y + 0.9, y + 2.4, '#fff'); put('win', -0.08, COR + (WD - COR) / 2, y, w.B, w.A); }
     if (f > 0) {
       bx(M, 0, L, 0.02, 0.14, y, y + 0.95, wallC, true);
       bx(MT, 0, L, 0, 0.16, y + 0.95, y + 1.02, STEEL);
@@ -518,6 +528,21 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
     // classrooms
     for (let k = 0; k < n; k++) {
       const s0 = k * RW, s1 = s0 + RW, t0 = COR, t1 = WD;
+      if (f === 0 && k === w.lobby) { // the way through from a gate: open front and back, a desk, no lessons
+        const sm = (s0 + s1) / 2;
+        for (const [t, out] of [[t0, 1], [t1 - 0.15, -1]]) {
+          bx(M, s0, sm - 2.8, t, t + 0.15, y, top, wallC, true); bx(M, sm + 2.8, s1, t, t + 0.15, y, top, wallC, true); bx(M, sm - 2.8, sm + 2.8, t, t + 0.15, y + 2.7, top, wallC);
+          if (!(out < 0 && w.hidden)) { const [u, v] = at(sm, out > 0 ? t : t + 0.15); KM.add('portal', u, v, y, w.A, out > 0 ? w.B : nb); }
+        }
+        bx(M, s0 - 0.075, s0 + 0.075, t0, t1, y, top, wallC, true);
+        bx(M, s0 + 0.08, s0 + 0.12, t0 + 0.8, t1 - 0.8, y + 0.9, y + 2.3, trimC); bx(M, s0 + 0.12, s0 + 0.14, t0 + 0.95, t1 - 0.95, y + 1.0, y + 2.2, '#c9a56a');
+        for (let q = 0; q < 7; q++) bx(M, s0 + 0.14, s0 + 0.15, t0 + 1.2 + q * 0.75, t0 + 1.65 + q * 0.75, y + 1.2 + (q % 3) * 0.2, y + 1.75 + (q % 2) * 0.2, ['#f4f1e8', '#e9d36b', '#8fb7d6', '#f0b7a8'][q % 4]);
+        { const [u, v] = at(s1 - 0.75, (t0 + t1) / 2); KM.add('desk', u, v, y, w.B, na); ob(u, v, 0.8, 2.8, r, yb - 1, y + 1.1); }
+        for (const t of [t0 + 0.7, t1 - 0.7]) { const [u, v] = at(s1 - 0.5, t); KM.add('pot', u, v, y, w.A, w.B); }
+        for (const q of [-1.6, 1.6]) { const [u, v] = at(sm + q, (t0 + t1) / 2); LT.box(u, top - 0.06, v, 1.25, 0.05, 0.1, r, '#fff'); }
+        bx(M, sm - 2.8, sm + 2.8, 0.2, t1 + 0.1, y + 0.02, y + 0.03, trimC); bx(M, sm - 2.5, sm + 2.5, 0.2, t1 + 0.1, y + 0.025, y + 0.036, '#a89f8d');
+        continue;
+      }
       // corridor wall: a door, then a window
       bx(M, s0, s0 + 0.7, t0, t0 + 0.15, y, top, wallC, true);
       bx(M, s0 + 0.7, s0 + 1.7, t0, t0 + 0.15, y + 2.2, top, wallC);
@@ -535,9 +560,11 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
       for (const [a, b] of [[s0 + 0.8, s0 + 3.6], [s0 + 4.4, s1 - 0.8]]) {
         bx(M, a, b, t1 - 0.15, t1, y, y + 0.9, wallC); bx(M, a, b, t1 - 0.15, t1, y + 2.4, top, wallC);
         bx(GL, a, b, t1 - 0.1, t1 - 0.05, y + 0.9, y + 2.4, '#fff');
-        for (let q = a + 0.35; q < b; q += 0.35) bx(MT, q - 0.012, q + 0.012, t1 + 0.0, t1 + 0.03, y + 0.9, y + 2.4, STEEL);
+        if (P.style && !w.hidden) { put('win', (a + b) / 2, t1, y, w.A, nb, (b - a) / 2.8); if (f && (k * 3 + f * 5 + (a > s0 + 2 ? 1 : 0)) % 4 === 0) put('acu', (a + b) / 2 + 0.6, t1, y + 0.02, w.A, nb); }
+        else for (let q = a + 0.35; q < b; q += 0.35) bx(MT, q - 0.012, q + 0.012, t1 + 0.0, t1 + 0.03, y + 0.9, y + 2.4, STEEL);
       }
       { const [u, v] = at((s0 + s1) / 2, t1 - 0.075); ob(u, v, RW, 0.2, r, f ? y : yb - 1, top); }
+      if (P.style && !w.hidden && k % 2 === 0) put('pipe', s0 + 0.25, t1, y, w.A, nb);
       // the wall between this room and the one before (or the end of the wing)
       bx(M, s0 - 0.075, s0 + 0.075, t0, t1, y, top, wallC, true);
       // blackboard, teacher's table, armchairs, lights, fans
@@ -584,6 +611,7 @@ function buildWing(P, w, M, MT, GL, LT, ob, rect, floors, chairs, fans) {
   bx(M, 0, L, 0, WD, yt - 0.2, yt, CONC);
   bx(M, 0, L, -0.06, 0.04, yt - 0.32, yt + 0.02, trimC);
   if (w.flat) {
+    { const nc = Math.max(1, Math.round(L / 4)); for (let k = 0; k < nc; k++) { const s = L * (k + 0.5) / nc; put('cornice', s, -0.1, yt, w.A, w.B, L / nc / 4); if (!w.hidden) put('cornice', s, WD + 0.1, yt, w.A, nb, L / nc / 4); } }
     bx(M, -0.1, L + 0.1, -0.1, 0.15, yt, yt + 0.9, wallC); bx(M, -0.1, L + 0.1, WD - 0.15, WD + 0.1, yt, yt + 0.9, wallC);
     bx(M, -0.1, 0.15, 0, WD, yt, yt + 0.9, wallC); bx(M, L - 0.15, L + 0.1, 0, WD, yt, yt + 0.9, wallC);
     bx(M, -0.18, L + 0.18, -0.18, 0.2, yt + 0.9, yt + 1, trimC); bx(M, -0.18, L + 0.18, WD - 0.2, WD + 0.18, yt + 0.9, yt + 1, trimC);
@@ -647,7 +675,7 @@ export class Schools {
       mesh.castShadow = shadow; mesh.receiveShadow = true;
       group.add(mesh);
     };
-    add(B.M, sh.v); add(B.MT, sh.metal); add(B.GL, sh.glass, false); add(B.LT, sh.light, false);
+    add(B.M, sh.v); add(B.MT, sh.metal); add(B.GL, sh.glass, false); add(B.LT, sh.light, false); add(B.KM, kitMaterial());
     for (const e of P.extra) group.add(e);
     for (const { c, Lc, Wc, r } of P.courts || []) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(Lc, Wc), sh.court);
@@ -667,7 +695,7 @@ export class Schools {
       const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
       const g = P.gate;
       for (const sd of [-1, 1]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 0.62), mat);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(P.style === 'jc' ? 7.3 : 8.4, 0.62), mat);
         const [u, v] = P.G(0.5, sd * 0.215);
         m.position.set(u, P.yb + 3.75, v);
         m.rotation.y = Math.atan2(g.N[0] * sd, g.N[1] * sd);
@@ -692,7 +720,7 @@ export class Schools {
       return { x, z, w: o.w, d: o.d, yaw: P.yaw + o.r, y0: o.y0, h: o.h, school: true };
     });
     for (const o of obstacles) this.world.addObstacle(o);
-    this.built.set(s, { group, obstacles, floors: B.floors, walls: B.walls, chairs: B.chairs, fans: B.fans, P });
+    this.built.set(s, { group, obstacles, floors: B.floors, walls: B.walls, chairs: B.chairs, fans: B.fans, kit: B.kit, P });
   }
 
   _drop(s) {
@@ -830,7 +858,7 @@ export class Schools {
       for (const sc of [...this.built.keys()]) if (Math.hypot(sc.cx - fx, sc.cz - fz) > DROP_R) this._drop(sc);
     }
     // one new school a frame (nearest first)
-    for (const sc of this._want) if (!this.built.has(sc)) { if (this.plans.has(sc)) this._build(sc); else this._plan(sc); break; } // planned one frame, built the next
+    if (kitReady()) for (const sc of this._want) if (!this.built.has(sc)) { if (this.plans.has(sc)) this._build(sc); else this._plan(sc); break; } // planned one frame, built the next
     // furniture and people for the school you're at
     let near = null, nd = DETAIL_R;
     for (const sc of this.built.keys()) {
@@ -850,30 +878,49 @@ export class Schools {
     chairs.count = fans.count = 0;
     chairs.castShadow = false; chairs.receiveShadow = true; chairs.frustumCulled = fans.frustumCulled = false;
     b.group.add(chairs, fans);
-    this._det = { chairs, fans, b, near: [], t: 0 };
-    // people: the gate guard, a guard walking the yard, the uniform seller, the canteen cook, students
+    // the Blender-made details, one instanced mesh a kind, filled with what is near you
+    const kit = new Map();
+    for (const e of b.kit) { let k = kit.get(e[0]); if (!k) kit.set(e[0], (k = { list: [], mesh: null })); k.list.push(e); }
+    for (const [name, k] of kit) {
+      const m = (k.mesh = new THREE.InstancedMesh(kitGeometry(name, P.pal), kitMaterial(), Math.min(k.list.length, KIT_MAX)));
+      m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; b.group.add(m);
+    }
+    this._det = { chairs, fans, kit, b, near: [], t: 0 };
+    // the guards, the only people about: one at the main gate, one at the side gate nearest you, one walking the grounds
     if (!this.people) {
-      this.people = []; // no NPCs: guards, seller, cook and students removed
+      const mk = (role) => { const c = new Character({ real: true, guard: true, jacket: '#dbe6f2', pants: '#1d2433', shoes: '#15161a' }); c.root.visible = false; this.game.scene.add(c.root); return { char: c, role, x: 0, z: 0, y: 0, h: 0, sp: 0 }; };
+      this.people = [mk('gate'), mk('gate'), mk('patrol')];
     }
     const R = rng(s.id + 99);
     const W = (u, v) => P.toW(u, v);
     for (const p of this.people) {
       let u, v, show = true;
-      if (p.role === 'gate') [u, v] = P.guardPost;
-      else if (p.role === 'seller') { if (!P.stall) show = false; else [u, v] = P.G(P.stall.a, P.stall.b + 1.05); }
-      else if (p.role === 'cook') { if (!P.cook) show = false; else [u, v] = P.cook; }
-      else { const sp = P.spots[Math.floor(R() * P.spots.length)] || [0, 0]; [u, v] = sp; }
+      if (p.role === 'gate') {
+        p.gate = p === this.people[0] ? P.gate : this._nearGate(P);
+        if (!p.gate) { p.show = p.char.root.visible = false; continue; }
+        [u, v] = this._post(P, p.gate);
+      } else { const G0 = P.G(0, 14), sp = P.spots.slice().sort((a, c) => Math.hypot(a[0] - G0[0], a[1] - G0[1]) - Math.hypot(c[0] - G0[0], c[1] - G0[1]))[Math.floor(R() * Math.min(4, P.spots.length))] || G0; [u, v] = sp; }
       const [x, z] = W(u, v);
       Object.assign(p, { x, z, y: P.yb, h: 0, sp: 0, tgt: null, wait: R() * 3, state: 'idle', phone: 6 + R() * 8, phoneT: 0, chase: 0 });
-      if (p.role === 'gate') p.h = Math.atan2(-P.gate.N[0] * P.ux - P.gate.N[1] * P.vx, -P.gate.N[0] * P.uz - P.gate.N[1] * P.vz);
+      p.prev = null; p.block = 0;
+      if (p.role === 'gate') p.h = this._outward(P, p.gate);
       p.char.root.visible = show; p.show = show;
     }
-    this._prev = null;
+  }
+
+  // where a gate's guard stands (beside the way in), the way in along the wall, and the way the guard faces
+  _post(P, q) { const [a, b] = q === P.gate ? [-0.55, 1.25] : [-0.1, 1.15]; return [q.u + q.T[0] * a + q.N[0] * b, q.v + q.T[1] * a + q.N[1] * b]; }
+  _door(P, q) { return q === P.gate ? P.doorA : 1.68; }
+  _outward(P, q) { return Math.atan2(-(q.N[0] * P.ux + q.N[1] * P.vx), -(q.N[0] * P.uz + q.N[1] * P.vz)); }
+  _nearGate(P) {
+    const f = this.game.onFoot, w = f.active ? f : this.game.session.player, [u, v] = P.toL(w.x, w.z);
+    return P.gates.slice().sort((a, b) => Math.hypot(a.u - u, a.v - v) - Math.hypot(b.u - u, b.v - v))[0] || null;
   }
 
   _undetail() {
     if (this._det) {
-      const { chairs, fans, b } = this._det;
+      const { chairs, fans, kit, b } = this._det;
+      for (const k of kit.values()) { b.group.remove(k.mesh); k.mesh.geometry.dispose(); k.mesh.dispose(); }
       b.group.remove(chairs, fans); chairs.dispose(); fans.dispose();
       this._det = null;
     }
@@ -899,6 +946,13 @@ export class Schools {
         ch.forEach(([u, y, v, r], k) => { q.setFromAxisAngle(up, r); m.compose(pos.set(u, y, v), q, one); D.chairs.setMatrixAt(k, m); });
         D.chairs.count = ch.length; D.chairs.instanceMatrix.needsUpdate = true;
         D.near = pick(b.fans, 60, 2);
+        const cam = g.renderer.camera.position, [cu, cv] = P.toL(cam.x, cam.z), cy = cam.y;
+        for (const k of D.kit.values()) {
+          let near = [];
+          for (const e of k.list) { const d2 = (e[2] - cu) ** 2 + (e[4] - cv) ** 2 + (e[3] - cy) ** 2; if (d2 < KIT_R * KIT_R) near.push([d2, e[1]]); }
+          if (near.length > KIT_MAX) near = near.sort((x, y) => x[0] - y[0]).slice(0, KIT_MAX);
+          near.forEach((x, q) => k.mesh.setMatrixAt(q, x[1])); k.mesh.count = near.length; k.mesh.instanceMatrix.needsUpdate = true;
+        }
       }
       D.near.forEach(([u, y, v], k) => { q.setFromAxisAngle(up, this.t * 9 + k); m.compose(pos.set(u, y, v), q, one); D.fans.setMatrixAt(k, m); });
       D.fans.count = D.near.length; D.fans.instanceMatrix.needsUpdate = true;
@@ -912,62 +966,55 @@ export class Schools {
       }
       a.needsUpdate = true; P.flagMesh.geometry.computeVertexNormals();
     }
-    // you, in the school's frame: a along the gate, b inward from it
+    // you, in the school's frame
     const inUniform = !!d.uniformOn;
     let you = null;
-    if (foot && f.active) {
-      const [u, v] = P.toL(f.x, f.z);
-      const ga = (u - P.gate.u) * P.gate.T[0] + (v - P.gate.v) * P.gate.T[1];
-      const gb = (u - P.gate.u) * P.gate.N[0] + (v - P.gate.v) * P.gate.N[1];
-      you = { u, v, ga, gb, inside: inPoly(P.lp, u, v), y: f.y };
-    }
-    const gate = this.people.find((p) => p.role === 'gate');
-    if (!gate) return; // no NPCs, no gate guard
-    // the gate guard's phone: now and then he looks at it (and not at the door)
-    gate.phone -= dt;
-    if (gate.phone <= 0 && gate.state !== 'chase') {
-      if (gate.phoneT > 0) { gate.phoneT = 0; gate.phone = 9 + Math.random() * 9; } else { gate.phoneT = 3.5 + Math.random() * 2.5; gate.phone = gate.phoneT; }
-    }
-    const onPhone = gate.phoneT > 0 && gate.state !== 'chase';
-    // at the door without a uniform: he stops you
-    if (you && !inUniform && gate.state !== 'chase' && !onPhone && this._prev) {
-      const atDoor = Math.abs(you.ga - P.doorA) < 1.3;
-      if (atDoor && you.gb > -0.45 && this._prev.gb <= -0.45 && you.gb < 2.5) {
-        const [x, z] = P.toW(P.gate.u + P.gate.T[0] * you.ga - P.gate.N[0] * 0.5, P.gate.v + P.gate.T[1] * you.ga - P.gate.N[1] * 0.5);
-        f.x = x; f.z = z; f._px = x; f._pz = z; f.vx = f.vz = 0;
-        you.gb = -0.5; you.inside = false;
-        gate.block = 1.5;
-        if (!(this._blockHint > 0)) { this._blockHint = 4; g.hud.hint('Guard: “Bawal pumasok! Naka-uniform lang ang pwede.” · Buy a uniform at the stall, or slip in while he\'s on his phone', 4); }
+    if (foot && f.active) { const [u, v] = P.toL(f.x, f.z); you = { u, v, inside: inPoly(P.lp, u, v), y: f.y }; }
+    const w = foot && f.active ? f : g.session.player;
+    // the second guard minds whichever side gate you are nearest to, and changes post out of your sight
+    const side = this.people[1];
+    if (side && side.gate && side.state === 'idle') {
+      const q = this._nearGate(P);
+      if (q !== side.gate) {
+        const [x, z] = P.toW(...this._post(P, q));
+        if (Math.hypot(x - w.x, z - w.z) > 30 && Math.hypot(side.x - w.x, side.z - w.z) > 30) { side.gate = q; side.x = x; side.z = z; side.h = this._outward(P, q); side.prev = null; }
       }
     }
-    if (you && inUniform && you.inside && !this._welcomed && Math.abs(you.ga - P.doorA) < 2 && you.gb < 3) { this._welcomed = true; g.hud.hint('Guard: “Good morning! Pasok.”', 1.8); }
+    this._blockHint = (this._blockHint || 0) - dt; this._cool = (this._cool || 0) - dt;
+    for (const p of this.people) {
+      if (p.role !== 'gate' || !p.gate || !p.show) continue;
+      // now and then a gate guard looks at the phone, and not at the door
+      p.phone -= dt;
+      if (p.phone <= 0 && p.state !== 'chase') {
+        if (p.phoneT > 0) { p.phoneT = 0; p.phone = 9 + Math.random() * 9; } else { p.phoneT = 3.5 + Math.random() * 2.5; p.phone = p.phoneT; }
+      }
+      p.onPhone = p.phoneT > 0 && p.state !== 'chase';
+      if (!you) { p.prev = null; continue; }
+      const q = p.gate, ga = (you.u - q.u) * q.T[0] + (you.v - q.v) * q.T[1], gb = (you.u - q.u) * q.N[0] + (you.v - q.v) * q.N[1], door = this._door(P, q), was = p.prev;
+      p.prev = gb;
+      if (Math.abs(ga - door) > 1.5 || Math.abs(you.y - P.yb) > 1.5) continue;
+      if (!inUniform && p.state === 'idle' && !p.onPhone && was !== null && was <= -0.45 && gb > -0.45 && gb < 2.5) { // stopped at the door
+        const [x, z] = P.toW(q.u + q.T[0] * ga - q.N[0] * 0.5, q.v + q.T[1] * ga - q.N[1] * 0.5);
+        f.x = x; f.z = z; f._px = x; f._pz = z; f.vx = f.vz = 0;
+        p.prev = -0.5; you.inside = false; p.block = 1.5;
+        if (!(this._blockHint > 0)) { this._blockHint = 4; g.hud.hint(`Guard: “Bawal pumasok! Naka-uniform lang ang pwede.” · ${P.stall ? 'Buy a uniform at the stall by the main gate, or slip' : 'Slip'} in while the guard is on the phone`, 4); }
+      } else if (inUniform && you.inside && !this._welcomed && gb < 3) { this._welcomed = true; g.hud.hint('Guard: “Good morning! Pasok.”', 1.8); }
+    }
     if (you && !you.inside) this._welcomed = false;
-    this._blockHint = (this._blockHint || 0) - dt;
-    this._prev = you;
-    // the people
     for (const p of this.people) {
       if (!p.show) continue;
-      if (p.role === 'gate' || p.role === 'patrol') this._guard(p, dt, P, you, inUniform, onPhone);
-      else if (p.role === 'student') this._wander(p, dt, P, 1.15);
-      else this._stand(p, dt, P, you);
+      const r = p.char.root, far = Math.hypot(p.x - w.x, p.z - w.z) > 90;
+      this._guard(p, dt, P, you, inUniform, p.onPhone);
+      r.visible = !far;
+      if (far) continue;
       p.y = this.floorAt(p.x, p.z, P.yb + 0.3);
       if (!(p.y > -1e8)) p.y = P.yb;
-      const r = p.char.root;
       r.position.set(p.x, p.y, p.z); r.rotation.y = p.h;
-      p.char.animate(dt, p.sp, false, this.t);
-      // the gate guard on his phone: right hand up, looking down
-      if (p.role === 'gate' && onPhone) {
+      p.char.animate(dt, p.sp, false, this.t + (p === side ? 2.6 : 0));
+      if (p.role === 'gate' && p.onPhone && p.sp === 0) { // right hand up, looking down
         p.char.armR.up.rotation.set(-0.9, -0.3, -0.1); p.char.armR.lo.rotation.set(-1.7, 0, 0);
         p.char.head.rotation.x = 0.45;
-      } else if (p.role === 'gate') p.char.head.rotation.x = 0;
-    }
-  }
-
-  _stand(p, dt, P, you) {
-    p.sp = 0;
-    if (you && !you.inside) {
-      const [x, z] = P.toW(you.u, you.v);
-      if (Math.hypot(x - p.x, z - p.z) < 6) p.h = Schools.head(p.x, p.z, x, z);
+      }
     }
   }
 
@@ -976,7 +1023,8 @@ export class Schools {
     if (!p.tgt) {
       p.wait -= dt; p.sp = 0;
       if (p.wait > 0) return;
-      const sp = P.spots[Math.floor(Math.random() * P.spots.length)];
+      const near = P.spots.filter((q) => { const [x, z] = P.toW(q[0], q[1]), d = Math.hypot(x - p.x, z - p.z); return d > 4 && d < 45; });
+      const sp = near[Math.floor(Math.random() * near.length)] || P.spots[0];
       if (!sp) return;
       p.tgt = P.toW(sp[0], sp[1]);
     }
@@ -999,7 +1047,7 @@ export class Schools {
     return false;
   }
 
-  // can a guard at p see you (in front of him, close, same floor, nothing solid between)?
+  // can a guard at p see you (in front, close, same floor, nothing solid between)?
   _sees(p, x, z, y) {
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     if (d > 14 || Math.abs(y - p.y) > 2) return false;
@@ -1035,15 +1083,13 @@ export class Schools {
       g.audio.tone?.(1800, 0.25, 0.08, 'square');
       return;
     }
-    this._cool = (this._cool || 0) - dt / 2;
     if (p.role === 'gate') {
-      const [hu, hv] = P.guardPost, [x, z] = P.toW(hu, hv);
+      const [hu, hv] = this._post(P, p.gate), [x, z] = P.toW(hu, hv);
       const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz);
       if (dd > 0.3) { const step = Math.min(dd, 2.5 * dt); p.x += dx / dd * step; p.z += dz / dd * step; p.sp = 2.5; p.h = Math.atan2(dx, dz); return; }
       p.sp = 0;
-      // facing the street, or to the side on his phone, or at you when he's just stopped you
-      const out = [-(P.gate.N[0] * P.ux + P.gate.N[1] * P.vx), -(P.gate.N[0] * P.uz + P.gate.N[1] * P.vz)];
-      let want = Math.atan2(out[0], out[1]);
+      // facing the street, or aside with the phone, or at you when you've just been stopped
+      let want = this._outward(P, p.gate);
       if (onPhone) want += 1.5;
       if (p.block > 0 && you) { p.block -= dt; const [x2, z2] = P.toW(you.u, you.v); want = Math.atan2(x2 - p.x, z2 - p.z); }
       let dh = want - p.h; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
@@ -1062,7 +1108,7 @@ export class Schools {
     f.x = x; f.z = z; f._px = x; f._pz = z; f.vx = f.vz = 0; f.vy = 0;
     f.y = g.world.groundAt(x, z, {}, P.yb + 0.5);
     f.heading = Math.atan2(x2 - x, z2 - z);
-    this._cool = 3; this._prev = null;
+    this._cool = 3; for (const p of this.people) p.prev = null;
     g.hud.hint('Caught! The guard walked you out of the school. Get a uniform, or don\'t get seen', 3.5);
   }
 }

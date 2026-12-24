@@ -4,6 +4,7 @@
 // or a plain block. Room layouts, colours and unmapped floor counts are guesses.
 import * as THREE from 'three';
 import { CAMPUSES } from './campusData.js';
+import { styleOf } from './kit.js';
 
 const FH = 3.4, ST = 4.4;
 const GLASS = '#3f5a68', CONC = '#8f8b83', STEEL = '#3b3f45', WOOD = '#8a5c34';
@@ -81,11 +82,61 @@ export function planCampus(P, C, inPoly) {
     if (b.W < 16.4) wing(b.open, b.W, true);
     else if (b.W <= 27) { wing(1, b.W / 2 - 0.1, true); wing(-1, b.W / 2 - 0.1, true); }
     else { const D = Math.min(12, (b.W - 7) / 2); wing(1, D, false); wing(-1, D, false); b.yard = true; }
+    for (const w of P.wings) if (w.c === b.c) { w.b = b; w.hidden = b.W >= 16.4 && b.W <= 27; }
+  }
+  P.style = styleOf(P.s.name);
+  planEntries(P, mg);
+}
+
+// Gates with a building right behind them lead into it: a car-park building, or a
+// classroom block, where a ground-floor room becomes a lobby you walk through.
+// Side gates get a closed passage to the doors, the main gate an open canopy.
+function planEntries(P, mg) {
+  const taken = new Set();
+  for (const g of [mg, ...P.gates]) {
+    const rel = (b) => { const du = g.u - b.c[0], dv = g.v - b.c[1]; return [du * b.A[0] + dv * b.A[1], du * b.B[0] + dv * b.B[1]]; };
+    const p = [g.u + g.N[0] * 3, g.v + g.N[1] * 3];
+    if (P.blocks.some((b) => b.k === 'park' && Math.abs((p[0] - b.c[0]) * b.A[0] + (p[1] - b.c[1]) * b.A[1]) < b.L / 2 && Math.abs((p[0] - b.c[0]) * b.B[0] + (p[1] - b.c[1]) * b.B[1]) < b.W / 2)) { g.kind = 'deck'; continue; }
+    let best = null;
+    for (const b of P.blocks) {
+      if (b.k !== 'class' || taken.has(b) || Math.abs(g.N[0] * b.A[0] + g.N[1] * b.A[1]) > 0.12) continue;
+      const [s, t] = rel(b), d = Math.abs(t) - b.W / 2;
+      if (d < 1 || d > 13 || Math.abs(s) > b.L / 2 + 1 || (g.N[0] * b.B[0] + g.N[1] * b.B[1]) * t > 0) continue;
+      if (!best || d < best.d) best = { b, d, s };
+    }
+    if (!best) continue;
+    const { b, d, s } = best, ws = P.wings.filter((w) => w.b === b), n = ws[0].n, RW = (b.L - ST) / n;
+    const k = Math.max(0, Math.min(n - 1, Math.floor((s + b.L / 2) / RW)));
+    for (const w of ws) w.lobby = k;
+    taken.add(b);
+    const ac = ((k + 0.5) * RW - b.L / 2 - s) * Math.sign(g.T[0] * b.A[0] + g.T[1] * b.A[1]);
+    const a0 = Math.min(g === mg ? -4 : -3.3, ac - 3.1), a1 = Math.max(g === mg ? 5 : 3.3, ac + 3.1);
+    g.kind = 'building'; g.entry = { b, d, ac, a0, a1, walled: g !== mg };
+    if (g !== mg) { const am = (a0 + a1) / 2, bm = (0.45 + d) / 2; P.blocks.push({ k: 'passage', c: [g.u + g.T[0] * am + g.N[0] * bm, g.v + g.T[1] * am + g.N[1] * bm], A: g.T, B: g.N, L: a1 - a0, W: d - 0.5, F: 1, open: 1 }); }
   }
 }
 
+// the way from such a gate to the building's doors
+function buildEntry(P, g, M, MT, GL, LT, ob, floors, KM, bx) {
+  const yb = P.yb, [wallC, trimC] = P.pal, { d, ac, a0, a1, walled } = g.entry, y1 = yb + 3.02;
+  bx(M, a0, a1, 0.3, d + 0.1, y1, y1 + 0.2, wallC); bx(M, a0 - 0.12, a1 + 0.12, 0.28, 0.42, y1 - 0.04, y1 + 0.3, trimC);
+  for (const a of [a0, a1]) bx(M, a - 0.12, a + 0.12, 0.3, d, y1 - 0.04, y1 + 0.3, trimC);
+  bx(M, a0, a1, 0.3, d + 0.2, yb - 0.3, yb + 0.03, '#8f8778');
+  for (let q = 1.4; q < d; q += 2.4) bx(LT, ac - 0.8, ac + 0.8, q - 0.06, q + 0.06, y1 - 0.05, y1, '#fff');
+  if (walled) {
+    for (const a of [a0 + 0.1, a1 - 0.1]) {
+      bx(M, a - 0.1, a + 0.1, 0.4, d, yb, yb + 1, wallC); bx(GL, a - 0.03, a + 0.03, 0.4, d, yb + 1, y1 - 0.4, '#fff'); bx(M, a - 0.1, a + 0.1, 0.4, d, y1 - 0.4, y1, wallC);
+      for (let q = 0.5; q < d; q += 1.6) bx(M, a - 0.12, a + 0.12, q - 0.07, q + 0.07, yb + 1, y1 - 0.4, trimC);
+      bx(M, a - 0.1, a + 0.1, 0.4, d, yb - 1.4, yb, wallC, false); ob(...at2(g, a, (0.4 + d) / 2), 0.24, d - 0.4, Math.atan2(-g.T[1], g.T[0]), yb - 1, y1);
+    }
+    for (const [p, q] of [[a0, -3.2], [3.2, a1]]) if (q - p > 0.1) bx(M, p, q, 0.3, 0.45, yb, y1, wallC, true);
+  } else for (const a of [a0 + 0.2, a1 - 0.2]) for (const q of [1.6, d - 0.5]) bx(M, a - 0.17, a + 0.17, q - 0.17, q + 0.17, yb, y1, trimC, true);
+  for (const a of [ac - 2.6, ac + 2.6]) KM.add('pot', ...at2(g, a, d - 0.55), yb + 0.03, g.T, g.N);
+}
+const at2 = (g, a, b) => [g.u + g.T[0] * a + g.N[0] * b, g.v + g.T[1] * a + g.N[1] * b];
+
 // everything that isn't a classroom wing
-export function buildCampus(P, M, MT, GL, ob, floors, sh) {
+export function buildCampus(P, M, MT, GL, LT, KM, ob, floors, sh) {
   const yb = P.yb, [wallC, trimC, roofC] = P.pal;
   P.courts = [];
   const tool = (b) => {
@@ -184,7 +235,7 @@ export function buildCampus(P, M, MT, GL, ob, floors, sh) {
         c.font = 'bold 44px system-ui, sans-serif'; c.fillText(b.n.toUpperCase(), w / 2, h / 2 + 2, w - 30);
       });
       const w = Math.min(14, b.L * 0.8), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 72 / 1024), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-      const [u, v] = at(0, b.open * (hw + 0.4)); m.position.set(u, b.top - 0.6, v); m.rotation.y = Math.atan2(b.B[0] * b.open, b.B[1] * b.open);
+      const [u, v] = at(0, b.open * (hw + 0.72)); m.position.set(u, b.top - 0.6, v); m.rotation.y = Math.atan2(b.B[0] * b.open, b.B[1] * b.open);
       P.extra.push(m);
     }
   }
@@ -221,13 +272,18 @@ export function buildCampus(P, M, MT, GL, ob, floors, sh) {
       bx(M, -hl - 2, hl + 2, -hw - 2, hw + 2, yb + 5, yb + 5.2, roofC);
     }
   }
-  // ---- the other gates: a closed leaf and an open one
+  // ---- the other gates: a closed leaf and an open one, no two neighbours alike
+  let turn = 0;
+  if (P.gate.entry) buildEntry(P, P.gate, M, MT, GL, LT, ob, floors, KM, tool({ c: [P.gate.u, P.gate.v], A: P.gate.T, B: P.gate.N }).bx);
   for (const g of P.gates) {
+    const look = g.kind === 'deck' ? 'deck' : P.style + (g.kind === 'building' || turn++ % 2 === 0 ? '_sideA' : '_sideB');
+    KM.add(look, g.u, g.v, yb, g.T, g.N);
+    const back = { xs_sideB: 3.2, ic_sideB: 2.4 }[look];
+    if (back) for (const s of [-3, 3]) { const [u, v] = at2(g, s, back); ob(u, v, 0.55, 0.55, Math.atan2(-g.T[1], g.T[0]), yb - 1, yb + 3); }
     const b = { c: [g.u, g.v], A: g.T, B: g.N }, { bx, r } = tool(b);
-    for (const s of [-3, 3]) bx(M, s - 0.25, s + 0.25, -0.25, 0.25, yb - 1.4, yb + 2.9, trimC, true);
-    bx(M, -3.2, 3.2, -0.15, 0.15, yb + 2.9, yb + 3.4, trimC);
-    for (let s = -2.7; s < 0.6; s += 0.18) bx(MT, s, s + 0.035, -0.02, 0.02, yb + 0.05, yb + 1.95, STEEL);
-    bx(MT, -2.75, 0.6, -0.04, 0.04, yb + 1.9, yb + 1.98, STEEL); { const [u, v] = [g.u - g.T[0] * 1.07, g.v - g.T[1] * 1.07]; ob(u, v, 3.4, 0.2, r, yb - 1, yb + 2); }
+    for (const s of [-3, 3]) { const [u, v] = at2(g, s, 0); ob(u, v, 0.6, 0.6, r, yb - 1, yb + 3); }
+    { const [u, v] = [g.u - g.T[0] * 1.07, g.v - g.T[1] * 1.07]; ob(u, v, 3.4, 0.2, r, yb - 1, yb + 2); }
+    if (g.entry) buildEntry(P, g, M, MT, GL, LT, ob, floors, KM, bx);
     gateSign(P, M, sh, g, 0, r, 3.4);
   }
   gateSign(P, M, sh, P.gate, 0.5, Math.atan2(-P.gate.T[1], P.gate.T[0]), 4.1);
