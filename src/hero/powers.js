@@ -20,26 +20,6 @@ export const power = (id) => POWERS.find((p) => p.id === id);
 export const MOVE_STEP = 25;
 export const FX_LEVEL = 100;
 export const moveLevel = (metres) => 1 + Math.floor((metres || 0) / MOVE_STEP);
-// Blur Step and Skylift gain SPEED_PER_LEVEL speed points with every level. Each
-// point is 0.2% more movement, up to double.
-export const SPEED_PER_LEVEL = 3;
-export const speedBonus = (level) => 1 + Math.min(1, level * SPEED_PER_LEVEL * 0.002);
-export const blurMul = (rank, level) => (1.9 + 0.2 * rank) * speedBonus(level);
-export const flyMax = (rank, level) => (11 + 3 * rank) * speedBonus(level);
-
-// what a power does right now, as [name, value, unit] for showing and comparing
-export function powerStats(id, { rank, level, strength, run }) {
-  const p = power(id), out = [];
-  const one = (v) => Math.round(v * 10) / 10;
-  if (id === 'speed') out.push(['speed', level * SPEED_PER_LEVEL, ''], ['run', one(run * blurMul(rank, level)), ' m/s']);
-  if (id === 'flight') out.push(['speed', level * SPEED_PER_LEVEL, ''], ['flying', one(flyMax(rank, level)), ' m/s']);
-  if (p.dmg) out.push(['damage', Math.round(p.dmg * (1 + 0.18 * (rank - 1)) * strength), '']);
-  if (id === 'grip') out.push(['hold', one(1.6 + rank * 0.15), ' s']);
-  if (id === 'iron') out.push(['damage blocked', Math.round(100 * (1 - (0.45 - 0.05 * rank))), '%']);
-  if (id === 'bubble') out.push(['shield', one(3 + rank * 0.6), ' s']);
-  if (p.drain) out.push(['energy use', one(p.drain * (1 - 0.1 * (rank - 1))), ' a second']);
-  return out;
-}
 export const PASSIVES = [
   { id: 'strength', name: 'Strength', info: '+6% damage a point' },
   { id: 'vitality', name: 'Vitality', info: '+12 health a point' },

@@ -7,8 +7,7 @@ import { inPoly, allSchools } from '../world/schoolsData.js';
 import { HeroUI } from '../ui/heroUI.js';
 import { Effects } from './fx.js';
 import { Move, applyPose, applyClip } from './anims.js';
-import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel, powerStats, blurMul, flyMax, PASSIVES } from './powers.js';
-import { RUN } from '../onfoot/onFoot.js';
+import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel } from './powers.js';
 
 const MAX_RIVALS = 3, BASE_R = 14;
 const fresh = () => ({ side: null, level: 1, xp: 0, points: START_POINTS, ranks: {}, slots: [null, null, null, null], passives: { strength: 0, vitality: 0, healing: 0, energy: 0 }, moved: { speed: 0, flight: 0 }, wins: 0 });
@@ -41,29 +40,12 @@ export class HeroSystem {
     const flying = f.flying && f.air, id = flying ? 'flight' : this.on.speed ? 'speed' : null;
     const v = Math.hypot(f.vx, flying ? f.vy : 0, f.vz);
     if (!id || v < 3) return;
-    const was = this.moveLevel(id), before = this.snapshot();
+    const was = this.moveLevel(id);
     this.s.moved[id] += v * dt;
     const now = this.moveLevel(id), name = id === 'speed' ? 'Speed' : 'Flight';
     if (now === was) return;
-    this.ui.note(`${name} level ${now}`, [...this.gains(before, [id]), ...(now === FX_LEVEL ? ['Movement effects unlocked'] : [])]);
-    if (now === FX_LEVEL) this.game.audio.tone?.(880, 0.4, 0.08, 'sine');
-    if (now % 10 === 0) this.save();
-  }
-  stats(id) { return powerStats(id, { rank: this.s.ranks[id] || 1, level: id === 'speed' || id === 'flight' ? this.moveLevel(id) : this.s.level, strength: this.power(), run: RUN }); }
-  snapshot() { return Object.fromEntries(POWERS.filter((p) => this.s.ranks[p.id]).map((p) => [p.id, this.stats(p.id)])); }
-  // one line for each power whose numbers changed since `before`, with what was added
-  gains(before, ids) {
-    const after = this.snapshot(), lines = [];
-    for (const id of ids || Object.keys(after)) {
-      const was = before[id];
-      const parts = (after[id] || []).map(([name, v, unit], i) => {
-        if (!was) return `${v}${unit} ${name}`;
-        const add = Math.round((v - was[i][1]) * 10) / 10;
-        return add ? `${add > 0 ? '+' : ''}${add}${unit} ${name} (now ${v}${unit})` : null;
-      }).filter(Boolean);
-      if (parts.length) lines.push(`${power(id).name}: ${parts.join(' · ')}`);
-    }
-    return lines;
+    if (now === FX_LEVEL) { this.game.hud.hint(`${name} level ${now}! Movement effects unlocked`, 4); this.game.audio.tone?.(880, 0.4, 0.08, 'sine'); this.save(); }
+    else if (now % 10 === 0) { this.game.hud.hint(`${name} level ${now}`, 1.4); this.save(); }
   }
   get color() { return SIDES[this.s.side].color; }
   get fxs() { return (this.fx ||= new Effects(this.game)); }
@@ -83,9 +65,7 @@ export class HeroSystem {
   unlock(id) {
     const r = this.s.ranks[id] || 0;
     if (this.s.points < 1 || r >= MAX_RANK) return;
-    const before = this.snapshot();
     this.s.points--; this.s.ranks[id] = r + 1;
-    this.ui.note(`${power(id).name} ${r ? `rank ${r + 1}` : 'unlocked'}`, this.gains(before, [id]));
     if (!r) { const i = this.s.slots.slice(0, this.slotCount()).indexOf(null); if (i >= 0) this.s.slots[i] = id; }
     this.save();
   }
@@ -98,18 +78,11 @@ export class HeroSystem {
   }
   train(id) {
     if (this.s.points < 1 || this.s.passives[id] >= MAX_PASSIVE) return;
-    const before = this.snapshot(), hp = this.maxHp(), en = this.maxEn();
     this.s.points--; this.s.passives[id]++; this.save();
-    const lines = this.gains(before);
-    if (this.maxHp() > hp) lines.push(`Health: +${this.maxHp() - hp} (now ${this.maxHp()})`);
-    if (this.maxEn() > en) lines.push(`Energy: +${this.maxEn() - en} (now ${this.maxEn()})`);
-    if (id === 'healing') lines.push('Healing: +0.6 health a second');
-    this.ui.note(`${PASSIVES.find((p) => p.id === id).name} ${this.s.passives[id]}`, lines);
   }
   gain(xp) {
     this.s.xp += xp;
     while (this.s.xp >= xpFor(this.s.level)) {
-      const before = this.snapshot(), hp = this.maxHp();
       this.s.xp -= xpFor(this.s.level); this.s.level++; this.s.points += POINTS_PER_LEVEL; this.hp = this.maxHp(); this.en = this.maxEn();
       this.game.audio.reward?.();
       const f = this.game.onFoot;
@@ -123,7 +96,7 @@ export class HeroSystem {
           e.efk.play('power', () => (f.active ? { x: f.x, y: f.y, z: f.z } : null)); e.efk.play('light', chestAt(f));
         });
       }
-      this.ui.note(`Level ${this.s.level}!`, [`+${POINTS_PER_LEVEL} skill points${this.s.level === FOURTH_SLOT_LEVEL ? ' · a 4th power slot' : ''}`, `Health: +${this.maxHp() - hp} (now ${this.maxHp()})`, ...this.gains(before)], 6);
+      this.game.hud.hint(`Level ${this.s.level}! +${POINTS_PER_LEVEL} skill points${this.s.level === FOURTH_SLOT_LEVEL ? ' · a 4th power slot' : ''}`, 3);
     }
     this.save();
   }
@@ -669,8 +642,8 @@ export class HeroSystem {
     if (this.en <= 0 && drain) { this.stopAll(); g.hud.hint('Out of energy', 1.4); }
     if (f.flying && (f.swimming || f.knock > 0)) { this.on.flight = false; f.flying = false; }
     this._trainMove(dt, f);
-    f.speedMul = this.on.speed ? blurMul(this.s.ranks.speed, this.moveLevel('speed')) : 1;
-    f.flySpeed = flyMax(this.s.ranks.flight || 1, this.moveLevel('flight'));
+    f.speedMul = this.on.speed ? 1.9 + 0.2 * this.s.ranks.speed : 1;
+    f.flySpeed = 11 + 3 * (this.s.ranks.flight || 1);
     this.sinceHit = (this.sinceHit ?? 9) + dt;
     if (this.sinceHit > 4) this.hp = Math.min(this.maxHp(), this.hp + dt * (2 + 0.6 * this.s.passives.healing));
     else this.hp = Math.min(this.maxHp(), this.hp + dt * 0.6 * this.s.passives.healing);

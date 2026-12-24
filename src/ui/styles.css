@@ -510,7 +510,3 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .hero-lines { position: absolute; inset: -20%; opacity: 0; background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0) 0deg 2.2deg, rgba(235, 248, 255, 0.55) 2.5deg, rgba(255, 255, 255, 0) 2.9deg 7deg); -webkit-mask-image: radial-gradient(circle, transparent 34%, #000 68%); mask-image: radial-gradient(circle, transparent 34%, #000 68%); animation: hero-lines 0.16s steps(3) infinite; }
 @keyframes hero-lines { from { transform: rotate(0deg); } to { transform: rotate(7deg); } }
 .hero-flash { position: absolute; inset: 0; opacity: 0; }
-
-.hero-note { position: absolute; left: 50%; top: 156px; z-index: 30; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: min(520px, 62vw); padding: 8px 16px; border-radius: 12px; background: rgba(12, 16, 26, 0.72); color: #fff; font: 600 13px system-ui, sans-serif; text-align: center; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
-.hero-note b { color: #ffd54f; font-size: 16px; }
-.hero-note.on { opacity: 1; }

@@ -5,8 +5,7 @@ import { MAP } from '../world/trackData.js';
 
 // Walking around the island: character physics, collisions with the world
 // and cars, third-person orbit camera, and getting in/out of your car.
-export const RUN = 6.4;
-const G = 22, WALK = 2.3, JUMP = 7.2, RADIUS = 0.35, PUNCH = 0.42;
+const G = 22, WALK = 2.3, RUN = 6.4, JUMP = 7.2, RADIUS = 0.35, PUNCH = 0.42;
 // swimming (not well): slow, tiring, head just out of the water
 const WATER_Y = -0.6, SWIM = 0.95, SWIM_FAST = 1.45, SWIM_Y = WATER_Y - 1.0;
 const _info = {}, _info2 = {};
