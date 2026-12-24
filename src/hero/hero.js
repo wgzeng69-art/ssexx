@@ -6,7 +6,7 @@ import { Character } from '../onfoot/character.js';
 import { inPoly, allSchools } from '../world/schoolsData.js';
 import { HeroUI } from '../ui/heroUI.js';
 import { Effects } from './fx.js';
-import { Move, applyPose } from './anims.js';
+import { Move, applyPose, applyClip } from './anims.js';
 import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor } from './powers.js';
 
 const MAX_RIVALS = 3, BASE_R = 14;
@@ -79,6 +79,7 @@ export class HeroSystem {
           e.glow.burst(90, chestAt(f), 7, { color: '#ffd54f', bright: 2.6, size: 0.3, life: 1.1, drag: 2, g: -2 });
           e.beam(() => at.clone(), () => at.clone().setY(at.y + 14), '#ffd54f', 0.9);
           e.flash('#ffd54f', 0.45); e.quake(0.2);
+          e.efk.play('power', () => (f.active ? { x: f.x, y: f.y, z: f.z } : null)); e.efk.play('light', chestAt(f));
         });
       }
       this.game.hud.hint(`Level ${this.s.level}! +${POINTS_PER_LEVEL} skill points${this.s.level === FOURTH_SLOT_LEVEL ? ' · a 4th power slot' : ''}`, 3);
@@ -148,7 +149,7 @@ export class HeroSystem {
   _play(name, onHit, dur) {
     this.move = new Move(name, onHit, dur);
     const f = this.game.onFoot;
-    if (name !== 'hurt' && name !== 'landing') f.castT = this.move.dur * 0.8;
+    if (!name.startsWith('hurt') && name !== 'landing') f.castT = this.move.dur * 0.8;
   }
   use(i) {
     const f = this.game.onFoot, id = this.s.slots[i];
@@ -165,7 +166,7 @@ export class HeroSystem {
             f.flying = true; f.vy = 9; f.air = true; f.y += 0.15;
             const at = new THREE.Vector3(f.x, f.y, f.z);
             e.smoke(at, 34, 6); e.ring(at.clone().setY(at.y + 0.1), '#dff2ff', 5, 0.5, null, 1); e.ring(at, col, 3, 0.35);
-            e.rubble(at, 10, 4, 0.07); e.quake(0.22, 6); this.game.audio.whoosh?.(0.3);
+            e.rubble(at, 10, 4, 0.07); e.quake(0.22, 6); e.efk.play('boom', at); this.game.audio.whoosh?.(0.3);
           };
           if (f.air) { f.flying = true; } else this._play('takeoff', launch);
         } else f.flying = false;
@@ -179,7 +180,7 @@ export class HeroSystem {
     }
     if (f.flying && !p.air) { this.game.hud.hint(`${p.name} only works on the ground`, 1.4); return; }
     if (id !== 'bubble' && this.safe(f.x, f.z)) { this.game.hud.hint('No fighting here: campuses and bases are safe', 1.6); return; }
-    if (this.cool[id] > 0 || (this.move && this.move.name !== 'hurt' && !this.move.done && this.move.t < this.move.dur * 0.6)) return;
+    if (this.cool[id] > 0 || (this.move && !this.move.name.startsWith('hurt') && !this.move.done && this.move.t < this.move.dur * 0.6)) return;
     if (this.en < p.cost) { this.game.hud.hint('Not enough energy', 1.2); return; }
     const from = new THREE.Vector3(f.x, f.y + 1.6, f.z), target = this._aim(from, p.range);
     if (id === 'grip' && !target) { this.game.hud.hint('No rival in reach', 1); return; }
@@ -193,6 +194,7 @@ export class HeroSystem {
       this._play('ward', () => {
         this.ward = 3 + rank * 0.6;
         e.ring(new THREE.Vector3(f.x, f.y + 0.1, f.z), '#4fc3ff', 3.2, 0.5); e.dome(new THREE.Vector3(f.x, f.y, f.z), '#4fc3ff', 2.6, 0.5);
+        e.efk.play('light', chestAt(f));
         e.sparks.burst(60, chestAt(f), 6, { color: '#8fe0ff', bright: 3, size: 0.26, life: 0.6, drag: 3 }); e.light(chestAt(f), '#4fc3ff', 45, 0.5);
         this.game.audio.tone?.(520, 0.3, 0.05, 'sine');
       });
@@ -205,6 +207,7 @@ export class HeroSystem {
         for (const x of [-0.033, 0.033]) e.beam(eye(x), end, '#ff2d1a', 0.45);
         e.quake(0.14, 2); e.flash('#ff3a22', 0.22);
         const r = alive(), at = end();
+        e.efk.play('fire', { x: at.x, y: r ? r.y : this.game.world.groundAt(at.x, at.z, {}, at.y), z: at.z });
         if (r) { this.hurt(r, dmg); e.impact(at, '#ff5a2a', 1.2); } else e.scorch(at.clone().setY(this.game.world.groundAt(at.x, at.z, {}, at.y)), 1.1);
         this.game.audio.tone?.(1400, 0.4, 0.06, 'sawtooth');
       });
@@ -225,6 +228,7 @@ export class HeroSystem {
         e.ring(low, '#ffffff', p.range, 0.35, null, 1.4); e.ring(low, col, p.range * 1.35, 0.55); e.dome(at, col, p.range * 0.85, 0.45);
         e.star(low, col, 5, 0.25); e.sparks.burst(70, low, 12, { color: '#ffd9a0', bright: 3, size: 0.25, life: 0.55, drag: 2, g: 14, up: 0.1 });
         for (let k = 0; k < 6; k++) { const q = k / 6 * 6.28; e.arc(low.clone(), low.clone().add(V.set(Math.cos(q) * p.range, 0.1, Math.sin(q) * p.range)), col, 0.3, 0.45, 0.09); }
+        e.efk.play('boom', low, { scale: 1.2 }); e.efk.play('blow3', low, { scale: 1.8 });
         e.light(low, col, 80, 0.45); e.flash('#ffffff', 0.35); e.quake(0.6, 9); e.freeze(0.07);
         for (const r of [...this.rivals]) if (r.hp > 0 && Math.hypot(r.x - f.x, r.z - f.z) < p.range && Math.abs(r.y - f.y) < 2.5) { this.hurt(r, dmg); this._knock(r, f.x, f.z, 3.2, 5); e.impact(chestAt(r), col, 0.8); }
         this.game.audio.impact?.(0.8); this.game.cam.bump?.(0.4);
@@ -235,6 +239,7 @@ export class HeroSystem {
         const r = alive();
         if (!r) return;
         r.held = hold; r.heldDmg = dmg;
+        e.efk.play('dark', () => (r.held > 0 && this.rivals.includes(r) ? { x: r.x, y: r.y, z: r.z } : null));
         e.impact(chestAt(r), col, 0.7); this.game.audio.tone?.(180, hold, 0.04, 'sine');
       }, hold / 0.74);
     }
@@ -257,7 +262,7 @@ export class HeroSystem {
     if (!this.active || this.safe(f.x, f.z)) return false;
     this.combo = this.t - (this.lastPunch || -9) < 0.9 ? (this.combo + 1) % 3 : 0;
     this.lastPunch = this.t;
-    const name = ['jab', 'hook', 'upper'][this.combo], side = this.combo === 1 ? 'L' : 'R', heavy = this.combo === 2 || run;
+    const name = ['jab', 'hook', 'upper'][this.combo], side = Move.side(name), heavy = this.combo === 2 || run;
     f.punchT = 0;
     this._play(name, () => {
       const e = this.fxs, col = this.color, a = hand(f.char, side);
@@ -268,6 +273,7 @@ export class HeroSystem {
         if (r.hp > 0 && d < (run ? 2.4 : 1.9) && Math.abs(r.y - f.y) < 1.8 && (dx * hx + dz * hz) / (d || 1) > 0.3) {
           const at = chestAt(r).lerp(a, 0.4);
           this.hurt(r, (run ? 16 : [9, 11, 15][this.combo]) * this.power()); this._knock(r, f.x, f.z, heavy ? 1.6 : 0.4, this.combo === 2 ? 4 : 0);
+          if (heavy) e.efk.play('blow3', at);
           e.impact(at, col, heavy ? 1.1 : 0.65); e.quake(heavy ? 0.28 : 0.12, heavy ? 4 : 0); e.freeze(heavy ? 0.08 : 0.04);
           this.game.audio.impact?.(heavy ? 0.45 : 0.25);
           return;
@@ -284,12 +290,13 @@ export class HeroSystem {
     r.hp -= dmg; r.bar.visible = true; this._bar(r);
     const e = this.fxs;
     e.number(new THREE.Vector3(r.x, r.y + 1.9, r.z), String(Math.round(Math.min(dmg, 9999))), dmg >= 30 ? '#ff9a3c' : '#ffe27a');
-    if (!r.held) r.move = new Move('hurt');
+    if (!r.held) r.move = new Move(Math.random() < 0.5 ? 'hurt' : 'hurtHead');
     if (r.hp > 0) return;
-    r.move = null;
+    r.move = new Move('death');
     const at = chestAt(r), col = SIDES[this.s.side === 'hero' ? 'villain' : 'hero'].color;
     e.star(at, col, 4, 0.3); e.ring(at, col, 3, 0.5); e.glow.burst(60, at, 5, { color: col, bright: 2.5, size: 0.3, life: 1, drag: 2, g: -1.5 }); e.smoke(new THREE.Vector3(r.x, r.y, r.z), 18, 3);
-    r.gone = 1.6; r.held = 0; r.bar.visible = false;
+    e.efk.play('thunder', { x: r.x, y: r.y, z: r.z });
+    r.gone = 2.4; r.held = 0; r.bar.visible = false;
     this.s.wins++;
     const xp = 40 + 12 * r.level;
     this.game.hud.hint(`${r.name} is down · +${xp} XP`, 1.8);
@@ -311,7 +318,7 @@ export class HeroSystem {
     this.hp -= dmg; this.sinceHit = 0; this.ui.flash();
     const f = this.game.onFoot;
     this.fxs.quake(0.18);
-    if (!this.move && !this.on.flight) this._play('hurt');
+    if (!this.move && !this.on.flight) this._play(Math.random() < 0.5 ? 'hurt' : 'hurtHead');
     if (this.hp <= 0) this._down();
   }
   _down() {
@@ -352,7 +359,7 @@ export class HeroSystem {
     r.hp = r.max; this.rivals.push(r); this._bar(r); r.bar.visible = true;
     // they arrive in a burst
     const e = this.fxs, col = SIDES[this.s.side === 'hero' ? 'villain' : 'hero'].color, at = new THREE.Vector3(q.x, y, q.z);
-    e.beam(() => at.clone(), () => at.clone().setY(y + 16), col, 0.55); e.ring(at.clone().setY(y + 0.1), col, 3, 0.5); e.smoke(at, 24, 4); e.light(chestAt(r), col, 50, 0.4);
+    e.beam(() => at.clone(), () => at.clone().setY(y + 16), col, 0.55); e.ring(at.clone().setY(y + 0.1), col, 3, 0.5); e.smoke(at, 24, 4); e.light(chestAt(r), col, 50, 0.4); e.efk.play('meteo', at);
   }
   _bar(r) {
     const cv = r.bar.material.map.image, c = cv.getContext('2d');
@@ -388,9 +395,9 @@ export class HeroSystem {
       if (Math.hypot(r.kx, r.kz) > 6 && Math.random() < 0.6) e.dust.emit({ x: r.x, y: r.y + 0.1, z: r.z, size: 0.4, end: 1.3, life: 0.5, a: 0.4, color: '#b9b2a6' });
     }
     if (r.gone > 0) { // beaten: falls, then leaves
-      r.gone -= dt; r.char.tumble = Math.min(1, r.char.tumble + dt * 4);
+      r.gone -= dt;
       r.y = Math.max(g.world.groundAt(r.x, r.z, {}, r.y), r.y - 14 * dt);
-      if (r.gone <= 0) { r.char.tumble = 0; this._remove(r); return; }
+      if (r.gone <= 0) { this._remove(r); return; }
     } else if (r.held > 0) { // in your grip
       r.held -= dt;
       r.y += (Math.max(f.y, g.world.groundAt(r.x, r.z, {}, r.y)) + 3 + Math.sin(this.t * 5) * 0.15 - r.y) * Math.min(1, dt * 4);
@@ -438,7 +445,7 @@ export class HeroSystem {
     r.char.animate(dt, aloft ? 0 : r.sp, false, this.t + r.level);
     if (aloft) this._flyPose(r.char, r.sp, 0);
     if (r.held > 0) applyPose(r.char, { body: [-0.3, 0, Math.sin(this.t * 7) * 0.2], neck: [-0.4, 0, 0], armL: [-0.3 + Math.sin(this.t * 11) * 0.3, 0, 1.4], armR: [-0.3 - Math.sin(this.t * 9) * 0.3, 0, -1.4], thighL: [-0.5 + Math.sin(this.t * 8) * 0.4, 0, 0.15], thighR: [-0.3 - Math.sin(this.t * 8) * 0.4, 0, -0.15], shinL: [0.8, 0, 0], shinR: [0.6, 0, 0] }, 1);
-    if (r.move) { r.move.step(r.char, dt); if (r.move?.done) r.move = null; }
+    if (r.move) { r.move.step(r.char, dt); if (r.move?.done && r.move.name !== 'death') r.move = null; }
     if (aloft) { r.trail ||= e.ribbon(18, 0.16, SIDES[this.s.side === 'hero' ? 'villain' : 'hero'].color, 2); r.trail.push(chestAt(r).setY(r.y + 0.3)); r.trail.draw(g.renderer.camera.position, 0.8); }
     else if (r.trail) { r.trail.cut(); r.trail.draw(g.renderer.camera.position, 0.8); }
     r.slot.gear.wave(this.t, r.sp);
@@ -472,7 +479,7 @@ export class HeroSystem {
       for (let k = 0; k < 2; k++) e.glow.emit({ x: p.x + (Math.random() - 0.5) * 0.25, y: p.y + (Math.random() - 0.5) * 0.25, z: p.z + (Math.random() - 0.5) * 0.25, vx: (Math.random() - 0.5), vy: (Math.random() - 0.5), vz: (Math.random() - 0.5), size: 0.2, life: 0.3, color: s.color, bright: 2.5 });
       if (Math.random() < 0.35) e.arc(p.clone(), p.clone().add(V.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(1.2)), s.color, 0.08, 0.15, 0.04);
       if (hit || s.t <= 0) {
-        if (hit) { e.impact(p.clone(), s.color, s.mine ? 1.2 : 0.8); e.smoke(p, 8, 2, '#8a8580', 0.5, 0.7, 0.4); if (s.mine) { e.quake(0.15); e.freeze(0.04); } }
+        if (hit) { e.efk.play('blow6', p, { scale: s.mine ? 1.2 : 0.8 }); e.impact(p.clone(), s.color, s.mine ? 1.2 : 0.8); e.smoke(p, 8, 2, '#8a8580', 0.5, 0.7, 0.4); if (s.mine) { e.quake(0.15); e.freeze(0.04); } }
         this._endShot(s); this.shots.splice(this.shots.indexOf(s), 1);
       }
     }
@@ -532,7 +539,11 @@ export class HeroSystem {
       if (ch.root.rotation.x || ch.root.rotation.z) ch.root.rotation.x = ch.root.rotation.z = 0;
       if (this.wasFlying && !f.air && f.active) this._land(f);
       this.lean += ((this.on.speed && speed > 3 ? 1 : 0) - this.lean) * Math.min(1, dt * 8);
-      if (this.lean > 0.02) applyPose(ch, { body: [0.42, 0, 0], neck: [-0.35, 0, 0], armL: [0.95, 0, 0.3], foreL: [-0.25, 0, 0], armR: [0.95, 0, -0.3], foreR: [-0.25, 0, 0] }, this.lean);
+      if (this.lean > 0.02) { // the library's sprint, leaning into it
+        this.stride = (this.stride || 0) + dt * 2.3;
+        applyClip(ch, 'sprint', this.stride, this.lean, true);
+        applyPose(ch, { body: [0.3, 0, 0], neck: [-0.25, 0, 0] }, this.lean * 0.6);
+      }
     }
     this.wasFlying = flying || (this.wasFlying && f.air);
     if (this.move) { this.move.step(ch, dt); if (this.move?.done) this.move = null; }
@@ -570,7 +581,7 @@ export class HeroSystem {
     if (flying && speed > 12) {
       const back = new THREE.Vector3(-f.vx, -f.vy, -f.vz).normalize();
       for (let k = 0; k < 3; k++) e.glow.emit({ x: f.x + (Math.random() - 0.5) * 3, y: f.y + 1 + (Math.random() - 0.5) * 2, z: f.z + (Math.random() - 0.5) * 3, vx: back.x * 22, vy: back.y * 22, vz: back.z * 22, size: 0.14, life: 0.22, color: '#dff4ff', bright: 2 });
-      if (!this.boomed) { this.boomed = true; const dir = back.clone().negate(); e.ring(chestAt(f), '#ffffff', 5, 0.55, dir, 1.6); e.ring(chestAt(f).addScaledVector(dir, -1.2), col, 3, 0.45, dir); e.quake(0.3, 10); this.game.audio.impact?.(0.4); }
+      if (!this.boomed) { this.boomed = true; const dir = back.clone().negate(); e.efk.play('gun', chestAt(f), { heading: Math.atan2(dir.x, dir.z) }); e.ring(chestAt(f), '#ffffff', 5, 0.55, dir, 1.6); e.ring(chestAt(f).addScaledVector(dir, -1.2), col, 3, 0.45, dir); e.quake(0.3, 10); this.game.audio.impact?.(0.4); }
     } else if (speed < 8) this.boomed = false;
     const rush = on && this.on.speed && speed > 4 && !flying;
     if (rush) {
@@ -595,6 +606,7 @@ export class HeroSystem {
   update(dt) {
     const g = this.game, f = g.onFoot;
     this.t += dt;
+    if (this.active) this.fxs; // start loading the effects before the first fight
     // a heavy hit holds the fight still for a few frames
     const slow = this.fx && this.fx.stop > 0 ? 0.12 : 1;
     if (this.fx) this.fx.stop = Math.max(0, this.fx.stop - dt);

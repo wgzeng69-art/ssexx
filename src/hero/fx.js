@@ -2,6 +2,7 @@
 // shockwaves, ground cracks, flying debris, a shield, afterimages and lights.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { Efk } from './efk.js';
 
 const V = new THREE.Vector3(), W = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -123,6 +124,7 @@ export class Effects {
       for (let i = 0; i < 13; i++) branch(0, 0, i / 13 * 6.28 + rnd(-0.2, 0.2), rnd(120, 210), rnd(7, 13));
       const g = c.createRadialGradient(0, 0, 0, 0, 0, 90); g.addColorStop(0, 'rgba(0,0,0,0.85)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 90, 0, 7); c.fill();
     });
+    this.efk = new Efk(game); this.efk.start();
     this.items = []; // short-lived things: {t, life, step(u, dt), end()}
     this.ribbons = [];
     this.geo = {
@@ -270,6 +272,7 @@ export class Effects {
 
   update(dt) {
     this.t += dt;
+    this.efk.update(dt);
     const cam = this.game.renderer.camera;
     const scale = this.game.renderer.r.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
     for (const p of [this.glow, this.sparks, this.dust]) { p.mat.uniforms.scale.value = scale; p.update(dt); }
@@ -292,6 +295,7 @@ export class Effects {
     this.shake = Math.max(0, this.shake - dt * 1.6); this.kick = Math.max(0, this.kick - dt * 22);
   }
   clear() {
+    this.efk.clear();
     for (const it of this.items) it.end();
     this.items = []; this.rocks = []; this.debris.count = 0;
     for (const p of [this.glow, this.sparks, this.dust]) { p.clear(); p.update(0); }

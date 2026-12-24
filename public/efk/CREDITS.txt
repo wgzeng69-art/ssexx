@@ -1,0 +1,4 @@
+Player: Effekseer for WebGL 1.70e, MIT (LICENSE.txt).
+Effects: Effekseer sample effects by NextSoft, Pierre and tktk, listed as CC0 at
+https://effekseer.github.io/en/contribute.html, as packaged by
+https://github.com/mrxz/effekseer-sample-effects

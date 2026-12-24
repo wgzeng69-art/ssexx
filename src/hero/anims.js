@@ -1,3 +1,7 @@
+import * as THREE from 'three';
+import ual from '../assets/person/ual.json';
+// Moves come from two places: hand-keyed ones below, and clips from Quaternius's
+// Universal Animation Library (CC0), retargeted by tools/ual_retarget.py.
 // Hand-keyed moves, laid over the walking/idle animation. A key is
 // [time 0..1, pose]; a pose gives bone rotations [x, y, z] and `y` / `z`,
 // an offset of the whole body. `hit` is the moment the effect happens.
@@ -22,6 +26,28 @@ export const MOVES = {
   levelup: { dur: 1.3, hit: 0.3, keys: [[0, {}], [0.2, { ...crouch(0.35), body: [0.2, 0, 0], armL: [-0.5, -0.4, 0.15], foreL: [-1.9, 0, 0], armR: [-0.5, 0.4, -0.15], foreR: [-1.9, 0, 0] }], [0.38, { y: 0.08, body: [-0.12, 0, 0], chest: [-0.2, 0, 0], neck: [-0.35, 0, 0], head: [-0.2, 0, 0], armL: [0.1, 0, 1.0], foreL: [-0.4, 0, 0], armR: [0.1, 0, -1.0], foreR: [-0.4, 0, 0] }], [0.78, { y: 0.06, body: [-0.1, 0, 0], chest: [-0.18, 0, 0], neck: [-0.3, 0, 0], armL: [0.1, 0, 1.05], foreL: [-0.4, 0, 0], armR: [0.1, 0, -1.05], foreR: [-0.4, 0, 0] }], [1, {}]] },
 };
 
+// move -> [clip, seconds it plays in]. `slam`, `ward`, `iron`, `grip`, `beam`,
+// `upper` and `levelup` have no match in the library and stay keyed.
+const CLIPPED = { jab: ['jab', 0.5], hook: ['cross', 0.6], bolt: ['bolt', 0.7], hurt: ['hurt', 0.36], hurtHead: ['hurtHead', 0.42], takeoff: ['takeoff', 0.75], landing: ['land', 0.95], death: ['death', 1.7] };
+const bytes = (b64) => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Int16Array(a.buffer); };
+const CLIP = {};
+for (const k in ual.clips) CLIP[k] = { ...ual.clips[k], q: bytes(ual.clips[k].q) };
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+
+// lays frame `u` (0..1) of a clip over the current pose with weight w
+export function applyClip(char, name, u, w, loop = false) {
+  const c = CLIP[name];
+  if (!char.B || w <= 0 || !c) return;
+  const x = loop ? (u % 1) * c.n : Math.min(1, Math.max(0, u)) * (c.n - 1);
+  const i = Math.floor(x) % c.n, j = loop ? (i + 1) % c.n : Math.min(c.n - 1, i + 1), k = x - Math.floor(x), N = ual.bones.length * 4;
+  ual.bones.forEach((bone, b) => {
+    qa.fromArray(c.q, i * N + b * 4).normalize(); qb.fromArray(c.q, j * N + b * 4).normalize();
+    char.B[bone].quaternion.slerp(qa.slerp(qb, k), w);
+  });
+  char.body.position.y += (c.lift[i] + (c.lift[j] - c.lift[i]) * k) * w;
+  char.body.position.z += (c.fwd[i] + (c.fwd[j] - c.fwd[i]) * k) * w;
+}
+
 const BONES = { body: (c) => c.body, chest: (c) => c.chest, neck: (c) => c.neck, head: (c) => c.head, armL: (c) => c.armL.up, foreL: (c) => c.armL.lo, handL: (c) => c.armL.end, armR: (c) => c.armR.up, foreR: (c) => c.armR.lo, handR: (c) => c.armR.end, thighL: (c) => c.legL.up, shinL: (c) => c.legL.lo, footL: (c) => c.legL.end, thighR: (c) => c.legR.up, shinR: (c) => c.legR.lo, footR: (c) => c.legR.end };
 const smooth = (u) => u * u * (3 - 2 * u);
 
@@ -38,12 +64,23 @@ export function applyPose(char, pose, w) {
 
 // plays one move on one character
 export class Move {
-  constructor(name, onHit, dur) { this.def = MOVES[name]; this.name = name; this.dur = dur || this.def.dur; this.t = 0; this.onHit = onHit; }
+  constructor(name, onHit, dur) {
+    this.clip = CLIPPED[name];
+    this.def = this.clip ? { hit: name === 'takeoff' ? 0.22 : CLIP[this.clip[0]].hit } : MOVES[name];
+    this.name = name; this.dur = dur || (this.clip ? this.clip[1] : this.def.dur); this.t = 0; this.onHit = onHit;
+  }
+  // the hand that strikes in a punch
+  static side(name) { return CLIPPED[name] ? CLIP[CLIPPED[name][0]].side : 'R'; }
   get done() { return this.t >= this.dur; }
   step(char, dt) {
     this.t += dt;
     const u = Math.min(1, this.t / this.dur), keys = this.def.keys;
     if (this.onHit && u >= this.def.hit) { const f = this.onHit; this.onHit = null; f(); }
+    if (this.clip) { // fade in and out of the walk pose; a fall stays down
+      const out = this.name === 'death' ? 1 : (this.dur - this.t) / 0.12;
+      applyClip(char, this.clip[0], u, Math.max(0, Math.min(1, this.t / 0.08, out)));
+      return;
+    }
     let i = 0;
     while (i < keys.length - 2 && u > keys[i + 1][0]) i++;
     const [t0, a] = keys[i], [t1, b] = keys[i + 1], k = smooth(Math.min(1, Math.max(0, (u - t0) / (t1 - t0 || 1))));
