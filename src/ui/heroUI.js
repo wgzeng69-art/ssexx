@@ -17,6 +17,7 @@ export class HeroUI {
     this.slots = el('div', 'hero-slots', this.wrap);
     this.menu = el('div', 'hero-menu', this.wrap); this.menu.style.display = 'none';
     this.hurtEl = el('div', 'hero-hurt', this.wrap);
+    this.noteEl = el('div', 'hero-note', this.wrap);
     this.slotBtns = [0, 1, 2, 3].map((i) => this._press(el('button', '', this.slots), () => hero.use(i)));
     this._press(this.btn, () => this.toggle());
     this.menu.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -36,6 +37,15 @@ export class HeroUI {
     this.menu.style.display = on ? '' : 'none';
     if (on) this.render();
   }
+  // a panel that lists what a level-up added
+  note(title, lines, seconds = 3) {
+    this.noteEl.textContent = '';
+    el('b', '', this.noteEl, title);
+    for (const line of lines) el('span', '', this.noteEl, line);
+    this.noteEl.classList.add('on');
+    clearTimeout(this.noteT);
+    this.noteT = setTimeout(() => this.noteEl.classList.remove('on'), seconds * 1000);
+  }
   flash() { this.hurtEl.classList.remove('on'); void this.hurtEl.offsetWidth; this.hurtEl.classList.add('on'); }
 
   render() {
@@ -54,6 +64,7 @@ export class HeroUI {
     for (const p of POWERS) {
       const rank = s.ranks[p.id] || 0, row = el('div', 'hero-power', m), text = el('div', '', row);
       el('b', '', text, `${p.name}${rank ? ` · ${rank}/${MAX_RANK}` : ''}`); el('span', '', text, p.info);
+      if (rank) el('span', '', text, h.stats(p.id).map(([name, v, unit]) => `${name} ${v}${unit}`).join(' · '));
       if (rank && (p.id === 'speed' || p.id === 'flight')) el('span', '', text, `${p.id === 'speed' ? 'Speed' : 'Flight'} level ${h.moveLevel(p.id)} · ${h.fancy(p.id) ? 'effects on' : `effects start at ${FX_LEVEL}`}`);
       button(row, rank ? 'Upgrade' : 'Unlock', () => h.unlock(p.id), '', s.points < 1 || rank >= MAX_RANK);
       const eq = el('div', 'hero-eq', row);
