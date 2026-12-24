@@ -7,7 +7,7 @@ import { inPoly, allSchools } from '../world/schoolsData.js';
 import { HeroUI } from '../ui/heroUI.js';
 import { Effects } from './fx.js';
 import { Move, applyPose, applyClip } from './anims.js';
-import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, ironTaken, drainFactor, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel } from './powers.js';
+import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, ironTaken, drainFactor, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, MOVE_STEP, moveLevel } from './powers.js';
 
 const MAX_RIVALS = 3, BASE_R = 14;
 const fresh = () => ({ side: null, level: 1, xp: 0, points: START_POINTS, ranks: {}, slots: [null, null, null, null], passives: { strength: 0, vitality: 0, healing: 0, energy: 0 }, moved: { speed: 0, flight: 0 }, wins: 0 });
@@ -79,6 +79,16 @@ export class HeroSystem {
   train(id) {
     if (this.s.points < 1) return;
     this.s.points--; this.s.passives[id]++; this.save();
+  }
+  // temporary: free levels from the menu, for trying things out
+  freeLevels(n) {
+    this.s.level += n; this.s.points += n * POINTS_PER_LEVEL; this.hp = this.maxHp(); this.en = this.maxEn();
+    this.game.audio.reward?.(); this.save();
+    this.game.hud.hint(`Level ${this.s.level}! +${n * POINTS_PER_LEVEL} skill points`, 2);
+  }
+  freeMoveLevels(id, n) {
+    this.s.moved[id] += n * MOVE_STEP; this.save();
+    this.game.hud.hint(`${id === 'speed' ? 'Speed' : 'Flight'} level ${this.moveLevel(id)}`, 2);
   }
   gain(xp) {
     this.s.xp += xp;

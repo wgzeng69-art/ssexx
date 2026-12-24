@@ -50,6 +50,13 @@ export class HeroUI {
     for (const k of ['hero', 'villain']) button(sides, k === 'hero' ? 'Be a Hero' : 'Be a Villain', () => h.choose(k), s.side === k ? 'sel' : '');
     if (s.side) button(sides, 'Turn off', () => h.choose(null));
     if (!s.side) { el('p', '', m, 'Fight rivals from the other side, level up and unlock powers. School campuses are safe zones.'); return; }
+    el('h4', '', m, 'Free levels (for now)');
+    const free = el('div', 'hero-row', m);
+    for (const n of [1, 10, 100]) button(free, `Level +${n}`, () => h.freeLevels(n));
+    for (const [id, name] of [['speed', 'Speed'], ['flight', 'Flight']]) {
+      const row = el('div', 'hero-row', m);
+      for (const n of [1, 10, 100]) button(row, `${name} +${n}`, () => h.freeMoveLevels(id, n));
+    }
     el('h4', '', m, `Powers (${h.slotCount()} slots)`);
     for (const p of POWERS) {
       const rank = s.ranks[p.id] || 0, row = el('div', 'hero-power', m), text = el('div', '', row);
