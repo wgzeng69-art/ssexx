@@ -1032,18 +1032,11 @@ export class Airport {
       for (const L of T.lanes) if (Math.abs((f.x - L.x) * D[0] + (f.z - L.z) * D[1]) < 1.2) lane = L;
       const guard = lane && this.people.filter((p) => p.role === 'guard' && p.show).sort((a, b) => Math.hypot(a.x - lane.x, a.z - lane.z) - Math.hypot(b.x - lane.x, b.z - lane.z))[0];
       const busy = guard && guard.busyT > 0;
-      if (lane && this.pass) { if (!(this._okHint > 0)) { this._okHint = 6; g.hud.hint('Security: “Boarding pass… thank you. Enjoy your flight!”', 2); } }
-      else if (lane && !busy) {
-        const back = 0.6 + (you.side + 0.3);
-        f.x -= T.A[0] * back; f.z -= T.A[1] * back; f._px = f.x; f._pz = f.z; f.vx = f.vz = 0;
-        you.side = T.side(f.x, f.z);
-        if (guard) guard.block = 1.5;
-        if (!(this._blockHint > 0)) { this._blockHint = 4; g.hud.hint(`Security: “Boarding pass, please.” · Buy a ticket at the check-in counters (₱${PASS_PRICE.toLocaleString()}), or slip past when the guard is busy at the x-ray`, 4); }
-      } else if (lane && busy && !(this._sneakHint > 0)) { this._sneakHint = 8; g.hud.hint('You slipped past security. Watch out for airport police', 2.2); }
+      if (lane && !(this._okHint > 0)) { this._okHint = 6; g.hud.hint(this.pass ? 'Security: “Boarding pass… thank you. Enjoy your flight!”' : 'Security: “Go ahead, have a look around.”', 2); }
     }
     this._okHint = (this._okHint || 0) - dt; this._blockHint = (this._blockHint || 0) - dt; this._sneakHint = (this._sneakHint || 0) - dt;
     this._prev = you;
-    const intruder = you && you.inside && you.side > 0.5 && !this.pass;
+    const intruder = false; // security lets everyone through
     for (const p of this.people) {
       if (!p.show) continue;
       if (p.role === 'police') this._police(p, dt, T, you, intruder);

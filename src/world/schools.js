@@ -1,3 +1,4 @@
+import { CampusPeople } from './people.js';
 import * as THREE from 'three';
 import { Character } from '../onfoot/character.js';
 import { campusesNear, inPoly } from './schoolsData.js';
@@ -9,7 +10,8 @@ import { planGrounds, buildGrounds, lampMats } from './grounds.js';
 // (campus.js, campusData.js): outline, building footprints, gates, pitches and
 // pools are real. This file adds the wall, main gate, walk-in classroom wings
 // (corridors, classrooms, stairs), a canteen, the flagpole and trees. The
-// guards are the only people. You can also climb over the wall.
+// guards welcome you at the gates and students chat in the yard (people.js).
+// You can also climb over the wall.
 //
 // Each school is planned once (the plan is kept), built when within ~1 km
 // (one per frame) and thrown away beyond ~1.2 km. Furniture, ceiling fans
@@ -810,6 +812,8 @@ export class Schools {
     if (P.counter && Math.abs(f.y - P.yb) < 1.5 && Math.hypot(u - P.counter[0], v - P.counter[1]) < 1.5 && !(f.eatT > 0)) {
       return { kind: 'school', pri: 'high', label: `Buy merienda ₱${MERIENDA}`, btn: 'BUY FOOD', act: () => this._eat() };
     }
+    const chat = this.crowd?.target(f);
+    if (chat) return chat;
     // climb the wall (not at the gate)
     for (const w of b.walls) {
       const a = (u - w.u) * w.du + (v - w.v) * w.dv, n = (u - w.u) * w.N[0] + (v - w.v) * w.N[1];
@@ -824,7 +828,7 @@ export class Schools {
     const d = this.game.save.data;
     d.uniformOn = on; this.game.save.save();
     this._applyOutfit();
-    this.game.hud.hint(on ? 'Wearing a school uniform: the guards will let you in' : 'Back in your own clothes', 2.2);
+    this.game.hud.hint(on ? 'Wearing a school uniform' : 'Back in your own clothes', 2.2);
   }
 
   _buyUniform() {
@@ -833,7 +837,7 @@ export class Schools {
     g.save.data.uniformOwned = true;
     g.audio.reward?.();
     this._wear(true);
-    g.hud.hint(`School uniform ₱${UNIFORM_PRICE} · the guards will let you in. Change back here any time`, 3.2);
+    g.hud.hint(`School uniform ₱${UNIFORM_PRICE} · change back here any time`, 3.2);
   }
 
   _eat() {
@@ -894,6 +898,7 @@ export class Schools {
     const b = this.built.get(s), sh = shared();
     this.cur = s;
     const P = b.P;
+    (this.crowd ||= new CampusPeople(this)).place(s, b);
     // furniture only in the rooms round you (a campus has thousands of chairs)
     const chairs = new THREE.InstancedMesh(sh.chair, sh.v, 420), fans = new THREE.InstancedMesh(sh.fan, sh.v, 60);
     chairs.count = fans.count = 0;
@@ -922,8 +927,7 @@ export class Schools {
         [u, v] = this._post(P, p.gate);
       } else { const G0 = P.G(0, 14), sp = P.spots.slice().sort((a, c) => Math.hypot(a[0] - G0[0], a[1] - G0[1]) - Math.hypot(c[0] - G0[0], c[1] - G0[1]))[Math.floor(R() * Math.min(4, P.spots.length))] || G0; [u, v] = sp; }
       const [x, z] = W(u, v);
-      Object.assign(p, { x, z, y: P.yb, h: 0, sp: 0, tgt: null, wait: R() * 3, state: 'idle', phone: 6 + R() * 8, phoneT: 0, chase: 0 });
-      p.prev = null; p.block = 0;
+      Object.assign(p, { x, z, y: P.yb, h: 0, sp: 0, tgt: null, wait: R() * 3, prev: null, greet: 0 });
       if (p.role === 'gate') p.h = this._outward(P, p.gate);
       p.char.root.visible = show; p.show = show;
     }
@@ -946,6 +950,7 @@ export class Schools {
       this._det = null;
     }
     if (this.people) for (const p of this.people) { p.char.root.visible = false; p.show = false; }
+    this.crowd?.hide();
     this.cur = null;
   }
 
@@ -955,7 +960,7 @@ export class Schools {
   _animate(dt, foot) {
     const b = this.built.get(this.cur);
     if (!b) return;
-    const P = b.P, g = this.game, f = g.onFoot, d = g.save.data;
+    const P = b.P, g = this.game, f = g.onFoot;
     // furniture near you, turning fans, and the flag
     if (this._det) {
       const D = this._det, q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), pos = new THREE.Vector3();
@@ -988,55 +993,38 @@ export class Schools {
       a.needsUpdate = true; P.flagMesh.geometry.computeVertexNormals();
     }
     // you, in the school's frame
-    const inUniform = !!d.uniformOn;
     let you = null;
     if (foot && f.active) { const [u, v] = P.toL(f.x, f.z); you = { u, v, inside: inPoly(P.lp, u, v), y: f.y }; }
     const w = foot && f.active ? f : g.session.player;
     // the second guard minds whichever side gate you are nearest to, and changes post out of your sight
     const side = this.people[1];
-    if (side && side.gate && side.state === 'idle') {
+    if (side && side.gate) {
       const q = this._nearGate(P);
       if (q !== side.gate) {
         const [x, z] = P.toW(...this._post(P, q));
         if (Math.hypot(x - w.x, z - w.z) > 30 && Math.hypot(side.x - w.x, side.z - w.z) > 30) { side.gate = q; side.x = x; side.z = z; side.h = this._outward(P, q); side.prev = null; }
       }
     }
-    this._blockHint = (this._blockHint || 0) - dt; this._cool = (this._cool || 0) - dt;
+    // the guards welcome you in
     for (const p of this.people) {
-      if (p.role !== 'gate' || !p.gate || !p.show) continue;
-      // now and then a gate guard looks at the phone, and not at the door
-      p.phone -= dt;
-      if (p.phone <= 0 && p.state !== 'chase') {
-        if (p.phoneT > 0) { p.phoneT = 0; p.phone = 9 + Math.random() * 9; } else { p.phoneT = 3.5 + Math.random() * 2.5; p.phone = p.phoneT; }
-      }
-      p.onPhone = p.phoneT > 0 && p.state !== 'chase';
-      if (!you) { p.prev = null; continue; }
-      const q = p.gate, ga = (you.u - q.u) * q.T[0] + (you.v - q.v) * q.T[1], gb = (you.u - q.u) * q.N[0] + (you.v - q.v) * q.N[1], door = this._door(P, q), was = p.prev;
+      if (p.role !== 'gate' || !p.gate || !p.show || !you) continue;
+      const q = p.gate, ga = (you.u - q.u) * q.T[0] + (you.v - q.v) * q.T[1], gb = (you.u - q.u) * q.N[0] + (you.v - q.v) * q.N[1], was = p.prev;
       p.prev = gb;
-      if (Math.abs(ga - door) > 1.5 || Math.abs(you.y - P.yb) > 1.5) continue;
-      if (!inUniform && p.state === 'idle' && !p.onPhone && was !== null && was <= -0.45 && gb > -0.45 && gb < 2.5) { // stopped at the door
-        const [x, z] = P.toW(q.u + q.T[0] * ga - q.N[0] * 0.5, q.v + q.T[1] * ga - q.N[1] * 0.5);
-        f.x = x; f.z = z; f._px = x; f._pz = z; f.vx = f.vz = 0;
-        p.prev = -0.5; you.inside = false; p.block = 1.5;
-        if (!(this._blockHint > 0)) { this._blockHint = 4; g.hud.hint(`Guard: “Bawal pumasok! Naka-uniform lang ang pwede.” · ${P.stall ? 'Buy a uniform at the stall by the main gate, or slip' : 'Slip'} in while the guard is on the phone`, 4); }
-      } else if (inUniform && you.inside && !this._welcomed && gb < 3) { this._welcomed = true; g.hud.hint('Guard: “Good morning! Pasok.”', 1.8); }
+      if (Math.abs(ga - this._door(P, q)) < 1.5 && Math.abs(you.y - P.yb) < 1.5 && was !== null && was <= -0.2 && gb > -0.2 && gb < 2.5) { p.greet = 2.5; g.hud.hint('Guard: “Good morning! Pasok po kayo.”', 2.2); g.audio.tone?.(880, 0.08, 0.04, 'sine'); }
     }
-    if (you && !you.inside) this._welcomed = false;
     for (const p of this.people) {
       if (!p.show) continue;
       const r = p.char.root, far = Math.hypot(p.x - w.x, p.z - w.z) > 90;
-      this._guard(p, dt, P, you, inUniform, p.onPhone);
+      this._guard(p, dt, P, w);
       r.visible = !far;
       if (far) continue;
       p.y = this.floorAt(p.x, p.z, P.yb + 0.3);
       if (!(p.y > -1e8)) p.y = P.yb;
       r.position.set(p.x, p.y, p.z); r.rotation.y = p.h;
       p.char.animate(dt, p.sp, false, this.t + (p === side ? 2.6 : 0));
-      if (p.role === 'gate' && p.onPhone && p.sp === 0) { // right hand up, looking down
-        p.char.armR.up.rotation.set(-0.9, -0.3, -0.1); p.char.armR.lo.rotation.set(-1.7, 0, 0);
-        p.char.head.rotation.x = 0.45;
-      }
+      if (p.greet > 0) { p.greet -= dt; p.char.armR.up.rotation.set(-0.5, 0, -1.1); p.char.armR.lo.rotation.set(-1.9, 0, 0); p.char.head.rotation.x = 0.18; } // a salute and a nod
     }
+    this.crowd.update(dt, b, w);
   }
 
   // walk between open spots in the yard
@@ -1068,68 +1056,15 @@ export class Schools {
     return false;
   }
 
-  // can a guard at p see you (in front, close, same floor, nothing solid between)?
-  _sees(p, x, z, y) {
-    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-    if (d > 14 || Math.abs(y - p.y) > 2) return false;
-    let a = Math.atan2(dx, dz) - p.h; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
-    if (Math.abs(a) > 1.1 && d > 2.5) return false;
-    for (let k = 1; k < 8; k++) { const t = k / 8; if (this._solidAt(p.x + dx * t, p.z + dz * t, p.y)) return false; }
-    return true;
-  }
-
-  _guard(p, dt, P, you, inUniform, onPhone) {
-    const g = this.game, f = g.onFoot;
-    const intruder = you && you.inside && !inUniform;
-    if (p.state === 'chase') {
-      if (!intruder) { p.state = 'return'; p.chase = 0; }
-      else {
-        const dx = f.x - p.x, dz = f.z - p.z, dd = Math.hypot(dx, dz);
-        p.lost = this._sees(p, f.x, f.z, f.y) || dd < 3 ? 0 : (p.lost || 0) + dt;
-        if (p.lost > 4 || dd > 30) { p.state = 'return'; g.hud.hint('You lost the guard', 1.6); }
-        else if (dd < 1.0 && Math.abs(f.y - p.y) < 1.2) { this._caught(P); p.state = 'return'; }
-        else {
-          const sp = 5.0, step = Math.min(dd, sp * dt);
-          const nx = p.x + dx / dd * step, nz = p.z + dz / dd * step;
-          if (!this._solidAt(nx, nz, p.y)) { p.x = nx; p.z = nz; p.sp = sp; } else p.sp = 0;
-          p.h = Math.atan2(dx, dz);
-          return;
-        }
-      }
-    }
-    // spot an intruder
-    if (intruder && !(this._cool > 0) && !(p.role === 'gate' && onPhone) && this._sees(p, f.x, f.z, f.y)) {
-      p.state = 'chase'; p.lost = 0;
-      g.hud.hint(p.role === 'gate' ? 'Guard: “Hoy! Saan ka pupunta?!” · Run!' : 'Guard: “Hoy! Bawal ka dito!” · Run!', 2.4);
-      g.audio.tone?.(1800, 0.25, 0.08, 'square');
-      return;
-    }
-    if (p.role === 'gate') {
-      const [hu, hv] = this._post(P, p.gate), [x, z] = P.toW(hu, hv);
-      const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz);
-      if (dd > 0.3) { const step = Math.min(dd, 2.5 * dt); p.x += dx / dd * step; p.z += dz / dd * step; p.sp = 2.5; p.h = Math.atan2(dx, dz); return; }
-      p.sp = 0;
-      // facing the street, or aside with the phone, or at you when you've just been stopped
-      let want = this._outward(P, p.gate);
-      if (onPhone) want += 1.5;
-      if (p.block > 0 && you) { p.block -= dt; const [x2, z2] = P.toW(you.u, you.v); want = Math.atan2(x2 - p.x, z2 - p.z); }
-      let dh = want - p.h; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
-      p.h += dh * Math.min(1, dt * 5);
-      if (p.state === 'return') p.state = 'idle';
-      return;
-    }
-    if (p.state === 'return') p.state = 'idle';
-    this._wander(p, dt, P, 1.3);
-  }
-
-  _caught(P) {
-    const g = this.game, f = g.onFoot;
-    const [x, z] = P.toW(...P.G(P.doorA, -2.6));
-    const [x2, z2] = P.toW(...P.G(P.doorA, -4));
-    f.x = x; f.z = z; f._px = x; f._pz = z; f.vx = f.vz = 0; f.vy = 0;
-    f.y = g.world.groundAt(x, z, {}, P.yb + 0.5);
-    f.heading = Math.atan2(x2 - x, z2 - z);
-    this._cool = 3; for (const p of this.people) p.prev = null;
-    g.hud.hint('Caught! The guard walked you out of the school. Get a uniform, or don\'t get seen', 3.5);
+  _guard(p, dt, P, you) {
+    if (p.role !== 'gate') { this._wander(p, dt, P, 1.3); return; }
+    const [hu, hv] = this._post(P, p.gate), [x, z] = P.toW(hu, hv);
+    const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz);
+    if (dd > 0.3) { const step = Math.min(dd, 2.5 * dt); p.x += dx / dd * step; p.z += dz / dd * step; p.sp = 2.5; p.h = Math.atan2(dx, dz); return; }
+    p.sp = 0;
+    // facing the street, or you when you come up to the door
+    const want = Math.hypot(you.x - p.x, you.z - p.z) < 6 ? Math.atan2(you.x - p.x, you.z - p.z) : this._outward(P, p.gate);
+    let dh = want - p.h; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+    p.h += dh * Math.min(1, dt * 5);
   }
 }

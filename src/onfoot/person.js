@@ -7,19 +7,26 @@ import anims from '../assets/person/anims.json';
 import binUrl from '../assets/person/person.bin?url';
 import colUrl from '../assets/person/person_col.webp?url';
 import nrmUrl from '../assets/person/person_nrm.webp?url';
+import femMeta from '../assets/person/female.json';
+import femBinUrl from '../assets/person/female.bin?url';
+import femColUrl from '../assets/person/female_col.webp?url';
+import femNrmUrl from '../assets/person/female_nrm.webp?url';
 
 const bytes = (b64) => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; };
 // the single-file build inlines assets as data: URLs, which can't be fetched on the artifact page
 const load = (url) => (url.startsWith('data:') ? Promise.resolve(bytes(url.slice(url.indexOf(',') + 1))) : fetch(url).then((r) => r.arrayBuffer()));
 
 const PARTS = { player: ['skin', 'eyeL', 'eyeR', 'hair', 'locks', 'top', 'pants', 'shoes', 'sole'], guard: ['skin', 'eyeL', 'eyeR', 'hair', 'top', 'pants', 'shoes', 'sole', 'cap', 'gear'] };
-let geoP = null, tex = null;
-const geometry = () => (geoP ||= load(binUrl).then((buf) => {
-  const { off, lo, hi, n, groups } = meta, view = (k, T) => new T(buf, off[k][0], off[k][1]);
+PARTS.female = [...PARTS.player, 'long'];
+const BODY = { male: { meta, bin: binUrl, col: colUrl, nrm: nrmUrl, kinds: ['player', 'guard'] }, female: { meta: femMeta, bin: femBinUrl, col: femColUrl, nrm: femNrmUrl, kinds: ['female'] } };
+const geo = {}, tex = {};
+const geometry = (body) => (geo[body] ||= load(BODY[body].bin).then((buf) => {
+  const { off, lo, hi, n, groups } = BODY[body].meta, view = (k, T) => new T(buf, off[k][0], off[k][1]);
   const q = view('pos', Uint16Array), pos = new Float32Array(n * 3), uv = view('uv', Uint16Array);
   for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) pos[i * 3 + a] = lo[a] + (hi[a] - lo[a]) * q[i * 3 + a] / 65535;
   const all = view('idx', Uint16Array), out = {};
-  for (const [kind, keep] of Object.entries(PARTS)) {
+  for (const kind of BODY[body].kinds) {
+    const keep = PARTS[kind];
     const g = new THREE.BufferGeometry(), idx = [];
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
     g.setAttribute('normal', new THREE.BufferAttribute(view('nrm', Int8Array), 3, true));
@@ -36,17 +43,17 @@ const geometry = () => (geoP ||= load(binUrl).then((buf) => {
   }
   return out;
 }));
-function textures() {
-  if (tex) return tex;
+function textures(body) {
+  if (tex[body]) return tex[body];
   const t = (url, srgb) => { const m = new THREE.TextureLoader().load(url); m.flipY = true; m.anisotropy = 4; if (srgb) m.colorSpace = THREE.SRGBColorSpace; return m; };
-  return (tex = { map: t(colUrl, true), normalMap: t(nrmUrl, false) });
+  return (tex[body] = { map: t(BODY[body].col, true), normalMap: t(BODY[body].nrm, false) });
 }
 
 export const DIM = { thigh: meta.bones.thighL[1] - meta.bones.shinL[1], shin: meta.bones.shinL[1] - meta.bones.footL[1], foot: meta.bones.footL[1], up: 0.06 };
 
 // gives `c` (a Character) its bones and, once loaded, its skin
 export function buildPerson(c, opts) {
-  const J = meta.bones, B = {}, root = (c.root = new THREE.Group());
+  const body = opts.female ? 'female' : 'male', J = BODY[body].meta.bones, B = {}, root = (c.root = new THREE.Group());
   const at = (k) => (k === 'body' ? [0, J.thighL[1] + DIM.up, J.thighL[2]] : J[k]);
   const PAR = { chest: 'body', neck: 'chest', head: 'neck', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR', thighL: 'body', shinL: 'thighL', footL: 'shinL', toeL: 'footL', thighR: 'body', shinR: 'thighR', footR: 'shinR', toeR: 'footR' };
   const order = Object.keys(J);
@@ -59,7 +66,7 @@ export function buildPerson(c, opts) {
   c.legL = { up: B.thighL, lo: B.shinL, end: B.footL }; c.legR = { up: B.thighR, lo: B.shinR, end: B.footR };
   c.armL = { up: B.armL, lo: B.foreL, end: B.handL }; c.armR = { up: B.armR, lo: B.foreR, end: B.handR };
   c.eyes = []; c.lids = []; c.dim = DIM; c.clips = anims; c.relaxed = !opts.guard;
-  const { map, normalMap } = textures(), base = [opts.jacket || '#b3202f', opts.pants || '#40557d', opts.shoes || '#34373d'];
+  const { map, normalMap } = textures(body), base = [opts.jacket || '#b3202f', opts.pants || '#40557d', opts.shoes || '#34373d'];
   const mats = [null, ...base].map((col) => {
     const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.82, color: col || '#ffffff' });
     Object.defineProperty(m, 'flatShading', { value: false, writable: true, configurable: true }); // smooth, unlike the world
@@ -67,8 +74,8 @@ export function buildPerson(c, opts) {
   });
   mats[0].roughness = 0.62;
   c.outfit = (top, pants) => { mats[1].color.set(top || base[0]); mats[2].color.set(pants || base[1]); };
-  geometry().then((g) => {
-    const mesh = new THREE.SkinnedMesh(g[opts.guard ? 'guard' : 'player'], mats);
+  geometry(body).then((g) => {
+    const mesh = (c.mesh = new THREE.SkinnedMesh(g[opts.female ? 'female' : opts.guard ? 'guard' : 'player'], mats));
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     root.add(mesh); mesh.bind(new THREE.Skeleton(order.map((k) => B[k]), inv), new THREE.Matrix4());
     c.ready = true;

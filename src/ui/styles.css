@@ -470,3 +470,12 @@ kbd { font-family: var(--display); background: rgba(255,255,255,.08); border: 1p
 .need.low span { color: #ff7a6b; } .need.low b { background: #ff6b5b; }
 .need.gas b { background: #ff9f1a; }
 .mode-sub.job { color: #ffd23f; font-weight: 700; }
+
+/* joining a conversation on campus */
+.chat-panel { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 12px; width: min(380px, 40vw); max-height: calc(100vh - 230px); overflow-y: auto; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; background: rgba(14, 18, 24, 0.86); color: #fff; font: 15px/1.35 system-ui, sans-serif; pointer-events: auto; z-index: 30; }
+.chat-panel p { margin: 0 0 6px; }
+.chat-panel b { color: #7fd0ff; }
+.chat-panel .chat-you b { color: #ffd36b; }
+.chat-replies { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.chat-replies button { min-height: 40px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; text-align: left; touch-action: manipulation; }
+.chat-replies button.chat-bye { text-align: center; opacity: 0.75; min-height: 32px; }

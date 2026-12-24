@@ -12,11 +12,22 @@ import mh
 args = sys.argv[sys.argv.index('--') + 1:]
 DATA, OUT = args[0], args[1]
 os.makedirs(OUT, exist_ok=True)
+FEM = os.environ.get('PERSON') == 'female'  # the female student: long hair, plain blouse
 rs = np.random.RandomState(4)
 m = 'macrodetails/'
-V, UV0, FACES, J, W = mh.load(DATA, [(m + 'asian-male-young', 1), (m + 'universal-male-young-averagemuscle-averageweight', 1),
-    (m + 'proportions/male-young-averagemuscle-averageweight-idealproportions', .7), (m + 'height/male-young-averagemuscle-averageweight-maxheight', .3)])
-SC = 1.76 / 1.845
+def body_of(g):
+    return mh.load(DATA, [(m + f'asian-{g}-young', 1), (m + f'universal-{g}-young-averagemuscle-averageweight', 1),
+        (m + f'proportions/{g}-young-averagemuscle-averageweight-idealproportions', .7), (m + f'height/{g}-young-averagemuscle-averageweight-maxheight', .3)])
+V, UV0, FACES, J, W = body_of('male')
+if FEM:  # the same loose uniform body; the head and face are her own, set on the same neck
+    VF, _, _, JF, _ = body_of('female'); k = np.zeros(len(V))
+    for i, w in W.get('head', []): k[int(i)] = w
+    helpers = [i for n_, f, _ in FACES if n_ != 'body' for i in f]
+    k = np.maximum(k, (V[:, 1] > J['head'][1] - .03) * (np.arange(len(V)) >= 0)); k = np.clip(k, 0, 1)[:, None]
+    V = V * (1 - k) + (VF - JF['head'] + J['head']) * k
+    for name in J:
+        if name.endswith('eye') or name == 'mouth': J[name] = JF[name] - JF['head'] + J['head']
+SC = (1.65 if FEM else 1.76) / 1.845  # height in metres
 V *= SC; J = {k: v * SC for k, v in J.items()}
 N = len(V)
 
@@ -130,11 +141,11 @@ edge = {i for e in boundary(hp['F']) for i in e}
 cand = [i for i, p in enumerate(hp['P']) if p[1] > top - .052] + [i for i in edge if hp['P'][i][2] > .07] * 5
 for k in range(560):
     i = cand[rs.randint(len(cand))]; p = hp['P'][i] - hn[i] * .006 + rs.normal(0, .003, 3); n = hn[i]
-    d = np.array([.55, .0, .8 if p[2] > -.03 else -.35]); d += rs.normal(0, .13, 3)
+    d = np.array([.55, .0, .8 if p[2] > -.03 else -.35]) if not FEM else np.array([.7 if p[0] > 0 else -.7, -.7, -.2]); d += rs.normal(0, .13, 3)
     d -= n * (d @ n) * .82; d /= np.linalg.norm(d); L = rs.uniform(.03, .052); w = rs.uniform(.0032, .0056)
     s = np.cross(n, d); s /= np.linalg.norm(s); b = len(lp)
     for q in range(4):
-        t = q / 3; c = p + d * L * t + n * (.009 * math.sin(t * 2.3) - .009 * t * t) ; ww = w * (1 - .85 * t ** 1.6)
+        t = q / 3; c = p + d * L * t + n * ((.009 if not FEM else .002) * math.sin(t * 2.3) - (.009 if not FEM else .001) * t * t) ; ww = w * (1 - .85 * t ** 1.6)
         lp += [c - s * ww, c + n * ww * .6, c + s * ww]
     for q in range(3):
         for a in range(2): x, y = b + q * 3 + a, b + q * 3 + a + 1; lf.append([x, y, y + 3, x + 3])
@@ -244,6 +255,15 @@ ring = lambda e, y: [((bx_ + e) * math.copysign(abs(math.cos(t)) ** .8, math.cos
 yb_ = HEM + lift + .035; pp, ff = grid([ring(-.01, yb_ - .02), ring(0, yb_ - .02), ring(0, yb_ + .02), ring(-.01, yb_ + .02)]); b = len(gp); gp += pp; gf += [[b + i for i in f][::-1] for f in ff]; gw += [np.eye(len(BONES))[0]] * len(pp)
 box((0, yb_, bz1 + .004), (.05, .034, .012), 'body'); box((bx_ + .012, yb_ - .005, .02), (.03, .11, .055), 'body'); box((bx_ + .012, yb_ + .07, .03), (.01, .06, .01), 'body'); box((-bx_ - .01, yb_ - .13, .0), (.026, .3, .026), 'body')
 part('gear', gp, gf, gw)
+if FEM:  # long hair down the back to the shoulder blades
+    rows = []
+    for k, (dy, kx, kz, back) in enumerate(((.05, .99, .99, 0), (.0, 1.0, 1.03, 0), (-.065, .9, 1.0, .006), (-.13, .82, .86, .02), (-.21, .84, .62, .036), (-.29, .6, .5, .042))):
+        rows.append([(math.cos(t) * rx * kx, eye[1] + lift + dy, cz + math.sin(t) * rz_ * kz - back) for t in np.linspace(math.pi * 1.04, math.pi * 1.96, 17)])
+    hp_ = [p for r_ in rows for p in r_]; nn = 17; hf = [[i * nn + k, i * nn + k + 1, (i + 1) * nn + k + 1, (i + 1) * nn + k] for i in range(5) for k in range(16)]
+    hf += [f[::-1] for f in hf]
+    hw = np.zeros((len(hp_), len(BONES)))
+    for i in range(len(hp_)): t = min(1, max(0, (i // nn - 2) / 3)); hw[i, BONES.index('head')] = 1 - t; hw[i, BONES.index('chest')] = t
+    part('long', hp_, hf, hw)
 # faces outward: fix winding of closed solids by volume
 for k in ('sole', 'cap'):
     p = parts[k]; vol = sum(np.dot(p['P'][f[0]], np.cross(p['P'][f[1]], p['P'][f[2]])) for f in p['F'][:n * 3])
@@ -252,7 +272,7 @@ for k in ('locks',): parts[k]['F'] = [f for f in parts[k]['F']]
 # ---- into Blender: one object per part, joined, unwrapped onto one atlas
 bpy.ops.wm.read_factory_settings(use_empty=True)
 B = lambda P: [(p[0], -p[2], p[1]) for p in P]
-ORDER = ['skin', 'eyeL', 'eyeR', 'hair', 'locks', 'top', 'pants', 'shoes', 'sole', 'cap', 'gear']
+ORDER = ['skin', 'eyeL', 'eyeR', 'hair', 'locks', 'top', 'pants', 'shoes', 'sole', 'cap', 'gear'] + (['long'] if FEM else [])
 def cloth(name, P, n):  # creases, metres along the normal
     out = np.zeros(len(P))
     for i, p in enumerate(P):
@@ -301,7 +321,7 @@ for o in objs:
             co = co.reshape(-1, 3); no = no.reshape(-1, 3); co += no * cloth(o.name, np.c_[co[:, 0], co[:, 2], -co[:, 1]], no)[:, None]; me.vertices.foreach_set('co', co.ravel()); me.update()
 only(objs[0], objs[1:]); bpy.ops.object.join(); low = objs[0]; low.name = 'low'
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
-me = low.data; uv = me.uv_layers.active.data; scale = {'skin': 1, 'eyeL': 3, 'eyeR': 3, 'locks': .45, 'hair': .8, 'top': .95, 'pants': .8, 'shoes': 1, 'sole': .7, 'cap': .7, 'gear': .7}
+me = low.data; uv = me.uv_layers.active.data; scale = {'skin': 1, 'eyeL': 3, 'eyeR': 3, 'locks': .45, 'hair': .8, 'top': .95, 'pants': .8, 'shoes': 1, 'sole': .7, 'cap': .7, 'gear': .7, 'long': .6}
 for poly in me.polygons:
     k = scale[me.materials[poly.material_index].name.split('.')[0]]
     if k == 1 and me.materials[poly.material_index].name == 'skin' and sum(me.vertices[i].co.z for i in poly.vertices) / len(poly.vertices) > 1.4: k = 2.1
@@ -317,7 +337,7 @@ for poly in me.polygons:
         else: uv[li].uv *= .962
 for i in range(len(me.vertices)): me.vertices[i].hide = False
 for e_ in me.edges: e_.hide = False
-for h in [h for h in hobjs if h.name.split('.')[0] in ('cap', 'gear')]: hobjs.remove(h); bpy.data.objects.remove(h)  # must not leave shadows on the player
+for h in [h for h in hobjs if h.name.split('.')[0] in ('cap', 'gear', 'long')]: hobjs.remove(h); bpy.data.objects.remove(h)  # must not leave shadows on the player
 only(hobjs[0], hobjs[1:]); bpy.ops.object.join(); high = hobjs[0]; high.name = 'high'
 sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.use_denoising = False
 SZ = 1024
@@ -339,7 +359,7 @@ for v_ in me.vertices:
 W4 /= np.maximum(W4.sum(1, keepdims=True), 1e-9); Pg = np.array([v_.co for v_ in me.vertices]); Pg = np.c_[Pg[:, 0], Pg[:, 2], -Pg[:, 1]]; Pa = Pg.copy()
 for S, sg in (('L', 1), ('R', -1)):
     k = W4[:, [BONES.index(b_ + S) for b_ in ('arm', 'fore', 'hand')]].sum(1)[:, None]; Pa += k * ((Pg - H1['arm' + S]) @ rz(sg * .7).T + H1['arm' + S] - Pg)
-nm_ = [mt.name for mt in me.materials]; solid = [list(p_.vertices) for p_ in me.polygons if nm_[p_.material_index] not in ('cap', 'gear', 'locks')]
+nm_ = [mt.name for mt in me.materials]; solid = [list(p_.vertices) for p_ in me.polygons if nm_[p_.material_index] not in ('cap', 'gear', 'locks', 'long')]
 tree = BVHTree.FromPolygons([Vector(q) for q in Pa], solid); nv = normals(Pa, [list(p_.vertices) for p_ in me.polygons]); vao = np.ones(len(Pa))
 dirs = rs.normal(0, 1, (40, 3)); dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
 for i, (q, n_) in enumerate(zip(Pa, nv)):
@@ -401,12 +421,12 @@ mix(face * ss(.085, .055, ax) * (y < ey - .075) * (y > ey - .125) , (.55, .43, .
 for k, s in (('eyeL', 1), ('eyeR', -1)):
     E = is_(k); c = np.array([s * eye[0], ey, ez]); d = pos - c; a = np.arctan2(np.hypot(d[..., 0], d[..., 1]), d[..., 2]); mix(E, (.90, .88, .86)); mix(E * ss(.8, 1.2, a), (.75, .5, .45), .5)
     mix(E * ss(.52, .47, a), (.17, .095, .05)); mix(E * (a < .46) * ss(.46, .3, a), (.27, .15, .08), .7); mix(E * ss(.23, .19, a), (.01, .01, .01)); mix(E * ss(.10, .06, np.hypot(a * np.cos(np.arctan2(d[..., 1], d[..., 0])) - .16, a * np.sin(np.arctan2(d[..., 1], d[..., 0])) - .2)), (1, 1, 1)); rough[E] = .15
-mix(is_('hair', 'locks'), (.085, .066, .06)); col += (is_('hair', 'locks') * fine(700, 60, 60, .07, 7))[..., None]; rough[is_('hair', 'locks')] = .55
+HR = is_(*(['hair', 'locks'] + (['long'] if FEM else []))); mix(HR, (.085, .066, .06)); col += (HR * fine(700, 60, 60, .07, 7))[..., None]; rough[HR] = .55
 # cloth is painted in greys and tinted in the game
 T = is_('top'); mix(T, (.93,) * 3); col += (T * (fine(900, 900, 900, .07, 8)))[..., None]
 rib = (T & ((y < HEM + lift + .045) & (ax < .2))) | (T & (y < H1['handL'][1] + .055) & (ax > .17)); mix(rib, (.80,) * 3); col += (rib * np.sin(np.where(ax > .17, np.arctan2(z_ - H1['handL'][2], ax - H1['handL'][0]) * 40, np.arctan2(z_, x) * 160)) * .06)[..., None]
-zipm = T * (z_ > 0) * (y > HEM + lift + .0); mix(zipm * (ax < .0085), (.12,) * 3); mix(zipm * (ax < .0028), (.75,) * 3); mix(zipm * (np.abs(ax - .0125) < .0012), (.62,) * 3)
-pu = (ax - .115) * .5 + (y - HEM - lift - .13) * .87; pv = (ax - .115) * .87 - (y - HEM - lift - .13) * .5; pk = T * (z_ > .03) * (np.abs(pu) < .058) * (ax < .165); mix(pk * (np.abs(pv) < .0028), (.15,) * 3); mix(pk * (np.abs(np.abs(pv) - .009) < .001), (.6,) * 3)
+zipm = T * (z_ > 0) * (y > HEM + lift + .0) * (not FEM); mix(zipm * (ax < .0085), (.12,) * 3); mix(zipm * (ax < .0028), (.75,) * 3); mix(zipm * (np.abs(ax - .0125) < .0012), (.62,) * 3)
+pu = (ax - .115) * .5 + (y - HEM - lift - .13) * .87; pv = (ax - .115) * .87 - (y - HEM - lift - .13) * .5; pk = T * (not FEM) * (z_ > .03) * (np.abs(pu) < .058) * (ax < .165); mix(pk * (np.abs(pv) < .0028), (.15,) * 3); mix(pk * (np.abs(np.abs(pv) - .009) < .001), (.6,) * 3)
 sh = T * (np.abs(y - 1.395 * 1 + ax * .0) < .0) ; mix(T * (np.abs(ax - .168) < .0014) * (y > 1.3), (.66,) * 3)
 Q = is_('pants'); mix(Q, (.86,) * 3); col += (Q * (fine(1100, 260, 1100, .16, 9) + fine(260, 1100, 260, .08, 10)))[..., None]
 fade = Q * np.exp(-((y - hip[1] + .2) / .15) ** 2) * (z_ > 0) * np.exp(-((ax - .1) / .05) ** 2); mix(fade, (1, 1, 1), .30); mix(Q * np.exp(-((y - H1['shinL'][1]) / .07) ** 2) * (z_ > 0), (1, 1, 1), .2)
@@ -421,7 +441,7 @@ mix(is_('sole'), (.92, .92, .90)); mix(is_('sole') * (np.abs(y - .016) < .0018),
 C = is_('cap'); mix(C, (.10, .13, .20)); mix(C * (y < cy + .036), (.05, .055, .07)); front = C * (z_ > cz + rz_ * .8); mix(C * (z_ > cz + rz_ * 1.01) * (y < cy + .004), (.03, .03, .035)); rough[C & (y < cy + .004)] = .3
 mix(front * ((x / .017) ** 2 + ((y - cy - .037) / .02) ** 2 < 1), (.86, .68, .28))
 A = is_('gear'); mix(A, (.06, .06, .065)); mix(A * (x > .05) * (y > 1.3), (.86, .68, .28)); mix(A * (x < 0) * (y > 1.3), (.92, .92, .9)); mix(A * (ax < .026) * (z_ > .05) * (y < 1.2), (.75, .72, .65))
-aok = np.where((pid >= 0) & (ao > -9), np.clip(ao, 0, 1), .8); aok = np.where(is_('cap', 'gear', 'sole', 'locks'), 1, aok); aok = np.where(is_('eyeL', 'eyeR'), .6 + .4 * aok, aok)
+aok = np.where((pid >= 0) & (ao > -9), np.clip(ao, 0, 1), .8); aok = np.where(is_(*(['cap', 'gear', 'sole', 'locks'] + (['long'] if FEM else []))), 1, aok); aok = np.where(is_('eyeL', 'eyeR'), .6 + .4 * aok, aok)
 cols = np.arange(SZ) / SZ > .965; g_ = np.linspace(0, 1, SZ)[:, None] * np.ones((1, SZ)); st = np.sin(np.arange(SZ) * 2.1) * .012
 col[:, cols] = (np.array([.055, .043, .04]) + g_[..., None] * [.075, .058, .05] + st[None, :, None])[:, cols]; aok[:, cols] = 1; nrm[:, cols] = (.5, .5, 1)
 col = np.clip(col, 0, 1) * (.45 + .55 * aok ** .9)[..., None]
