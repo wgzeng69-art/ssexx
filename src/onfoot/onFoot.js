@@ -40,7 +40,7 @@ export class OnFoot {
     window.addEventListener('pointermove', (e) => {
       if (!drag || !this.active) return;
       this.camYaw -= (e.clientX - drag[0]) * 0.006;
-      this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + (e.clientY - drag[1]) * 0.004));
+      this.camPitch = this._pitch(this.camPitch + (e.clientY - drag[1]) * 0.004);
       drag = [e.clientX, e.clientY];
       this.lookIdle = 0;
     });
@@ -407,16 +407,19 @@ export class OnFoot {
   }
 
   // right stick / touch drag turn the camera (mouse drag is handled on the canvas)
+  // how far the camera can tilt; in flight it swings right under you, to look (and fly) up
+  _pitch(p) { return Math.max(this.flying ? -1.25 : -0.35, Math.min(1.25, p)); }
+
   _look(dt, inp) {
     const pad = inp.pad;
     if (pad) {
       const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0;
       if (Math.abs(rx) > 0.15) this.camYaw -= rx * dt * 2.6;
-      if (Math.abs(ry) > 0.15) this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + ry * dt * 1.6));
+      if (Math.abs(ry) > 0.15) this.camPitch = this._pitch(this.camPitch + ry * dt * 1.6);
     }
     if (this.touchLook.dx || this.touchLook.dy) {
       this.camYaw -= this.touchLook.dx * 0.007;
-      this.camPitch = Math.max(-0.35, Math.min(1.2, this.camPitch + this.touchLook.dy * 0.005));
+      this.camPitch = this._pitch(this.camPitch + this.touchLook.dy * 0.005);
       this.touchLook.dx = this.touchLook.dy = 0;
     }
   }
@@ -452,7 +455,7 @@ export class OnFoot {
     const still = this.sitting || this._standT > 0;
     if (this.punchT > 0) this.punchT -= dt;
     let want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK) * (this.speedMul || 1);
-    // hero mode's flight: the stick steers, UP and DOWN (Space and Ctrl) change height
+    // hero mode's flight: you go where the camera points (Space and Ctrl also climb and dive)
     if (this.flying && !still && this.knock <= 0) want = mag * (this.flySpeed || 14);
     if (this.castT > 0 && !this.flying) want *= 0.15; // planted while a move plays out
     // in the water: a slow paddle, and only while you've got the energy
@@ -468,6 +471,14 @@ export class OnFoot {
       dirX = fx * my - fz * mx; dirZ = fz * my + fx * mx;
       const l = Math.hypot(dirX, dirZ); dirX /= l; dirZ /= l;
     }
+    // in flight, forward and back follow the camera's tilt; nearly level flies level
+    let climb = 0;
+    if (this.flying && want > 0 && mag > 0.05) {
+      const tilt = -Math.sign(this.camPitch) * Math.max(0, Math.abs(this.camPitch) - 0.12) * 1.3;
+      const ahead = my / Math.hypot(mx, my), side = 1 - Math.abs(ahead);
+      climb = want * Math.sin(Math.max(-1.45, Math.min(1.45, tilt))) * ahead;
+      want *= side + (1 - side) * Math.cos(Math.min(1.45, Math.abs(tilt)));
+    } else if (!this.flying && this.camPitch < -0.35) this.camPitch = -0.35;
     // --- horizontal velocity ---
     const acc = this.swimming ? 2.2 : this.air ? 4 : 14;
     const tvx = dirX * want, tvz = dirZ * want;
@@ -521,8 +532,9 @@ export class OnFoot {
     } else {
     this._tiredHint = false;
     if (this.flying) {
-      const up = this.flyUp || inp.down(...b.codes('handbrake')), down = this.flyDown || inp.down(...b.codes('shiftDown'));
-      this.vy += ((up ? 8 : down ? -10 : 0) - this.vy) * Math.min(1, dt * 6);
+      const up = inp.down(...b.codes('handbrake')), down = inp.down(...b.codes('shiftDown'));
+      this.vy += ((up ? 8 : down ? -10 : climb) - this.vy) * Math.min(1, dt * 6);
+      if (this.vy > 1) this.air = true; // lift off again from the ground
       if (this.y > 90 && this.vy > 0) this.vy = 0;
     } else this.vy -= G * dt;
     this.y += this.vy * dt;
@@ -595,7 +607,7 @@ export class OnFoot {
     const fx = this.game.hero?.fx, shake = fx ? fx.shake * fx.shake : 0;
     if (shake) { const t = performance.now() / 1000; cam.position.x += Math.sin(t * 71) * shake * 0.6; cam.position.y += Math.sin(t * 93 + 2) * shake * 0.6; cam.position.z += Math.sin(t * 57 + 4) * shake * 0.6; }
     cam.lookAt(tx, ty, tz);
-    cam.fov += (58 + (fx ? fx.kick : 0) + (this.flying ? Math.min(14, Math.hypot(this.vx, this.vz) * 0.6) : 0) + (this.speedMul > 1 && this.dyn.speed > 4 ? 9 : 0) - cam.fov) * Math.min(1, dt * 4);
+    cam.fov += (58 + (fx ? fx.kick : 0) + (this.flying && this.game.hero?.fancy('flight') ? Math.min(14, Math.hypot(this.vx, this.vz) * 0.6) : 0) + (this.speedMul > 1 && this.dyn.speed > 4 && this.game.hero?.fancy('speed') ? 9 : 0) - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
   }
 

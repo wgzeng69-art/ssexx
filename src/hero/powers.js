@@ -4,7 +4,7 @@ export const xpFor = (level) => 100 * level;
 
 // kind: 'toggle' stays on and drains energy; the rest cost energy per use. `air`: usable while flying
 export const POWERS = [
-  { id: 'flight', name: 'Skylift', btn: 'FLY', kind: 'toggle', drain: 3.5, air: true, info: 'Fly. Hold UP and DOWN to climb and dive.' },
+  { id: 'flight', name: 'Skylift', btn: 'FLY', kind: 'toggle', drain: 3.5, air: true, info: 'Fly where you look: tilt the camera up and push forward to climb.' },
   { id: 'speed', name: 'Blur Step', btn: 'SPEED', kind: 'toggle', drain: 5, info: 'Run much faster.' },
   { id: 'beam', name: 'Sun Gaze', btn: 'BEAM', cost: 12, cool: 0.6, dmg: 18, range: 28, air: true, info: 'Eye beam that hits at once.' },
   { id: 'bolt', name: 'Pulse Shot', btn: 'BOLT', cost: 10, cool: 0.8, dmg: 24, range: 32, info: 'A ball of energy that flies at your target.' },
@@ -15,6 +15,11 @@ export const POWERS = [
 ];
 export const power = (id) => POWERS.find((p) => p.id === id);
 
+// moving with a power trains it: a level every MOVE_STEP metres. The movement
+// effects (air, trails, shockwaves, afterimages) start at FX_LEVEL.
+export const MOVE_STEP = 25;
+export const FX_LEVEL = 100;
+export const moveLevel = (metres) => 1 + Math.floor((metres || 0) / MOVE_STEP);
 export const PASSIVES = [
   { id: 'strength', name: 'Strength', info: '+6% damage a point' },
   { id: 'vitality', name: 'Vitality', info: '+12 health a point' },

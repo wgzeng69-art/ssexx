@@ -1,6 +1,6 @@
 // Hero mode's screen bits: the HERO button and its menu, health and energy,
-// the power buttons and UP / DOWN while flying.
-import { POWERS, power, PASSIVES, SIDES, MAX_RANK, MAX_PASSIVE, xpFor } from '../hero/powers.js';
+// the power buttons.
+import { POWERS, power, PASSIVES, SIDES, MAX_RANK, MAX_PASSIVE, FX_LEVEL, xpFor } from '../hero/powers.js';
 
 const el = (tag, cls, parent, text) => { const d = document.createElement(tag); if (cls) d.className = cls; if (text !== undefined) d.textContent = text; parent?.appendChild(d); return d; };
 
@@ -13,15 +13,11 @@ export class HeroUI {
     this.lv = el('div', 'hero-lv', this.bars);
     const bar = (cls) => el('i', '', el('div', 'hero-bar ' + cls, this.bars));
     this.hp = bar('hp'); this.en = bar('en'); this.xp = bar('xp');
+    this.moves = el('div', 'hero-lv', this.bars);
     this.slots = el('div', 'hero-slots', this.wrap);
-    this.lift = el('div', 'hero-lift', this.wrap);
     this.menu = el('div', 'hero-menu', this.wrap); this.menu.style.display = 'none';
     this.hurtEl = el('div', 'hero-hurt', this.wrap);
     this.slotBtns = [0, 1, 2, 3].map((i) => this._press(el('button', '', this.slots), () => hero.use(i)));
-    for (const [label, key] of [['UP', 'flyUp'], ['DOWN', 'flyDown']]) {
-      const b = el('button', '', this.lift, label), set = (v) => (e) => { e.preventDefault(); e.stopPropagation(); const f = hero.game.onFoot; if (f) f[key] = v; };
-      b.addEventListener('pointerdown', set(true)); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
-    }
     this._press(this.btn, () => this.toggle());
     this.menu.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.menu.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
@@ -58,6 +54,7 @@ export class HeroUI {
     for (const p of POWERS) {
       const rank = s.ranks[p.id] || 0, row = el('div', 'hero-power', m), text = el('div', '', row);
       el('b', '', text, `${p.name}${rank ? ` · ${rank}/${MAX_RANK}` : ''}`); el('span', '', text, p.info);
+      if (rank && (p.id === 'speed' || p.id === 'flight')) el('span', '', text, `${p.id === 'speed' ? 'Speed' : 'Flight'} level ${h.moveLevel(p.id)} · ${h.fancy(p.id) ? 'effects on' : `effects start at ${FX_LEVEL}`}`);
       button(row, rank ? 'Upgrade' : 'Unlock', () => h.unlock(p.id), '', s.points < 1 || rank >= MAX_RANK);
       const eq = el('div', 'hero-eq', row);
       for (let i = 0; i < h.slotCount(); i++) button(eq, String(i + 1), () => h.equip(p.id, i), s.slots[i] === p.id ? 'sel' : '', !rank);
@@ -79,10 +76,10 @@ export class HeroUI {
     this.bars.style.display = h.active ? '' : 'none';
     const combat = h.active && f.active;
     this.slots.style.display = combat ? '' : 'none';
-    this.lift.style.display = combat && f.flying ? '' : 'none';
-    if (!f.flying) f.flyUp = f.flyDown = false;
     if (!h.active) return;
     this.lv.textContent = `Lv ${s.level} ${SIDES[s.side].name}`;
+    const moves = [['speed', 'Speed'], ['flight', 'Flight']].filter(([id]) => s.ranks[id]).map(([id, name]) => `${name} ${h.moveLevel(id)}`).join(' · ');
+    if (this.moves.textContent !== moves) this.moves.textContent = moves;
     this.hp.style.width = `${100 * Math.max(0, h.hp) / h.maxHp()}%`;
     this.en.style.width = `${100 * h.en / h.maxEn()}%`;
     this.xp.style.width = `${100 * s.xp / xpFor(s.level)}%`;

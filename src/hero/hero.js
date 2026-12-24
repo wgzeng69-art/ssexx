@@ -7,10 +7,10 @@ import { inPoly, allSchools } from '../world/schoolsData.js';
 import { HeroUI } from '../ui/heroUI.js';
 import { Effects } from './fx.js';
 import { Move, applyPose, applyClip } from './anims.js';
-import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor } from './powers.js';
+import { POWERS, power, SIDES, START_POINTS, POINTS_PER_LEVEL, MAX_RANK, MAX_PASSIVE, FOURTH_SLOT_LEVEL, xpFor, FX_LEVEL, moveLevel } from './powers.js';
 
 const MAX_RIVALS = 3, BASE_R = 14;
-const fresh = () => ({ side: null, level: 1, xp: 0, points: START_POINTS, ranks: {}, slots: [null, null, null, null], passives: { strength: 0, vitality: 0, healing: 0, energy: 0 }, wins: 0 });
+const fresh = () => ({ side: null, level: 1, xp: 0, points: START_POINTS, ranks: {}, slots: [null, null, null, null], passives: { strength: 0, vitality: 0, healing: 0, energy: 0 }, moved: { speed: 0, flight: 0 }, wins: 0 });
 const turn = (from, to, k) => { let a = to - from; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return from + a * Math.min(1, k); };
 const V = new THREE.Vector3();
 // a point fixed to a bone, in the world
@@ -33,6 +33,20 @@ export class HeroSystem {
 
   // ---------------------------------------------------------------- progress
   get active() { return !!this.s.side; }
+  moveLevel(id) { return moveLevel(this.s.moved[id]); }
+  fancy(id) { return this.active && this.moveLevel(id) >= FX_LEVEL; }
+  // distance covered with a movement power goes towards its level
+  _trainMove(dt, f) {
+    const flying = f.flying && f.air, id = flying ? 'flight' : this.on.speed ? 'speed' : null;
+    const v = Math.hypot(f.vx, flying ? f.vy : 0, f.vz);
+    if (!id || v < 3) return;
+    const was = this.moveLevel(id);
+    this.s.moved[id] += v * dt;
+    const now = this.moveLevel(id), name = id === 'speed' ? 'Speed' : 'Flight';
+    if (now === was) return;
+    if (now === FX_LEVEL) { this.game.hud.hint(`${name} level ${now}! Movement effects unlocked`, 4); this.game.audio.tone?.(880, 0.4, 0.08, 'sine'); this.save(); }
+    else if (now % 10 === 0) { this.game.hud.hint(`${name} level ${now}`, 1.4); this.save(); }
+  }
   get color() { return SIDES[this.s.side].color; }
   get fxs() { return (this.fx ||= new Effects(this.game)); }
   maxHp() { return 100 + 12 * this.s.passives.vitality + 8 * (this.s.level - 1); }
@@ -164,14 +178,17 @@ export class HeroSystem {
           const launch = () => {
             if (!this.on.flight) return;
             f.flying = true; f.vy = 9; f.air = true; f.y += 0.15;
+            f.camPitch = Math.min(f.camPitch, 0.08); // start out flying level
+            this.game.audio.whoosh?.(0.3);
+            if (!this.fancy('flight')) return;
             const at = new THREE.Vector3(f.x, f.y, f.z);
             e.smoke(at, 34, 6); e.ring(at.clone().setY(at.y + 0.1), '#dff2ff', 5, 0.5, null, 1); e.ring(at, col, 3, 0.35);
-            e.rubble(at, 10, 4, 0.07); e.quake(0.22, 6); e.efk.play('boom', at); this.game.audio.whoosh?.(0.3);
+            e.rubble(at, 10, 4, 0.07); e.quake(0.22, 6); e.efk.play('boom', at);
           };
           if (f.air) { f.flying = true; } else this._play('takeoff', launch);
         } else f.flying = false;
       }
-      if (id === 'speed' && this.on[id]) { e.ring(chestAt(f), col, 2.2, 0.3, new THREE.Vector3(Math.sin(f.heading), 0, Math.cos(f.heading))); e.glow.burst(40, chestAt(f), 4, { color: col, bright: 2.5, size: 0.25, life: 0.5 }); e.quake(0.08, 7); }
+      if (id === 'speed' && this.on[id] && this.fancy('speed')) { e.ring(chestAt(f), col, 2.2, 0.3, new THREE.Vector3(Math.sin(f.heading), 0, Math.cos(f.heading))); e.glow.burst(40, chestAt(f), 4, { color: col, bright: 2.5, size: 0.25, life: 0.5 }); e.quake(0.08, 7); }
       if (id === 'iron') {
         if (this.on[id]) this._play('iron', () => { e.ring(new THREE.Vector3(f.x, f.y + 0.1, f.z), '#cfd8e3', 2.4, 0.4); e.sparks.burst(50, chestAt(f), 5, { color: '#e8f0ff', bright: 2.5, size: 0.25, life: 0.6 }); e.quake(0.15); e.flash('#dfe8f5', 0.25); this.game.audio.impact?.(0.3); });
         this._metal(this.on[id]);
@@ -515,9 +532,10 @@ export class HeroSystem {
     };
   }
   // hovering upright, then stretched out as speed builds; `bank` rolls into turns
-  _flyPose(ch, speed, bank) {
-    const lean = Math.max(0, Math.min(1, (speed - 1) / 10)), fast = Math.max(0, Math.min(1, (speed - 13) / 6)), bob = Math.sin(this.t * 2.1), h = 1 - lean;
-    ch.root.rotation.order = 'YXZ'; ch.root.rotation.x = lean * 1.3; ch.root.rotation.z = bank;
+  _flyPose(ch, speed, bank, vy = 0) {
+    const go = Math.hypot(speed, vy), climb = Math.atan2(vy, speed); // head first up, level, or down
+    const lean = Math.max(0, Math.min(1, (go - 1) / 10)), fast = Math.max(0, Math.min(1, (go - 13) / 6)), bob = Math.sin(this.t * 2.1), h = 1 - lean;
+    ch.root.rotation.order = 'YXZ'; ch.root.rotation.x = lean * (1.57 - climb) * 0.83; ch.root.rotation.z = bank;
     ch.body.position.y += bob * 0.05 * h;
     applyPose(ch, {
       body: [0.04 * h, 0, 0], chest: [-0.08 * lean, 0, 0], neck: [-0.55 * lean, 0, 0], head: [-0.25 * lean, 0, 0],
@@ -534,7 +552,7 @@ export class HeroSystem {
     const flying = f.flying && f.air;
     let turned = ch.root.rotation.y - (this.lastYaw ?? ch.root.rotation.y); turned = Math.atan2(Math.sin(turned), Math.cos(turned)); this.lastYaw = ch.root.rotation.y;
     this.bank += ((flying ? Math.max(-0.7, Math.min(0.7, -turned / Math.max(dt, 0.001) * 0.18)) : 0) - this.bank) * Math.min(1, dt * 5);
-    if (flying) { this._flyPose(ch, speed, this.bank); this.flownFast = Math.max(this.flownFast || 0, -f.vy, speed * 0.5); }
+    if (flying) { this._flyPose(ch, speed, this.bank, f.vy); this.flownFast = Math.max(this.flownFast || 0, -f.vy, speed * 0.5); }
     else {
       if (ch.root.rotation.x || ch.root.rotation.z) ch.root.rotation.x = ch.root.rotation.z = 0;
       if (this.wasFlying && !f.air && f.active) this._land(f);
@@ -550,6 +568,7 @@ export class HeroSystem {
   }
   _land(f) {
     const hard = Math.min(1, (this.flownFast || 0) / 9); this.flownFast = 0;
+    if (!this.fancy('flight')) { if (hard > 0.5) { this._play('landing'); f.castT = 0.55; } return; }
     const e = this.fxs, at = new THREE.Vector3(f.x, f.y, f.z);
     e.smoke(at, 14 + Math.round(30 * hard), 3 + 4 * hard); e.quake(0.08 + 0.25 * hard);
     if (hard > 0.5) { this._play('landing'); f.castT = 0.55; e.cracks(at, 1.6 + hard); e.rubble(at, 16, 4, 0.09); e.ring(at.clone().setY(at.y + 0.1), this.color, 4.5, 0.5); this.game.audio.impact?.(0.5); }
@@ -575,22 +594,22 @@ export class HeroSystem {
   }
   // everything that runs on by itself: trails, afterimages, auras
   _auras(dt, f) {
-    const e = this.fx, col = this.color, speed = Math.hypot(f.vx, f.vz), on = f.active;
-    const flying = on && f.flying && f.air;
-    this._trails(flying, f, dt);
-    if (flying && speed > 12) {
+    const e = this.fx, col = this.color, on = f.active;
+    const flying = on && f.flying && f.air, speed = Math.hypot(f.vx, flying ? f.vy : 0, f.vz), air = flying && this.fancy('flight');
+    this._trails(air, f, dt);
+    if (air && speed > 12) {
       const back = new THREE.Vector3(-f.vx, -f.vy, -f.vz).normalize();
       for (let k = 0; k < 3; k++) e.glow.emit({ x: f.x + (Math.random() - 0.5) * 3, y: f.y + 1 + (Math.random() - 0.5) * 2, z: f.z + (Math.random() - 0.5) * 3, vx: back.x * 22, vy: back.y * 22, vz: back.z * 22, size: 0.14, life: 0.22, color: '#dff4ff', bright: 2 });
       if (!this.boomed) { this.boomed = true; const dir = back.clone().negate(); e.efk.play('gun', chestAt(f), { heading: Math.atan2(dir.x, dir.z) }); e.ring(chestAt(f), '#ffffff', 5, 0.55, dir, 1.6); e.ring(chestAt(f).addScaledVector(dir, -1.2), col, 3, 0.45, dir); e.quake(0.3, 10); this.game.audio.impact?.(0.4); }
     } else if (speed < 8) this.boomed = false;
-    const rush = on && this.on.speed && speed > 4 && !flying;
+    const rush = on && this.on.speed && speed > 4 && !flying && this.fancy('speed');
     if (rush) {
       if ((this.ghostT = (this.ghostT || 0) - dt) <= 0) { this.ghostT = 0.085; e.ghost(f.char, col); }
       for (let k = 0; k < 2; k++) e.sparks.emit({ x: f.x + (Math.random() - 0.5) * 0.6, y: f.y + Math.random() * 1.6, z: f.z + (Math.random() - 0.5) * 0.6, size: 0.2, life: 0.3, color: col, bright: 3 });
       if (Math.random() < 0.3) e.arc(new THREE.Vector3(f.x, f.y + Math.random() * 1.7, f.z), new THREE.Vector3(f.x - f.vx * 0.12, f.y + Math.random() * 1.2, f.z - f.vz * 0.12), col, 0.12, 0.3, 0.05);
       if (Math.random() < 0.5) e.dust.emit({ x: f.x, y: f.y + 0.05, z: f.z, vx: -f.vx * 0.15, vy: 0.5, vz: -f.vz * 0.15, size: 0.35, end: 1.4, life: 0.6, a: 0.45, color: '#b9b2a6' });
     }
-    e.speedLines(rush ? 0.8 : flying ? (speed - 8) / 9 : 0);
+    e.speedLines(rush ? 0.8 : air ? (speed - 8) / 9 : 0);
     if (on && this.on.iron && Math.random() < 0.25) e.sparks.emit({ x: f.x + (Math.random() - 0.5) * 0.6, y: f.y + Math.random() * 1.8, z: f.z + (Math.random() - 0.5) * 0.6, size: 0.3, life: 0.25, color: '#f0f6ff', bright: 2.5 });
     if (!this.on.iron && this.wasIron) this._metal(false);
     this.wasIron = this.on.iron;
@@ -622,6 +641,7 @@ export class HeroSystem {
     this.en = Math.max(0, Math.min(this.maxEn(), this.en + dt * (drain ? -drain : 7 + 0.4 * this.s.passives.energy)));
     if (this.en <= 0 && drain) { this.stopAll(); g.hud.hint('Out of energy', 1.4); }
     if (f.flying && (f.swimming || f.knock > 0)) { this.on.flight = false; f.flying = false; }
+    this._trainMove(dt, f);
     f.speedMul = this.on.speed ? 1.9 + 0.2 * this.s.ranks.speed : 1;
     f.flySpeed = 11 + 3 * (this.s.ranks.flight || 1);
     this.sinceHit = (this.sinceHit ?? 9) + dt;
