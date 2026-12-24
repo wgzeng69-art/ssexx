@@ -54,11 +54,6 @@ export class HeroUI {
     for (const k of ['hero', 'villain']) button(sides, k === 'hero' ? 'Be a Hero' : 'Be a Villain', () => h.choose(k), s.side === k ? 'sel' : '');
     if (s.side) button(sides, 'Turn off', () => h.choose(null));
     if (!s.side) { el('p', '', m, 'Fight rivals from the other side, level up and unlock powers. School campuses are safe zones.'); return; }
-    el('h4', '', m, 'Costume');
-    const c = el('div', 'hero-row', m);
-    SIDES[s.side].suits.forEach(([top], i) => { const b = button(c, ' ', () => { s.suit = i; h.costume(); h.save(); }, 'hero-swatch' + (s.suit === i ? ' sel' : '')); b.style.background = top; });
-    button(c, s.mask ? 'Mask on' : 'Mask off', () => { s.mask = !s.mask; h.costume(); h.save(); }, s.mask ? 'sel' : '');
-    button(c, s.cape ? 'Cape on' : 'Cape off', () => { s.cape = !s.cape; h.costume(); h.save(); }, s.cape ? 'sel' : '');
     el('h4', '', m, `Powers (${h.slotCount()} slots)`);
     for (const p of POWERS) {
       const rank = s.ranks[p.id] || 0, row = el('div', 'hero-power', m), text = el('div', '', row);

@@ -889,11 +889,15 @@ export class Game {
   // punch (or shove, when running) whoever is right in front of you
   _punch() {
     const f = this.onFoot;
+    // hero mode has its own combo
+    if (this.hero?.active && f.active && !f.busy && !f.knock && !f.swimming && !f.sitting && !this.hero.safe(f.x, f.z)) {
+      if (this.hero.t - (this.hero.lastPunch || -9) > 0.24) this.hero.punch(Math.sin(f.heading), Math.cos(f.heading), Math.hypot(f.vx, f.vz) > 4);
+      return;
+    }
     if (!f.active || !f.startPunch()) return;
     const fx = Math.sin(f.heading), fz = Math.cos(f.heading);
     const run = Math.hypot(f.vx, f.vz) > 4;
     setTimeout(() => {
-      if (f.active && this.hero?.punch(fx, fz, run)) return;
       if (!f.active || !this.peds) return;
       const ped = this.peds.near(f.x + fx * 0.3, f.z + fz * 0.3, run ? 1.6 : 1.3, fx, fz);
       if (!ped) { this.audio.whoosh?.(0.08); return; }

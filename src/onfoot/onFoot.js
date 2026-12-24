@@ -454,6 +454,7 @@ export class OnFoot {
     let want = this.knock > 0 || this.eatT > 0 || still ? 0 : (this.punchT > 0 ? 0.35 : 1) * mag * (sprint ? RUN * (this.boostT > 0 ? 1.3 : 1) : WALK) * (this.speedMul || 1);
     // hero mode's flight: the stick steers, UP and DOWN (Space and Ctrl) change height
     if (this.flying && !still && this.knock <= 0) want = mag * (this.flySpeed || 14);
+    if (this.castT > 0 && !this.flying) want *= 0.15; // planted while a move plays out
     // in the water: a slow paddle, and only while you've got the energy
     if (this.swimming) {
       want = this.drownT > 0 ? 0 : mag * (sprint ? SWIM_FAST : SWIM);
@@ -591,8 +592,10 @@ export class OnFoot {
     const k = Math.min(1, dt * 12);
     this._cam.x += (px - this._cam.x) * k; this._cam.y += (py - this._cam.y) * k; this._cam.z += (pz - this._cam.z) * k;
     cam.position.copy(this._cam);
+    const fx = this.game.hero?.fx, shake = fx ? fx.shake * fx.shake : 0;
+    if (shake) { const t = performance.now() / 1000; cam.position.x += Math.sin(t * 71) * shake * 0.6; cam.position.y += Math.sin(t * 93 + 2) * shake * 0.6; cam.position.z += Math.sin(t * 57 + 4) * shake * 0.6; }
     cam.lookAt(tx, ty, tz);
-    cam.fov += (58 - cam.fov) * Math.min(1, dt * 4);
+    cam.fov += (58 + (fx ? fx.kick : 0) + (this.flying ? Math.min(14, Math.hypot(this.vx, this.vz) * 0.6) : 0) + (this.speedMul > 1 && this.dyn.speed > 4 ? 9 : 0) - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
   }
 

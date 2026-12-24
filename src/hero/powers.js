@@ -1,4 +1,4 @@
-// Hero mode's numbers: the two sides, powers, passives and costumes.
+// Hero mode's numbers: the two sides, powers, passives and the rivals' suits.
 export const START_POINTS = 3, POINTS_PER_LEVEL = 3, MAX_RANK = 5, MAX_PASSIVE = 20, FOURTH_SLOT_LEVEL = 10;
 export const xpFor = (level) => 100 * level;
 
