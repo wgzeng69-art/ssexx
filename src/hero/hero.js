@@ -87,8 +87,17 @@ export class HeroSystem {
     this.game.hud.hint(`Level ${this.s.level}! +${n * POINTS_PER_LEVEL} skill points`, 2);
   }
   freeMoveLevels(id, n) {
-    this.s.moved[id] += n * MOVE_STEP; this.save();
-    this.game.hud.hint(`${id === 'speed' ? 'Speed' : 'Flight'} level ${this.moveLevel(id)}`, 2);
+    this.s.moved[id] += n * MOVE_STEP;
+    // the level is no use without the power: give it, and put it on a button
+    if (!this.s.ranks[id]) this.s.ranks[id] = 1;
+    const slots = this.s.slots.slice(0, this.slotCount());
+    if (!slots.includes(id)) {
+      const free = slots.indexOf(null), i = free >= 0 ? free : Math.max(0, slots.findIndex((s) => s !== 'speed' && s !== 'flight'));
+      if (this.s.slots[i]) this.on[this.s.slots[i]] = false;
+      this.s.slots[i] = id;
+    }
+    this.save();
+    this.game.hud.hint(`${id === 'speed' ? 'Speed' : 'Flight'} level ${this.moveLevel(id)} · close this and tap ${id === 'speed' ? 'SPEED' : 'FLY'}, then move`, 4);
   }
   gain(xp) {
     this.s.xp += xp;
